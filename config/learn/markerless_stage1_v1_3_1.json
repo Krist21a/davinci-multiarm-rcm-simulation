@@ -1,0 +1,33 @@
+{
+  "id": "markerless_stage1_v1_3_1",
+  "status": "REGISTERED 2026-11-29 after explicit user approval following s1c_detector_v4 Oracle hard stop. Narrow Erratum D.1 clarification alongside immutable markerless_stage1_v1.json, v1_1.json, v1_2.json, and v1_3.json; all G0-G6 thresholds, Errata A/B/C, and D_val / H1_holdout locks remain 100% unchanged.",
+  "signed_by": "user, 2026-11-29",
+  "predecessors": {
+    "v1_path": "config/learn/markerless_stage1_v1.json",
+    "v1_sha256": "614bdbe6714a2db45534a63537de74fcb392b68b45ff321f44e2d0509a00e4ad",
+    "v1_1_path": "config/learn/markerless_stage1_v1_1.json",
+    "v1_1_sha256": "905704ff9a16f8acf9aab08708d83fec8c7c7d31bfeae43cf42be3b374174e4f",
+    "v1_2_path": "config/learn/markerless_stage1_v1_2.json",
+    "v1_2_sha256": "a42b87c179ac7181b66b8dba1887591974e8ce53b26b5b4b8a9534ff0283439e",
+    "v1_3_path": "config/learn/markerless_stage1_v1_3.json",
+    "v1_3_sha256": "993b56aaa1f2d8f6a03490cef737e5fec543d2ddff7bd5e7e68a4789945cd6df",
+    "tcp_occlusion_gate_v1_3_path": "scripts/vision/tcp_occlusion_gate_v1_3.py",
+    "tcp_occlusion_gate_v1_3_sha256": "9bf095717268eff6ca4581debcc62e44bfb47a69aaa99869ad59bbd407df0e1a",
+    "oracle_probe_v4_path": "validation/task/markerless_stage1_v1/s1c_detector_v4/oracle_probe_v4.json",
+    "oracle_probe_v4_sha256": "1a9a132c5cc8091d475b6bde93b6de2ebbeed04b866a62192d587ff194c2ceb2",
+    "oracle_decision_v4_path": "validation/task/markerless_stage1_v1/s1c_detector_v4/decision.json",
+    "oracle_decision_v4_sha256": "8f1975bae028262a48b899e8b944b742ba1efa626095a19b915160a3e1d47588"
+  },
+  "unchanged_binding_rules": {
+    "gates_G0_to_G6": "All G0-G6 definitions, operators, and numeric thresholds in markerless_stage1_v1.json remain 100% unchanged and binding.",
+    "errata_A_B_C": "v1.2 Errata A & B (k <= n, n >= 10, abs(median(r)) <= 0.0005 m, MAD(r) <= 0.0015 m) and v1.3 Erratum C (amodal_iou >= 0.50, visible_precision >= 0.70, visible_fraction >= 0.25, strict visible_jaw_mask with zero 255 leakage) remain 100% unchanged.",
+    "split_locks": "D_val (40 episodes) stays untouched until candidate models and conformal intervals are frozen on D_train + D_cal; H1_holdout (100 episodes) stays ungenerated and hard-locked until final pre-holdout freeze.",
+    "sensor_decoders_and_archives": "make_stream_rgbd(), make_stream_rgb_fk(), fixed_depth_patch(), tcp_occlusion_gate_v1_1.py, v1_2.py, v1_3.py, s1c_detector_v4/oracle_probe_v4.json, s1c_detector_v4/decision.json, and all prior v1-v3 reports and checkpoints remain immutable on disk."
+  },
+  "erratum_D_1_in_bounds_bilateral_blade_tip_denominator": {
+    "amends": "v1.3 erratum_D_symmetric_bilateral_blade_tip_occlusion_veto (tcp_occlusion_gate_v1_3.py lines 61-70)",
+    "defect_in_v1_3_wording": "Filtering the bilateral blade-tip denominator to tips whose 3x3 patch has non-empty valid(depth) drops an unoccluded suspended upper blade (jaw_minus) whenever its slender tip straddles a > 3 mm stereo depth-jump dropout hole, shrinking a 2-tip in-bounds frame to [jaw_plus] and falsely re-enabling the single-lower-blade-under-tissue veto on 51/253 (Main) and 37/253 (HD) loaded clear frames (oracle_probe_v4.json), capping exact-truth Oracle pass rates at 71.9%/64.9% (Main) and 85.4%/83.6% (HD).",
+    "corrected_rule": "Keep central_3x3_foreground_veto, specular_empty_centre, ring_9x9_foreground_veto, Erratum C dual-mask checks, and surface() 100% unchanged. For the two CAD blade tips (jaw_plus, jaw_minus), collect all in-bounds tips (centre(tip, 1) is not None, NOT filtering out empty-3x3 stereo jump holes). For each in-bounds tip, define actively_blocked := (len(ds3) > 0 and max(1000.0 * (ds3 - tip_z)) < -3.0) where ds3 = patch3[valid(patch3, far)]. Reject with 'blade_tip_foreground' iff in_bounds_tips is non-empty and EVERY tip in in_bounds_tips has actively_blocked == True (so when both tips project in bounds, both must exhibit measured < -3 mm foreground; when only one tip projects in bounds, that tip must exhibit measured < -3 mm foreground).",
+    "mandatory_verification": "Same strict Oracle preflight with tcp_occlusion_gate_v1_3_1.py on the 271 D_train replay exposures: clear_all and clear_1mm full-gate Oracle pass >= 85% (Main) / >= 95% (HD), +0.8 mm and -0.8 mm surface rejections > 80% each view, and 18/18 D_train + 27/27 D_cal depth_blocked zero false accepts (G1 == 0)."
+  }
+}

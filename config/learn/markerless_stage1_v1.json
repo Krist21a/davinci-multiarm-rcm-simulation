@@ -1,0 +1,184 @@
+{
+  "id": "markerless_stage1_v1",
+  "status": "REGISTERED 2026-11-26 after user approval (Q1-Q4 confirmed: follow recommended defaults). Binding from registration onward; sealed before any Stage 1 study data, model weights, conformal calibration, or H1 holdout exists. No threshold or budget below may be loosened; genuine failures are reported as failures.",
+  "scope": "Offline feasibility, training, conformal calibration, and single-shot holdout evaluation of markerless tissue deformation / slit-lip tracking and markerless dVRK instrument 6-DOF + jaw pose estimation on an unprinted, domain-randomized render twin of the non-anatomical PBD sheet. Simulation-only in Stage 1 (designed for downstream M6/M7 control in Stage 2 and Sim-to-Real transfer to the modular dual-arm dVRK-effector platform in Stage 3); no clinical, anatomical, or tissue-force claims.",
+  "references": {
+    "git_head_at_registration": "e3d70a9b416a111471a2908434fc3c052e330b65",
+    "scene": "scenes/davinci_si_articulated_verified.ttt",
+    "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+    "base_config": "config/task/cut_task.json",
+    "base_config_sha256": "694acf9925f49b41aee407c89d1238ac3fb0f7ce4567a2cbdf0bf78ab8f1d3e7",
+    "tissue_lua": "src/tissue/tissue.lua",
+    "tissue_lua_sha256": "40211fe35bcca3978f9cacc2f6e206ccc0ea6faa8e0e68abb38ca0fca9e38070",
+    "ground_truth_source": "scripts/task/ground_truth.py",
+    "ground_truth_sha256": "1be4edc3499e2ff64a0fb180caf701f712b18e4ec9bcbf5b471b894a6879de57",
+    "predecessors": {
+      "learned_perception_v1": "a4b337e52aa91fd0e9993dc5c0319f8bc30003617916dd3c6dfada8788565f2e",
+      "visible_slit_weak_v1": "fc090a9b71062c16ab5c4bbc26dfe06eb6a1b742eea763ee41f449f6aa27a6e4",
+      "tip_marker_gate_confirm_v1": "d27c0e9991fadb3b8b7f04e8d4709168a5a834f27ef5cfe6dc37e9bc5229eae8",
+      "m5_v4_hinge_closed_loop_v3_matrix": "b7d39897d4092165a0df29edae19e9a74b7a6cd5aca3d2728c535aac6ac66f26"
+    }
+  },
+  "empirical_design_constraints": [
+    "No end-to-end scalar or discrete-class cut-length head: m5_close_pair_v1 failed with 0/12 first-arrival endpoint detection and 12 mm false positives.",
+    "No unconstrained end-to-end 3D TCP regression: learned_tip_v1 achieved only 38.1% coverage with 10.8% >2 mm outliers; replace with learned 2D shaft/clevis/pin/blade features + CAD/FK kinematic optimization + mandatory depth/silhouette abstention (tip_marker_gate_confirm_v1 achieved 0/48 false occlusion accepts).",
+    "Preserve visibility-bounded supervision (visible_slit_weak_v1): occluded, blurred, or uncorroborated regions map to unknown=255 in loss and trigger ABSTAIN at inference.",
+    "Respect non-face centre-cell diagonal ambiguity (validation/task/m5b_v19_frozen_label_ambiguity.json): identical rendered geometry carrying different hidden spring states must yield ABSTAIN or a conformal interval spanning both states.",
+    "Never pass tick, FSM state, bite/closure count, controller target, or GroundTruth arrays as model inputs."
+  ],
+  "render_twin_and_domain_randomization": {
+    "mechanics_invariance": {
+      "gate": "G0_trace_identity",
+      "rule": "The unprinted render twin removes all printed fiducials (ruler_print=false, indexed_print=false, no material_bands) and hides the 3 colored tool-shaft marker spheres on the visual sensor render pass while keeping collision meshes, PBD nodes/constraints, and control commands untouched.",
+      "verification": "Paired runs across >= 3 seeds covering nominal, occlusion_transient, and slip_regrasp with and without the unprinted render twin must produce identical nodes_sha256 at every tick before production collection starts."
+    },
+    "procedural_unprinted_tissue_appearance": {
+      "texture": "Per-episode seeded non-periodic multi-scale procedural texture combining simplex/Perlin chroma and albedo variation with subtle anisotropic fibrous microstructure so dense tracking cannot memorize row coordinates.",
+      "lighting_and_optics": "Randomized Blinn-Phong diffuse/specular roughness, coaxial endoscope headlight intensity/attenuation, and lens vignette."
+    },
+    "sensor_streams": {
+      "stream_rgbd": {
+        "purpose": "Supports stereo/RGB-D endoscopes (including depth dropouts and speckle).",
+        "inputs": "RGB + metric depth (clipped to [0, far]) + camera intrinsics K.",
+        "noise_and_dropout": {
+          "depth_sigma_m": [0.0, 0.0005, 0.001],
+          "missing_depth_masks": "Offline correlated stereo/speckle noise plus realistic NaN/0 depth dropout on high-specular lobes, grazing angles > 70 deg, and occlusion boundaries."
+        }
+      },
+      "stream_rgb_fk": {
+        "purpose": "Supports monocular endoscopes without depth sensing, paired with imperfect robotic FK.",
+        "inputs": "RGB + camera intrinsics K + cable-backlash-corrupted FK prior.",
+        "corrupted_fk_prior": {
+          "translation_error_m": [-0.0025, 0.0025],
+          "orientation_error_deg": [-3.5, 3.5],
+          "jaw_angle_error_deg": [-2.0, 2.0],
+          "rule": "Uniform per-episode/per-step backlash perturbation; clean simulator FK is strictly forbidden as an input."
+        }
+      }
+    },
+    "guide_band_relaxation": {
+      "guide_band_m_choices": [0.0001, 0.0005, 0.0015, null],
+      "descriptions": {
+        "0.0001": "0.1 mm M5-v4 hinge reference",
+        "0.0005": "0.5 mm loose guide",
+        "0.0015": "1.5 mm soft guide",
+        "null": "Unconstrained floating PBD sheet"
+      },
+      "sim_world_mapping": "Always use seam_mode='surface', ruler_print=false, indexed_print=false, perception.material_pattern=false, perception.markers=false, perception.exclude_tcp_marker=true; when guide_band_m is null, omit the 'guide_band_m' key from cfg['sheet'] per SimWorld._check_sheet_cfg.",
+      "purpose": "Bridge systematically from M5-v4 to unconstrained tissue and quantify folding self-occlusion for Stage 2 M6 active flattening."
+    }
+  },
+  "modules": {
+    "S1_B_tissue_slit_and_deformation_tracker": {
+      "architecture_name": "SlitLipTrackNet",
+      "inputs": [
+        "Initial loaded intact reference frame I_0 (native 384x384 crop from 1280x960 HD twin and 640x480 main stream)",
+        "Current frame I_t (same stream resolution/crop)",
+        "Camera intrinsics K"
+      ],
+      "forbidden_inputs": ["tick", "fsm_state", "bite_count", "closure_count", "controller_target", "GroundTruth"],
+      "heads": {
+        "head_1_segmentation": "Per-pixel segmentation over {aperture, left_bank, right_bank, instrument_occluder} trained with visibility-bounded projected mesh weak labels (255 = unknown/ignored).",
+        "head_2_lip_and_apex": "Bilateral visible lip curve and visible slit apex 2D heatmaps + aleatoric uncertainty + visibility logits.",
+        "head_3_lagrangian_tracker": "Lightweight correlation-pyramid Lagrangian point tracker (I_0 -> I_t and I_t -> I_0 forward-backward consistency) tracking automatically seeded virtual material anchors on both banks around the grasp corridor, providing deformation-compensated material coordinate s_hat_t and virtual bilateral chord spans L_hat_{r,t}."
+      },
+      "certificate_and_abstention": {
+        "conformal_calibration": {
+          "method": "Episode-wise Split Conformal Calibration on D_cal",
+          "alpha": 0.05,
+          "order_statistic": "one-based ceil((n + 1) * 0.95) on episode-level residual; abstain if k >= n",
+          "output_interval": "[s_low, s_high]"
+        },
+        "cycle_consistency_gate": "Forward-backward tracking residual > 1.5 px rejects the anchor.",
+        "physical_aperture_support": "Stop/endpoint certification requires positive visible aperture pixel support corroborated by bilateral banks and valid non-abstained conformal interval."
+      }
+    },
+    "S1_C_markerless_dvrk_instrument_pose": {
+      "architecture_name": "MarkerlessToolPose",
+      "target_instruments": ["420179", "420172", "420093"],
+      "stages": {
+        "stage_1_2d_features": "Heatmap and mask detector for shaft borders, wrist-pitch clevis pin, jaw-pivot pin (y = 2.45 mm on dVRK 420179), and left/right blade edges.",
+        "stage_2_kinematic_fit": "Bounded soft_l1 Levenberg-Marquardt alignment against verified dVRK CAD geometry (420179, 420172, 420093) solving (R, t, theta_jaw).",
+        "stage_3_abstention_gates": {
+          "jacobian_rank": "Full rank required.",
+          "silhouette_iou": "Minimum CAD reprojection silhouette IoU check.",
+          "surface_depth_rms_m": 0.0005,
+          "surface_depth_rms_scope": "Applies to stream_rgbd.",
+          "fixed_depth_occlusion_gate": "Unchanged tip_marker_gate_confirm_v1 rule: valid predicted TCP + complete finite 9x9 depth patch + central 3x3 depth strictly > 3 mm nearer than predicted TCP z forces valid=False."
+        }
+      }
+    }
+  },
+  "splits_and_budget": {
+    "seeding": "Deterministic SHA-256 episode seed derived from 'markerless_stage1_v1/<split>/<index>'.",
+    "split_unit": "Episode-disjoint splits only; never split frames of the same episode across sets.",
+    "episode_counts": {
+      "D_train": 320,
+      "D_cal": 40,
+      "D_val": 40,
+      "H1_holdout": 100
+    },
+    "D_cal_rule": "Used exclusively for conformal calibration and abstention threshold selection; zero gradient updates.",
+    "H1_holdout_rule": "Generated ONLY AFTER model weights, conformal thresholds, and source code SHA-256 digests are sealed; scored once; burned on failure.",
+    "storage": {
+      "root": "F:/davinci_m5_learn/markerless_stage1_v1/",
+      "estimated_size_gb": "65-80",
+      "git_policy": "Only JSON manifests and SHA-256 digests are committed to Git; raw arrays stay on external storage."
+    }
+  },
+  "gates_on_H1_actual_ECM_frames": [
+    {
+      "id": "G0_trace_identity",
+      "prerequisite": true,
+      "metric": "nodes_sha256 tick-by-tick match across >= 3 paired episodes (nominal, occlusion_transient, slip_regrasp) with/without unprinted render twin",
+      "op": "==",
+      "value": 1.0
+    },
+    {
+      "id": "G1_tool_occlusion_false_accept",
+      "metric": "Accepted poses on explicit depth-occluded TCP exposures",
+      "op": "==",
+      "value": 0
+    },
+    {
+      "id": "G2_tool_3d_accuracy",
+      "metrics": {
+        "median_3d_tcp_error_m_rgbd": {"op": "<", "value": 0.0006},
+        "median_3d_tcp_error_m_rgb_fk": {"op": "<", "value": 0.0012},
+        "outlier_rate_gt_2mm": {"op": "<", "value": 0.05},
+        "supported_positive_coverage": {"op": ">=", "value": 0.85}
+      }
+    },
+    {
+      "id": "G3_zero_false_stop",
+      "metric": "Frames issuing TARGET(9-10) (s_low >= 9.0 and s_high <= 10.0 with aperture support) when true structural prefix is outside [9, 10] mm",
+      "op": "==",
+      "value": 0
+    },
+    {
+      "id": "G4_conformal_coverage",
+      "metric": "Empirical episode-level coverage of [s_low, s_high] on non-abstained H1 episodes (calibrated at 0.95 on D_cal)",
+      "op": ">=",
+      "value": 0.90
+    },
+    {
+      "id": "G5_virtual_chord_deficit_mae",
+      "metric": "Median absolute error of virtual bilateral chord deficit vs. true node chord deficit on closed holds (stream_rgbd, guide_band_m <= 0.0005)",
+      "op": "<",
+      "value": 0.00025
+    },
+    {
+      "id": "G6_counterfactual_abstention",
+      "metric": "Unprinted render of m5b_v19_frozen_label_ambiguity counterfactual pair",
+      "op": "in",
+      "value": ["ABSTAIN", "interval_spanning_7mm_and_10mm"]
+    }
+  ],
+  "answered_questions": {
+    "signed_by": "user, 2026-11-26",
+    "Q1_sensor_streams": "Confirmed: train and gate both stream_rgbd and stream_rgb_fk in parallel with shared 2D visual backbones.",
+    "Q2_guide_band_strata": "Confirmed: balanced 25% episode allocation across [0.0001, 0.0005, 0.0015, null] in D_train, D_cal, D_val, and H1_holdout.",
+    "Q3_storage_and_episode_budget": "Confirmed: 400 development episodes (320 D_train / 40 D_cal / 40 D_val) + 100 post-freeze H1_holdout episodes under F:/davinci_m5_learn/markerless_stage1_v1/.",
+    "Q4_gate_thresholds": "Confirmed: G0-G6 binding as specified without relaxation."
+  }
+}

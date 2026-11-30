@@ -1,0 +1,47 @@
+{
+  "id": "markerless_stage1_v1_3",
+  "status": "REGISTERED 2026-11-29 after explicit user approval following diag_bias_and_gates_v3_2 read-only audit. Narrow geometric gate errata alongside immutable markerless_stage1_v1.json, markerless_stage1_v1_1.json, and markerless_stage1_v1_2.json; all G0-G6 accuracy/coverage/safety thresholds and D_val / H1_holdout locks remain 100% unchanged.",
+  "signed_by": "user, 2026-11-29",
+  "predecessors": {
+    "v1_path": "config/learn/markerless_stage1_v1.json",
+    "v1_sha256": "614bdbe6714a2db45534a63537de74fcb392b68b45ff321f44e2d0509a00e4ad",
+    "v1_1_path": "config/learn/markerless_stage1_v1_1.json",
+    "v1_1_sha256": "905704ff9a16f8acf9aab08708d83fec8c7c7d31bfeae43cf42be3b374174e4f",
+    "v1_2_path": "config/learn/markerless_stage1_v1_2.json",
+    "v1_2_sha256": "a42b87c179ac7181b66b8dba1887591974e8ce53b26b5b4b8a9534ff0283439e",
+    "diag_bias_and_gates_registration_v3_2_path": "validation/task/markerless_stage1_v1/s1c_detector_v3_1/diag_bias_and_gates_registration_v3_2.json",
+    "diag_bias_and_gates_registration_v3_2_sha256": "8732715b988e6795057279709f17d3b368fba1804757c1247c560d6a08bd3ae0",
+    "diag_bias_and_gates_v3_2_path": "validation/task/markerless_stage1_v1/s1c_detector_v3_1/diag_bias_and_gates_v3_2.json",
+    "diag_bias_and_gates_v3_2_sha256": "8fd7a04a79d9747c7a9811a7b7aaf619fcd189a13cd9690766fe64141d3c8f63",
+    "solver_diag_v3_2_path": "validation/task/markerless_stage1_v1/s1c_detector_v3_1/solver_diag_v3_2.json",
+    "solver_diag_v3_2_sha256": "06b4e54a8a24ec4b8fdda3aeee9a5b7b001ccf67ae8389ba65450836eaa3c15b",
+    "oracle_probe_v3_1_path": "validation/task/markerless_stage1_v1/s1c_detector_v3_1/oracle_probe_v3_1.json",
+    "oracle_probe_v3_1_sha256": "be6ddb46149a2f71385c185a836cc82b968aff45e1c03801fa73b6bc1d8f03f2",
+    "label_support_v3_1_path": "validation/task/markerless_stage1_v1/s1c_detector_v3_1/label_support_v3_1.json",
+    "label_support_v3_1_sha256": "3c0a1c286d5b9b4e356061b4fb70fff7f944ac23b3b87d5967b5a0408825ba64",
+    "s1c_eval_dcal_v3_1_path": "validation/task/markerless_stage1_v1/s1c_eval_dcal_v3_1/evaluation.json",
+    "s1c_eval_dcal_v3_1_sha256": "078e3bb07216b1ba4b9d86a6555717711cb49861b414bf567b9575e4d2fcabf3",
+    "tcp_occlusion_gate_v1_2_path": "scripts/vision/tcp_occlusion_gate_v1_2.py",
+    "tcp_occlusion_gate_v1_2_sha256": "7bdca00a62950f0b132c69220822007b4d4c1f4182ed5075bcb88a640cecded5"
+  },
+  "unchanged_binding_rules": {
+    "gates_G0_to_G6": "All G0-G6 definitions, operators, and numeric thresholds in markerless_stage1_v1.json remain 100% unchanged and binding.",
+    "conformal_calibration": "v1.2 Erratum A (one-based k = ceil(0.95 * (n + 1)), k <= n calibrated, k > n abstains) and alpha = 0.05 on D_cal (zero gradient updates) remain unchanged.",
+    "surface_residual_thresholds": "v1.2 Erratum B (n >= 10, abs(median(r)) <= 0.0005 m, MAD(r) <= 0.0015 m) and silhouette_iou >= 0.50 remain numerically unchanged.",
+    "split_locks": "D_val (40 episodes) stays untouched until candidate models and conformal intervals are frozen on D_train + D_cal; H1_holdout (100 episodes) stays ungenerated and hard-locked until final pre-holdout freeze.",
+    "sensor_decoders_and_archives": "make_stream_rgbd(), make_stream_rgb_fk(), fixed_depth_patch(), tcp_occlusion_gate_v1_1.py, tcp_occlusion_gate_v1_2.py, and all v1/v2/v3 reports and checkpoints remain immutable on disk."
+  },
+  "geometric_errata": {
+    "erratum_C_dual_mask_self_occlusion_separation": {
+      "amends": "v1.1 corroborated_jaw_surface_depth_support and v1.2 erratum_B single-mask binding on predicted_instrument_mask",
+      "geometric_defect_in_v1_1_and_v1_2": "The 420179 jaw_plus + jaw_minus CAD mesh includes its proximal 4.88 mm cable-pulley drum seated inside the wrist_pitch clevis housing (~52% of the unoccluded jaw silhouette on both unloaded and loaded frames). On the 253 clear D_train replay exposures at exact ground-truth pose (diag_bias_and_gates_v3_2.json), strict visible jaw pixels cover 98.72% (Main) / 98.88% (HD) of the unblocked jaw projection and pass surface() on 92.1% (Main) / 100% (HD), yet yield median IoU 0.477 / 0.476 against full unoccluded jaw render (237/253 Main and 223/253 HD fail < 0.50). Conversely, an amodal single mask trained with 255 (ignore) on occluded jaw pixels passes IoU >= 0.50 by absorbing nearer wrist_pitch pixels (100% of zero-noise < -0.5 mm residuals came from label 255, 97.3%/96.8% inside nearer wrist_pitch), poisoning surface() even at exact truth (125/253 Main, 67/253 HD bias failures) and pulling RGB-D ICP -0.66 mm toward the camera.",
+      "corrected_rule": "Separate silhouette alignment and visible-surface depth verification into two explicitly supervised binary masks with zero 255 (ignore) leakage on occluded jaw pixels: (1) visible_jaw_mask (strictly supervised: 1 on visible unoccluded jaw surface abs(raw - rz) <= 0.0005 m, explicitly 0 on all other valid-raw pixels including rendered & ~visible) is used for RGB-D ICP depth sampling and surface(depth, visible_jaw_mask, rendered_z) (n >= 10, abs(median(r)) <= 0.0005 m, MAD(r) <= 0.0015 m), plus visible-mask alignment guards requiring precision = |visible_jaw_mask & rendered| / |visible_jaw_mask| >= 0.70 and visible_fraction = |visible_jaw_mask & rendered| / |rendered| >= 0.25; (2) amodal_jaw_mask (explicitly supervised: 1 on full rendered jaw silhouette, 0 outside dilated silhouette) is used for silhouette_iou(amodal_jaw_mask, rendered) >= 0.50 on both stream_rgbd and stream_rgb_fk."
+    },
+    "erratum_D_symmetric_bilateral_blade_tip_occlusion_veto": {
+      "amends": "v1.1 corroborated_jaw_surface_depth_support blade-tip foreground clause (tcp_occlusion_gate_v1_2.py lines 58-65)",
+      "geometric_defect_in_v1_1_and_v1_2": "During normal sheet cutting (loaded = True), one scissor blade (blade_plus_tip) passes underneath the lifted tissue sheet while the opposing blade (blade_minus_tip) remains above the sheet. At exact ground-truth pose on the 253 clear D_train replay frames (diag_bias_and_gates_v3_2.json), blade_minus_tip triggers 0/253 and both tips simultaneously trigger 0/253, whereas blade_plus_tip alone triggers 68/253 (Main, 39.3% of loaded) and 63/253 (HD, 36.4% of loaded), capping even an omniscient ground-truth Oracle at 73.1% / 75.1% clear coverage (< 85% G2). On all 18 explicit depth_blocked frames, central_foreground, blade_minus_tip, blade_plus_tip, and both tips simultaneously each independently reject 18/18.",
+      "corrected_rule": "Keep central_3x3_foreground_veto, specular_empty_centre, ring_9x9_foreground_veto, and surface() unchanged. For the blade-tip foreground check over the two CAD blade tips (jaw_plus, jaw_minus), collect all in-bounds tips whose 3x3 patch contains at least one valid(depth) pixel; reject with 'blade_tip_foreground' if that set is non-empty and EVERY tip in that set satisfies max(1000.0 * (tip_patch3[valid] - z_tip_m)) < -3.0 (i.e., both tips blocked when both have in-bounds valid depth, or the sole in-bounds valid tip blocked; symmetric across blades so normal one-blade-under-tissue cutting is not falsely vetoed)."
+    },
+    "mandatory_verification": "Before training DetectorV4 or evaluating D_cal, verify with tcp_occlusion_gate_v1_3.py on the 271 D_train replay exposures that: (1) oracle truth pose with (visible_jaw_mask, amodal_jaw_mask) passes the FULL v1.3 gate at >= 85% (Main) / >= 95% (HD) on clear_all and clear_1mm; (2) synthetic +0.8 mm and -0.8 mm rigid camera-Z perturbations are rejected for surface_median_bias or surface_spread on strictly > 80% of the 253 clear frames in each view; and (3) 18/18 D_train and 27/27 D_cal depth_blocked exposures achieve 0 false accepts (G1 == 0)."
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "id": "markerless_stage1_v1_2",
+  "status": "REGISTERED 2026-11-27 after explicit user approval following S1-B v3 and S1-C v2 D_cal hard-stop audit. Mathematical errata alongside immutable markerless_stage1_v1.json and markerless_stage1_v1_1.json; all G0-G6 accuracy/coverage/safety thresholds and D_val / H1_holdout locks remain 100% unchanged.",
+  "signed_by": "user, 2026-11-27",
+  "predecessors": {
+    "v1_path": "config/learn/markerless_stage1_v1.json",
+    "v1_sha256": "614bdbe6714a2db45534a63537de74fcb392b68b45ff321f44e2d0509a00e4ad",
+    "v1_1_path": "config/learn/markerless_stage1_v1_1.json",
+    "v1_1_sha256": "905704ff9a16f8acf9aab08708d83fec8c7c7d31bfeae43cf42be3b374174e4f",
+    "s1b_calibration_v3_path": "validation/task/markerless_stage1_v1/s1b_calibration_v3/calibration.json",
+    "s1b_calibration_v3_sha256": "ac445685a586c20f4b7741c0dfe293f4a323f58df6e1455152829dd2f70569c1",
+    "s1c_eval_dcal_v2_path": "validation/task/markerless_stage1_v1/s1c_eval_dcal_v2/evaluation.json",
+    "s1c_eval_dcal_v2_sha256": "6f4f485666a7f414fdf5e5ba8091ffa62f63ec3fda07707b40050b7020faa64f"
+  },
+  "unchanged_binding_rules": {
+    "gates_G0_to_G6": "All G0-G6 definitions, operators, and numeric thresholds in markerless_stage1_v1.json remain 100% unchanged and binding.",
+    "conformal_alpha": "Episode-wise Split Conformal on D_cal (40 episodes), alpha = 0.05, zero gradient updates on D_cal.",
+    "split_locks": "D_val (40 episodes) stays untouched until candidate models and conformal intervals are frozen on D_train + D_cal; H1_holdout (100 episodes) stays ungenerated and hard-locked until final pre-holdout freeze.",
+    "sensor_decoders_and_archives": "make_stream_rgbd(), make_stream_rgb_fk(), fixed_depth_patch(), tcp_occlusion_gate_v1_1.py, and all v1/v2/v3 reports and checkpoints remain immutable on disk."
+  },
+  "mathematical_errata": {
+    "erratum_A_one_based_conformal_index_bound": {
+      "amends": "modules.S1_B_tissue_slit_and_deformation_tracker.certificate_and_abstention.conformal_calibration.order_statistic",
+      "mathematical_defect_in_v1": "v1 defined one-based k = ceil((n + 1) * 0.95) indexing sorted residuals values[k - 1], but applied the zero-based out-of-bounds condition 'abstain if k >= n' (requiring n >= 39) instead of the one-based finite-sample split-conformal condition 'abstain if k > n' (requiring n >= 19, where P(R_test <= R_(k)) >= k / (n + 1) >= 0.95 holds identically for all 19 <= n <= 38 at k = n).",
+      "corrected_rule": "For n non-abstained D_cal episodes with sorted nonconformity scores R_(1) <= ... <= R_(n), compute exact one-based k = ceil((n + 1) * (1 - alpha)) = (95 * (n + 1) + 99) // 100. If 1 <= k <= n (equivalently n >= 19 at alpha = 0.05), status = 'calibrated' and radius_m = R_(k) = values[k - 1]; if k > n (n <= 18), status = 'ABSTAIN' and radius_m = null."
+    },
+    "erratum_B_rigid_surface_depth_residual_under_speckle_noise": {
+      "amends": "modules.S1_C_markerless_dvrk_instrument_pose.stages.stage_3_abstention_gates.surface_depth_rms_m and v1.1 corroborated_jaw_surface_depth_support",
+      "mathematical_defect_in_v1": "stream_rgbd injects correlated/white depth noise with sigma_m in {0.0, 0.0005, 0.001} m (1/3 each). By E[(z_noisy - z_cad)^2] = delta_z_pose^2 + sigma_m^2, even an exact ground-truth pose (delta_z_pose = 0) has pixelwise RMS ~ 1.0 mm > 0.5 mm on 100% of sigma_m = 1.0 mm exposures, capping oracle truth coverage at ~50% < 85% (G2).",
+      "corrected_rule": "Keep the 0.0005 m (0.5 mm) rigid-surface depth agreement bound and >= 10 valid overlap pixels on ok = valid(depth) & predicted_instrument_mask & rendered_cad_silhouette, but evaluate rigid-body surface alignment via robust median bias plus spread guard: require abs(median(r)) <= 0.0005 m AND median(abs(r - median(r))) <= 0.0015 m where r = depth[ok] - rendered_z[ok]. All v1.1 TCP 3x3/9x9 foreground vetoes, specular veto, blade-tip 3x3 foreground vetoes, jacobian_rank == full, and silhouette_iou >= 0.50 remain strictly unchanged.",
+      "mandatory_verification": "Before D_cal evaluation, verify on the 271 D_train replay exposures that: (1) oracle truth pose passes the rigid-surface depth residual across sigma_m = 0.001 m exposures; (2) synthetic +0.8 mm rigid camera-Z perturbation of truth pose is rejected (>80%); and (3) 18/18 D_train and 27/27 D_cal depth_blocked exposures still achieve 0 false accepts (G1 == 0)."
+    }
+  }
+}

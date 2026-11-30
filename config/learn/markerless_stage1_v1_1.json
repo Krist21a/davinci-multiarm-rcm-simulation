@@ -1,0 +1,46 @@
+{
+  "id": "markerless_stage1_v1_1",
+  "status": "REGISTERED 2026-11-27 after explicit user approval following s1_diag_v2 read-only audit. Narrow sensor-compatibility amendment alongside immutable markerless_stage1_v1.json; zero G0-G6 thresholds, conformal alpha/order-statistic rules, or split locks are loosened.",
+  "signed_by": "user, 2026-11-27",
+  "parent_protocol": {
+    "path": "config/learn/markerless_stage1_v1.json",
+    "sha256": "614bdbe6714a2db45534a63537de74fcb392b68b45ff321f44e2d0509a00e4ad"
+  },
+  "diagnostic_basis": {
+    "development_audit_path": "validation/task/markerless_stage1_v1/development_v2_continued/audit_v2.json",
+    "development_audit_sha256": "c156b8c7a76e9485b85b35c654092bf5006e76af23c4ff144e9e1e6a2b98a8c4",
+    "s1_diag_v2_registration_path": "validation/task/markerless_stage1_v1/s1_diag_v2/registration.json",
+    "s1_diag_v2_registration_sha256": "3ea06f2b8a65bb4d10b7740bbfbafed2672b646f12f12ec7c9d21cfe35b4afff",
+    "s1_diag_v2_diagnostic_path": "validation/task/markerless_stage1_v1/s1_diag_v2/diagnostic.json",
+    "s1_diag_v2_diagnostic_sha256": "1d50f0c57cd38b521c09a0e7a77dbeb758a442902bfaf85673ee2609e6e76872",
+    "findings": [
+      "On 271 D_train replay exposures (253 coarse_clear, 18 depth_blocked), evaluating oracle truth TCP under raw depth gives 253/253 clear and 18/18 occluded, whereas under stream_rgbd the archived 9x9 all-81-pixels-nonzero rule gives 0/253 clear (253/253 None) and 18/18 occluded because suspended scissor tips straddle >3 mm silhouette jumps and >70 deg background holes.",
+      "Inside the cut slit on 16 D_train episodes, decoded stream_rgbd retains 0/838 (main) and 0/2991 (hd) pixels (0 refuted false-grazing pixels; remaining non-jump pixels view the >70 deg steep pelvic floor).",
+      "On I_0 loaded intact sheets, true 3D pitch in working rows 0->4 (0.920-0.921 mm/row) and 4->8 (0.860-0.903 mm/row) reflects 8% pre-tension rest length across all four guide_band_m strata, while rows 8->13 behind the row-7 graspers buckle out-of-plane to 0.630 mm/row (0.5 mm guide) and 0.586 mm/row (1.5 mm and null guides)."
+    ]
+  },
+  "unchanged_binding_rules": {
+    "gates_G0_to_G6": "All G0-G6 definitions, operators, and numeric thresholds in markerless_stage1_v1.json remain 100% unchanged and binding.",
+    "conformal_calibration": "Episode-wise Split Conformal on D_cal (n_episodes = 40), alpha = 0.05, one-based k = ceil(0.95 * (n + 1)), require k < n else ABSTAIN; zero gradient updates on D_cal.",
+    "split_locks": "D_val (40 episodes) stays untouched until candidate models and conformal intervals are frozen on D_train + D_cal; H1_holdout (100 episodes) stays ungenerated and hard-locked until final pre-holdout freeze.",
+    "sensor_decoders": "make_stream_rgbd() and sensor_fk_* streams in render_twin_unprinted.py / development_v2_continued remain unchanged; raw depth is never read at inference.",
+    "legacy_functions": "scripts/vision/markerless_tool_pose.py::fixed_depth_patch() stays byte-identical for raw-depth unit tests and archived checks; stream_rgbd gate is added alongside without overwriting v1/v2 artifacts."
+  },
+  "amendments": {
+    "S1_C_stream_rgbd_tcp_occlusion_gate": {
+      "replaces_clause_for_stream_rgbd_only": "modules.S1_C_markerless_dvrk_instrument_pose.stages.stage_3_abstention_gates.fixed_depth_occlusion_gate",
+      "specification": {
+        "bounds_check": "Predicted camera-frame TCP p_tcp = (x_m, y_m, z_m) and projected uv = (u, v) must be finite with 0 < z_m < far and 4 <= round(u) < W - 4, 4 <= round(v) < H - 4; else return None (ABSTAIN).",
+        "valid_depth_definition": "valid(d) := isfinite(d) & (d > 0) & (d <= float32(far)) on decoded stream_rgbd.",
+        "central_3x3_foreground_veto": "Let patch9 = depth[y-4:y+5, x-4:x+5] and patch3 = patch9[3:6, 3:6]. If valid(patch3) is non-empty and max(1000.0 * (patch3[valid(patch3)] - z_m)) < -3.0, return 'occluded' (valid=False).",
+        "empty_3x3_stereo_hole_rule": "If valid(patch3) is empty (all 9 pixels are stereo 0 holes): (a) if central 3x3 RGB has specular saturation min(rgb[y-1:y+2, x-1:x+2], axis=2) > 240 on any pixel, return None (valid=False); (b) if valid(patch9) is non-empty and max(1000.0 * (patch9[valid(patch9)] - z_m)) < -3.0, return 'occluded' (valid=False); (c) otherwise allow TCP hole ONLY when corroborated jaw-surface depth support passes below.",
+        "corroborated_jaw_surface_depth_support": "Require jacobian_rank == full, silhouette_iou >= 0.50, at least 10 finite valid(depth) pixels inside (predicted_instrument_mask & rendered_cad_jaw_silhouette) with surface_depth_rms_m <= 0.0005, AND for each rendered jaw blade tip projecting inside the 4-px image border whose 3x3 patch has valid(depth) pixels, max(1000.0 * (tip_patch3[valid] - z_tip_m)) >= -3.0.",
+        "mandatory_verification": "Must reject 18/18 depth_blocked exposures on the 271 s1c_replay_v1 D_train frames (0 false accepts) and satisfy G1_tool_occlusion_false_accept == 0."
+      }
+    },
+    "S1_B_measurement_clarifications_within_v1_gates": {
+      "aperture_depth_role": "markerless_stage1_v1.json physical_aperture_support does not require non-zero stereo depth inside the >70 deg background slit hole; stream_rgbd applies a one-way foreground/flush veto (if any valid(depth) pixel exists near the predicted apex inside the aperture mask, require depth > max(local_bank_depths) + 0.002 m), paired with explicit intact-seam negative supervision (preventing 0.025-vs-12.0 class-weight bias), bilateral lip + apex visibility corroboration, and 0 uncut false positives.",
+      "working_corridor_material_chart": "Reference stations and local 3D plane/surface arc-length chart may be anchored on the pre-buckling working corridor (rows <= 10, bilateral bank columns 9 and 14, accounting for 8% pre-tensioned rest pitch) rather than dividing by the out-of-plane buckled row 8->13 fixed-wall tail; ground-truth evaluation against SeamTruth label_cut_length = prefix_rows * 0.001 m and G3-G6 gates remains completely unchanged."
+    }
+  }
+}
