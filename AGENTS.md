@@ -41,6 +41,9 @@ Reproducible, safety-hardened, perception-driven multi-arm cutting benchmark on 
 assist) + ECM, software RCM, EndoWrist, PBD tissue sheet, task FSM, then vision-driven cutting (M5),
 multi-arm coordination (M6) and a paired evaluation (M7). The tissue is a non-anatomical test sheet.
 
+Current S2-C development entry: [Q0 and Q1-Q7 plan](docs/S2C_Q_PLAN.md).
+P1a-P1e are sealed development studies; no endpoint certificate, D3 qualification, or M7 release follows from them.
+
 ## Status (2026-11-20)
 
 Done and committed: M1 foundation hardening, M2a 6-DOF tool-pose control (default

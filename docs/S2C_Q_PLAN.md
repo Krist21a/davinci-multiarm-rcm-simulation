@@ -1,0 +1,23 @@
+# S2-C: old-sheet pilot and fallback
+
+Research simulation on a non-anatomical PBD sheet. No clinical interpretation, measured tissue force, or change to the independent structural endpoint. This is a sequencing note, not an acquisition registration, signed gate, or permission to use H1/H2. No push.
+
+## Q0: archival and diagnostics
+
+- Commit `d361e8f870549ec1c38ed6521d7691731cd72d18` archives the 76 scoped P1 files, including the zero-exposure failed start and retrospective landing study. It is not a standalone environment snapshot: historical Stage-2 dependencies and external sensor stores are separate.
+- P1a and P1b lacked comparable pairs. P1c passed pair coverage but failed per-band recognition; frozen READ falsely returned TARGET_CERT on 17 of 32 partial endpoints. P1d improved partial recognition from 11/16 to 15/16 but recognized only 10/16 clean endpoints. P1e failed local coverage, including zero common valid depth at the candidate endpoint in all 16 narrowest-band episodes. None proves that the old sheet is optically unobservable.
+- Q0 protocol: `config/learn/s2q0_depth_audit_v1.json`. Recovery and attribution are separate processes; the latter can read native depth only after the sensor-only coordinates and P1e refusal checks are locked. See `validation/task/markerless_stage2_v1/s2q0_depth_audit_v1/decision.json` and its sibling `delivery_manifest.json`. A heat candidate is not a verified visual fix.
+
+## Next stages
+
+1. Q1: register 96 new mechanical families, four guide bands and two sides (768 development episodes). Split entire families 48 training / 16 calibration / 32 development evaluation. Keep all 32 evaluation families terminal-row eligible; do not divert them into intermediate-row-only experiments. Verify physical diversity, actual opposite edge outcomes, same pre-bite history and FK difference <=0.15 mm. Changes in noise, appearance or camera alone do not make independent mechanical families. Missing pairs remain in the record. Reserve `4110000-4119999`, subject to a final cross-registry collision check; no reservation is an executed seed. An optional view offset or extra closure requires a separate bounded preflight and explicit registered cell; never add it to a failed slot or repurpose it as a certification action.
+2. Q2: freeze the slit backbone, compare single/current and previous/current REVIEW heads. RGB, noisy depth and validity only. New heads may veto but cannot create a certificate. Fit on training families only; calibrate the threshold/variant on the calibration families only. Keep the frozen READ and first-shot requirements.
+3. Q3: lock predictions before releasing new development labels. Report per-band confusion and abstention on all episodes and original matched pairs. Require 32 actual partial endpoints per band, zero false clean/target calls and >=26/32 clean recognitions, plus the prior per-band recognition/availability requirements and <=200 ms per frame. UNKNOWN never authorizes motion or counts as a correct classification. If the planned denominator is absent, report inconclusive. At most one preregistered revision with fresh evaluation families.
+4. Q4: launch only after the development gate and a separately sealed design. Reserve `4120000+` for genuinely new mechanical families, not noise rerenders. Per band, >=299 independent partial endpoints with zero misses for a one-sided 95% Clopper-Pearson upper bound <=1%, plus >=100 clean controls and >=80% clean recognition. These are outcome counts, not a promise that 1,600 scheduled episodes suffice. Freeze sampling/stop rules before acquisition.
+5. Q5: only after qualification, integrate a veto, current exposure anchoring, original interval limits, and conservative terminal step sizing. Keep existing motion/guard and five-closure budget. Test large-sag entry and alignment separately; a passing endpoint head does not repair WORK availability.
+6. Q6: reserve `4130000+` for development only; 20 trajectories across ten slots. Require zero false stops/violations, >=16/20 independently DONE, at least one DONE per slot and all injections reached. Never reuse these runs as formal acceptance.
+7. Q7: one fresh batch, original nine online gates, no reruns or seed selection. Formal acceptance, H1/H2 and M7 remain separate decisions.
+
+## Fallback
+
+Prepare a separately versioned single-visible-cross-seam-constraint specimen. Screen uncut load response, tear/slip, grasps and entry/terminal IK before optical work. Insufficient pairing, two failed development rounds or a qualification miss triggers review of P2, not a finding that all RGB-D is uninformative. Re-run P1 on a new specimen; never relabel old endpoints. Stop if fallback mechanics fail or two development-loop rounds fail.
