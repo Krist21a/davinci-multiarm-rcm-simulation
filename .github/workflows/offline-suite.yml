@@ -1,0 +1,53 @@
+name: Offline suite
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline-suite:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: python -m pip install -r requirements-lock.txt
+
+      - name: Install Lua 5.4
+        shell: pwsh
+        run: |
+          & C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-x86_64-lua
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dll = Get-ChildItem C:\msys64\mingw64\bin\lua*.dll -ErrorAction SilentlyContinue |
+            Sort-Object Name |
+            Select-Object -First 1
+          if ($dll) {
+            "LUA_LIBRARY=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } elseif (Test-Path C:\msys64\mingw64\bin\lua.exe) {
+            "LUA_EXECUTABLE=C:\msys64\mingw64\bin\lua.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } else {
+            throw "Lua 5.4 installation did not provide a Lua DLL or lua.exe"
+          }
+
+      - name: Run offline suite
+        shell: pwsh
+        run: |
+          python -B scripts/tests/run_offline_suite.py --out "$env:RUNNER_TEMP/offline_suite.json"
+          exit $LASTEXITCODE
+
+      - name: Upload offline suite report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-suite-report
+          path: ${{ runner.temp }}/offline_suite.json
+          if-no-files-found: warn
