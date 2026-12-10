@@ -31,18 +31,46 @@ jobs:
             Sort-Object Name |
             Select-Object -First 1
           if ($dll) {
-            "LUA_LIBRARY=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            $luaChoice = "LUA_LIBRARY=$($dll.FullName)"
+            $luaChoice | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } elseif (Test-Path C:\msys64\mingw64\bin\lua.exe) {
-            "LUA_EXECUTABLE=C:\msys64\mingw64\bin\lua.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            $luaChoice = "LUA_EXECUTABLE=C:\msys64\mingw64\bin\lua.exe"
+            $luaChoice | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           } else {
             throw "Lua 5.4 installation did not provide a Lua DLL or lua.exe"
           }
+          Write-Output "::notice title=Lua::$luaChoice"
 
       - name: Run offline suite
         shell: pwsh
         run: |
           python -B scripts/tests/run_offline_suite.py --out "$env:RUNNER_TEMP/offline_suite.json"
           exit $LASTEXITCODE
+
+      - name: Publish failure annotations
+        if: always()
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'offline_suite.json'
+          function Escape-Annotation([string]$Text) {
+            return $Text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          }
+          if (Test-Path $report) {
+            $evidence = Get-Content $report -Raw | ConvertFrom-Json
+            $details = if ($null -eq $evidence.failure_details) { @() } else { @($evidence.failure_details | Select-Object -First 40) }
+            foreach ($detail in $details) {
+              $test = Escape-Annotation ([string]$detail.test)
+              $kind = Escape-Annotation ([string]$detail.kind)
+              $message = Escape-Annotation ([string]$detail.message)
+              Write-Output "::error title=${test}::${kind}: $message"
+            }
+            $skippedCount = if ($null -eq $evidence.skipped) { 0 } else { @($evidence.skipped).Count }
+            $counts = "tests_run=$($evidence.tests_run), failures=$($evidence.failures), errors=$($evidence.errors), skipped=$skippedCount"
+            Write-Output "::notice title=Offline suite::$counts"
+            $counts | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            Write-Output '::error title=Offline suite::report not written'
+          }
 
       - name: Upload offline suite report
         if: always()

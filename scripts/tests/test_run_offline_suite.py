@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from run_offline_suite import SKIP_PREFIX, gate_suite, iter_tests
+from run_offline_suite import SKIP_PREFIX, build_failure_details, gate_suite, iter_tests
 
 
 def dummy_test():
@@ -66,6 +66,22 @@ class OfflineGateTests(unittest.TestCase):
             gated, missing = gate_suite(unittest.TestSuite([case]), manifest, td, require_data=True)
             self.assertIs(only_test(gated), case)
             self.assertEqual(missing, {case.id(): ['missing.bin']})
+
+    def test_failure_details_use_the_last_nonempty_traceback_line(self):
+        case = dummy_test()
+        long_message = 'x' * 320
+        details = build_failure_details(
+            [(case, 'Traceback\n\nAssertionError: first failure\n')],
+            [(case, 'Traceback\nRuntimeError: ' + long_message)],
+        )
+        self.assertEqual(details[0], {
+            'test': case.id(),
+            'kind': 'failure',
+            'message': 'AssertionError: first failure',
+        })
+        self.assertEqual(details[1]['kind'], 'error')
+        self.assertEqual(details[1]['message'], 'RuntimeError: ' + 'x' * 286)
+        self.assertEqual(len(details[1]['message']), 300)
 
     def test_unknown_manifest_test_id_is_an_error(self):
         case = dummy_test()

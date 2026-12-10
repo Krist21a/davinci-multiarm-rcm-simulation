@@ -53,6 +53,16 @@ def manifest_missing(manifest, root):
     return missing
 
 
+def build_failure_details(failures, errors):
+    details = []
+    for kind, entries in (('failure', failures), ('error', errors)):
+        for test, traceback_text in entries:
+            lines = [line.strip() for line in traceback_text.splitlines() if line.strip()]
+            message = lines[-1] if lines else ''
+            details.append({'test': test.id(), 'kind': kind, 'message': message[:300]})
+    return details
+
+
 def gate_suite(suite, manifest, root, require_data=False):
     root = Path(root)
     ids = {test.id() for test in iter_tests(suite)}
@@ -132,6 +142,7 @@ def main():
                        missing=missing)
     evidence = dict(success=result.wasSuccessful() and not static_errors and skips_are_data_bound,
                     tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
+                    failure_details=build_failure_details(result.failures, result.errors),
                     skipped=[dict(test=str(test), reason=reason) for test, reason in result.skipped],
                     python=platform.python_version(), packages=packages,
                     static_checks=dict(python_files=len(python_files), config_json_files=len(json_files), errors=static_errors),
