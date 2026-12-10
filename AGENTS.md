@@ -21,6 +21,10 @@ fascia/NVB preservation, or measured tissue force (PBD strain is a model quantit
 - Offline suite: `.venv\Scripts\python.exe scripts\tests\run_regressions.py` (241 tests at f21e865;
   rewrites `validation/safety/regressions.json`). PowerShell may print exit code 1 because of stderr
   wrapping; trust the `OK` / `regressions: True` line.
+- Fresh-clone offline suite: `.venv\Scripts\python.exe -B scripts\tests\run_offline_suite.py --out <fresh-report-path>`
+  (`--out` is required). With the local raw data bundle, add `--require-data`; otherwise data-bound regressions are
+  explicitly skipped. Raw `validation/**/*.npz`, `validation/**/*.npy` and `validation/task/**/*.png` are git-ignored,
+  so fixtures that must be in Git need `git add -f`. `run_regressions.py` is frozen/hash-pinned and must not be edited.
 - Live task: `scripts/task/run_cut_task.py --mode full --scenario <nominal|occlusion_transient|slip_regrasp|
   slip_handover|relax|relax_large|handover_tension> [--trace] [--align-mode shaft|tool_pose]
   [--perception '<json>'] [--control-source truth|vision] [--initial-view YAW,PITCH]`. Default scene `scenes/davinci_si_articulated_verified.ttt`.
