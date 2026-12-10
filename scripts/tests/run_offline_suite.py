@@ -86,7 +86,7 @@ def build_failure_details(failures, errors):
     return details
 
 
-def gate_suite(suite, manifest, root, require_data=False):
+def gate_suite(suite, manifest, root, require_data=False, require_external=False):
     root = Path(root)
     ids = {test.id() for test in iter_tests(suite)}
     missing_external_modules = manifest_module_missing(manifest)
@@ -117,12 +117,12 @@ def gate_suite(suite, manifest, root, require_data=False):
                           f'first missing: {absent[0]}')
                 return DataBundleSkip(node, reason)
             test_external_absent = missing_external_tests.get(test_id)
-            if test_external_absent and not require_data:
+            if test_external_absent and not require_external:
                 reason = (f'{EXTERNAL_SKIP_PREFIX} {len(test_external_absent)} missing files; '
                           f'first missing: {test_external_absent[0]}')
                 return DataBundleSkip(node, reason)
             for module, external_absent in missing_external_modules.items():
-                if external_absent and module_test_match(test_id, module) and not require_data:
+                if external_absent and module_test_match(test_id, module) and not require_external:
                     reason = (f'{EXTERNAL_SKIP_PREFIX} {len(external_absent)} missing files; '
                               f'first missing: {external_absent[0]}')
                     return DataBundleSkip(node, reason)
@@ -137,7 +137,9 @@ def main():
     parser.add_argument('--out', type=Path, required=True,
                         help='required versioned results path; also redirects the FSM coverage JSON to a sibling versioned name')
     parser.add_argument('--require-data', action='store_true',
-                        help='run data-bound tests without gating, so absent raw-bundle files remain failures')
+                        help='run data-bound tests without raw-bundle gating, so absent raw-bundle files remain failures')
+    parser.add_argument('--require-external', action='store_true',
+                        help='run external-artifact tests without gating, so absent external artifacts remain failures')
     args = parser.parse_args()
 
     suffix = (args.out.stem[len('regressions'):] if args.out.stem.startswith('regressions')
@@ -157,7 +159,8 @@ def main():
     sys.path.insert(0, str(ROOT / 'scripts' / 'task'))
     tests.addTests(loader.loadTestsFromModule(importlib.import_module('test_cut_fsm')))
     try:
-        tests, missing, missing_external = gate_suite(tests, manifest, ROOT, require_data=args.require_data)
+        tests, missing, missing_external = gate_suite(
+            tests, manifest, ROOT, require_data=args.require_data, require_external=args.require_external)
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -187,6 +190,7 @@ def main():
     skips_are_data_bound = all(reason.startswith(skip_prefixes) for _, reason in result.skipped)
     data_bundle = dict(manifest=MANIFEST.relative_to(ROOT).as_posix(),
                        require_data=args.require_data,
+                       require_external=args.require_external,
                        complete=not missing and not missing_external,
                        missing=missing,
                        missing_external=missing_external)

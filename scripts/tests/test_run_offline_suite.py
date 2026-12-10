@@ -121,15 +121,40 @@ class OfflineGateTests(unittest.TestCase):
         self.assertEqual(len(result.skipped), 1)
         self.assertTrue(result.skipped[0][1].startswith(EXTERNAL_SKIP_PREFIX))
 
-    def test_require_data_bypasses_external_artifact_gating(self):
+    def test_require_data_does_not_bypass_external_artifact_gating(self):
         case = custom_test('pose_kernel.Tests.test_example')
         with tempfile.TemporaryDirectory() as td:
             missing_path = Path(td) / 'missing.dll'
             manifest = module_manifest('pose_kernel', missing_path)
             gated, missing, missing_external = gate_suite(
                 unittest.TestSuite([case]), manifest, td, require_data=True)
+            result = unittest.TestResult()
+            gated.run(result)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertTrue(result.skipped[0][1].startswith(EXTERNAL_SKIP_PREFIX))
+        self.assertEqual(missing_external, {'pose_kernel': [str(missing_path)]})
+
+    def test_require_external_bypasses_external_artifact_gating(self):
+        case = custom_test('pose_kernel.Tests.test_example')
+        with tempfile.TemporaryDirectory() as td:
+            missing_path = Path(td) / 'missing.dll'
+            manifest = module_manifest('pose_kernel', missing_path)
+            gated, missing, missing_external = gate_suite(
+                unittest.TestSuite([case]), manifest, td, require_external=True)
             self.assertIs(only_test(gated), case)
             self.assertEqual(missing_external, {'pose_kernel': [str(missing_path)]})
+
+    def test_require_external_does_not_bypass_raw_data_gating(self):
+        case = dummy_test()
+        manifest = self.manifest(case, {'missing.bin': '0' * 64})
+        with tempfile.TemporaryDirectory() as td:
+            gated, missing, missing_external = gate_suite(
+                unittest.TestSuite([case]), manifest, td, require_external=True)
+            result = unittest.TestResult()
+            gated.run(result)
+        self.assertEqual(missing, {case.id(): ['missing.bin']})
+        self.assertEqual(len(result.skipped), 1)
+        self.assertTrue(result.skipped[0][1].startswith(SKIP_PREFIX))
 
     def test_stale_external_module_entry_is_an_error(self):
         case = custom_test('other_module.Tests.test_example')

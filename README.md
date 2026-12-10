@@ -44,12 +44,21 @@
 
 **查结论。** Git 内的协议、判定 JSON 和核验报告足以查阅注册工况、分母和失败原因。重新计算逐帧光学判定则需要对应版本的原始 RGB-D、评分侧文件及所需模型；哈希清单不是这些数据的副本。参见 [M7 回放文件清单](validation/task/m7_marked_hinge_v1/replay_files.json) 和 [Q1–Q3 归档索引](validation/task/markerless_stage2_v1/markerless_q1_q3_archive_v1.json)。不要在原有输出目录上重跑，也不要把噪声重采样计作新机械回合。
 
-**跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；基础依赖见 [requirements-build.txt](requirements-build.txt)。部分测试需要 CoppeliaSim 的 `lua.dll` 或本地回放资产。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。全新克隆会将 2 个依赖原始数据包的测试报告为缺少原始数据而跳过；使用本地原始数据包时添加 `--require-data` 可使缺失文件成为失败。
+**跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；精确依赖见 [requirements-lock.txt](requirements-lock.txt)。Lua 相关测试需要 Lua 5.4：本机可用 CoppeliaSim 的 `lua.dll`，否则用 `LUA_LIBRARY` 指向任一 Lua 5.4 动态库。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。缺少原始数据包或外部构建产物的测试会注明原因并跳过，不计为通过；加 `--require-data` 则缺少数据包文件即失败，加 `--require-external` 则缺少外部构建产物即失败。[GitHub Actions](.github/workflows/offline-suite.yml) 在每次推送时运行同一套件。
 
 ```powershell
 $id = [guid]::NewGuid().ToString('N')
 .\.venv\Scripts\python.exe -B scripts/tests/run_offline_suite.py --out "validation/safety/regressions_$id.json"
 ```
+
+**取离线回归数据。** 从 [data-offline-regression-v1](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/data-offline-regression-v1) 下载 `offline-regression-v1.zip`（53 个文件，SHA-256 `5e2fa2ee…e055`），在仓库根目录解压，先校验再运行：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/data/verify_raw_bundle.py --manifest config/data/raw_data_manifest_v1.json --bundle offline-regression --require-complete
+.\.venv\Scripts\python.exe -B scripts/tests/run_offline_suite.py --require-data --out "validation/safety/regressions_$id.json"
+```
+
+全部 9,609 个 Git 外原始文件的逐文件哈希见 [raw_data_manifest_v1.json](config/data/raw_data_manifest_v1.json)；M7、M5-v4/M6 重放包尚未发布。另有 4 项测试读取冻结路径 `F:/davinci_m5_learn` 下的外部构建产物，不在数据包内，其他机器上仍会跳过。
 
 [工程与场景搭建笔记](docs/DETAILS_zh.md) · [M5 光学终点演进](docs/M5_ENDPOINT.md) · [RGB-D 切缝分割实验](docs/VISIBLE_SLIT_TRAINING_zh.md)
 

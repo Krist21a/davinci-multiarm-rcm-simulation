@@ -22,9 +22,15 @@ fascia/NVB preservation, or measured tissue force (PBD strain is a model quantit
   rewrites `validation/safety/regressions.json`). PowerShell may print exit code 1 because of stderr
   wrapping; trust the `OK` / `regressions: True` line.
 - Fresh-clone offline suite: `.venv\Scripts\python.exe -B scripts\tests\run_offline_suite.py --out <fresh-report-path>`
-  (`--out` is required). With the local raw data bundle, add `--require-data`; otherwise data-bound regressions are
-  explicitly skipped. Raw `validation/**/*.npz`, `validation/**/*.npy` and `validation/task/**/*.png` are git-ignored,
-  so fixtures that must be in Git need `git add -f`. `run_regressions.py` is frozen/hash-pinned and must not be edited.
+  (`--out` is required). Missing repo-relative raw-bundle files and missing frozen external artifacts produce explicit
+  skips. Use `--require-data` on a machine with the published offline-regression bundle; on the main machine also add
+  `--require-external` for the frozen external artifacts, so the full local check is `--require-data --require-external`.
+  `.github/workflows/offline-suite.yml` runs this suite on `windows-latest` with MSYS2 Lua 5.4 and publishes failures as
+  public check-run annotations (readable through the API without login). Raw-data manifest, verification and packing
+  tools live in `scripts/data/` with `config/data/raw_data_manifest_v1.json`. `gh` (GitHub CLI 2.106.0) is installed at
+  `C:\Program Files\GitHub CLI\gh.exe` and authenticated as Krist21a. Raw `validation/**/*.npz`, `validation/**/*.npy`
+  and `validation/task/**/*.png` are git-ignored, so fixtures that must be in Git need `git add -f`. `run_regressions.py`
+  is frozen/hash-pinned and must not be edited.
 - Live task: `scripts/task/run_cut_task.py --mode full --scenario <nominal|occlusion_transient|slip_regrasp|
   slip_handover|relax|relax_large|handover_tension> [--trace] [--align-mode shaft|tool_pose]
   [--perception '<json>'] [--control-source truth|vision] [--initial-view YAW,PITCH]`. Default scene `scenes/davinci_si_articulated_verified.ttt`.
