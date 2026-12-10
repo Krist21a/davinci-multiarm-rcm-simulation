@@ -25,20 +25,14 @@ jobs:
       - name: Install Lua 5.4
         shell: pwsh
         run: |
-          & C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-x86_64-lua
+          & C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-x86_64-lua54
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $dll = Get-ChildItem C:\msys64\mingw64\bin\lua*.dll -ErrorAction SilentlyContinue |
-            Sort-Object Name |
-            Select-Object -First 1
-          if ($dll) {
-            $luaChoice = "LUA_LIBRARY=$($dll.FullName)"
-            $luaChoice | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          } elseif (Test-Path C:\msys64\mingw64\bin\lua.exe) {
-            $luaChoice = "LUA_EXECUTABLE=C:\msys64\mingw64\bin\lua.exe"
-            $luaChoice | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          } else {
-            throw "Lua 5.4 installation did not provide a Lua DLL or lua.exe"
+          $luaLibrary = 'C:\msys64\mingw64\bin\lua54.dll'
+          if (-not (Test-Path $luaLibrary)) {
+            throw "Lua 5.4 installation did not provide $luaLibrary"
           }
+          $luaChoice = "LUA_LIBRARY=$luaLibrary"
+          $luaChoice | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Output "::notice title=Lua::$luaChoice"
 
       - name: Run offline suite

@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'config' / 'data' / 'offline_regression_data_v1.json'
 SKIP_PREFIX = 'requires raw data bundle:'
+EXTERNAL_SKIP_PREFIX = 'requires external build artifact:'
 
 
 def iter_tests(suite):
@@ -53,6 +54,19 @@ def manifest_missing(manifest, root):
     return missing
 
 
+def manifest_module_missing(manifest):
+    missing = {}
+    for module, spec in manifest.get('modules', {}).items():
+        absent = [path for path in spec.get('external_files', {}) if not Path(path).is_file()]
+        if absent:
+            missing[module] = absent
+    return missing
+
+
+def module_test_match(test_id, module):
+    return test_id.startswith(module + '.') or test_id == 'unittest.loader._FailedTest.' + module
+
+
 def build_failure_details(failures, errors):
     details = []
     for kind, entries in (('failure', failures), ('error', errors)):
@@ -69,19 +83,32 @@ def gate_suite(suite, manifest, root, require_data=False):
     unknown = sorted(set(manifest.get('tests', {})) - ids)
     if unknown:
         raise ValueError('manifest test id not found in discovered suite: ' + unknown[0])
+    stale_modules = sorted(
+        module for module in manifest.get('modules', {})
+        if not any(module_test_match(test_id, module) for test_id in ids)
+    )
+    if stale_modules:
+        raise ValueError('manifest module not found in discovered suite: ' + stale_modules[0])
     missing = manifest_missing(manifest, root)
+    missing_external = manifest_module_missing(manifest)
 
     def rebuild(node):
         if not isinstance(node, unittest.TestSuite):
-            absent = missing.get(node.id())
+            test_id = node.id()
+            absent = missing.get(test_id)
             if absent and not require_data:
                 reason = (f'{SKIP_PREFIX} {len(absent)} missing files; '
                           f'first missing: {absent[0]}')
                 return DataBundleSkip(node, reason)
+            for module, external_absent in missing_external.items():
+                if external_absent and module_test_match(test_id, module) and not require_data:
+                    reason = (f'{EXTERNAL_SKIP_PREFIX} {len(external_absent)} missing files; '
+                              f'first missing: {external_absent[0]}')
+                    return DataBundleSkip(node, reason)
             return node
         return unittest.TestSuite([rebuild(test) for test in node])
 
-    return rebuild(suite), missing
+    return rebuild(suite), missing, missing_external
 
 
 def main():
@@ -109,7 +136,7 @@ def main():
     sys.path.insert(0, str(ROOT / 'scripts' / 'task'))
     tests.addTests(loader.loadTestsFromModule(importlib.import_module('test_cut_fsm')))
     try:
-        tests, missing = gate_suite(tests, manifest, ROOT, require_data=args.require_data)
+        tests, missing, missing_external = gate_suite(tests, manifest, ROOT, require_data=args.require_data)
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -135,11 +162,13 @@ def main():
         except importlib.metadata.PackageNotFoundError:
             packages[name] = None
 
-    skips_are_data_bound = all(reason.startswith(SKIP_PREFIX) for _, reason in result.skipped)
+    skip_prefixes = (SKIP_PREFIX, EXTERNAL_SKIP_PREFIX)
+    skips_are_data_bound = all(reason.startswith(skip_prefixes) for _, reason in result.skipped)
     data_bundle = dict(manifest=MANIFEST.relative_to(ROOT).as_posix(),
                        require_data=args.require_data,
-                       complete=not missing,
-                       missing=missing)
+                       complete=not missing and not missing_external,
+                       missing=missing,
+                       missing_external=missing_external)
     evidence = dict(success=result.wasSuccessful() and not static_errors and skips_are_data_bound,
                     tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors),
                     failure_details=build_failure_details(result.failures, result.errors),
