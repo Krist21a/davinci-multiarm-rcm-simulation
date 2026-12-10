@@ -63,6 +63,15 @@ def manifest_module_missing(manifest):
     return missing
 
 
+def manifest_test_external_missing(manifest):
+    missing = {}
+    for test_id, spec in manifest.get('tests', {}).items():
+        absent = [path for path in spec.get('external_files', {}) if not Path(path).is_file()]
+        if absent:
+            missing[test_id] = absent
+    return missing
+
+
 def module_test_match(test_id, module):
     return test_id.startswith(module + '.') or test_id == 'unittest.loader._FailedTest.' + module
 
@@ -80,7 +89,14 @@ def build_failure_details(failures, errors):
 def gate_suite(suite, manifest, root, require_data=False):
     root = Path(root)
     ids = {test.id() for test in iter_tests(suite)}
-    unknown = sorted(set(manifest.get('tests', {})) - ids)
+    missing_external_modules = manifest_module_missing(manifest)
+    missing_external_tests = manifest_test_external_missing(manifest)
+
+    def inside_missing_module(test_id):
+        return any(test_id.startswith(module + '.') for module in missing_external_modules)
+
+    unknown = sorted(test_id for test_id in set(manifest.get('tests', {})) - ids
+                     if not inside_missing_module(test_id))
     if unknown:
         raise ValueError('manifest test id not found in discovered suite: ' + unknown[0])
     stale_modules = sorted(
@@ -90,7 +106,7 @@ def gate_suite(suite, manifest, root, require_data=False):
     if stale_modules:
         raise ValueError('manifest module not found in discovered suite: ' + stale_modules[0])
     missing = manifest_missing(manifest, root)
-    missing_external = manifest_module_missing(manifest)
+    missing_external = {**missing_external_modules, **missing_external_tests}
 
     def rebuild(node):
         if not isinstance(node, unittest.TestSuite):
@@ -100,7 +116,12 @@ def gate_suite(suite, manifest, root, require_data=False):
                 reason = (f'{SKIP_PREFIX} {len(absent)} missing files; '
                           f'first missing: {absent[0]}')
                 return DataBundleSkip(node, reason)
-            for module, external_absent in missing_external.items():
+            test_external_absent = missing_external_tests.get(test_id)
+            if test_external_absent and not require_data:
+                reason = (f'{EXTERNAL_SKIP_PREFIX} {len(test_external_absent)} missing files; '
+                          f'first missing: {test_external_absent[0]}')
+                return DataBundleSkip(node, reason)
+            for module, external_absent in missing_external_modules.items():
                 if external_absent and module_test_match(test_id, module) and not require_data:
                     reason = (f'{EXTERNAL_SKIP_PREFIX} {len(external_absent)} missing files; '
                               f'first missing: {external_absent[0]}')

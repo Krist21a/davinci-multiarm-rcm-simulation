@@ -81,6 +81,22 @@ class OfflineGateTests(unittest.TestCase):
             self.assertIs(only_test(gated), case)
             self.assertEqual(missing, {case.id(): ['missing.bin']})
 
+    def test_missing_test_level_external_artifact_gates_test(self):
+        case = dummy_test()
+        with tempfile.TemporaryDirectory() as td:
+            missing_path = Path(td) / 'missing-model.pt'
+            manifest = {'tests': {case.id(): {
+                'files': {},
+                'external_files': {str(missing_path): '0' * 64},
+            }}}
+            gated, missing, missing_external = gate_suite(unittest.TestSuite([case]), manifest, td)
+            result = unittest.TestResult()
+            gated.run(result)
+        self.assertEqual(missing_external, {case.id(): [str(missing_path)]})
+        self.assertEqual(len(result.skipped), 1)
+        self.assertTrue(result.skipped[0][1].startswith(EXTERNAL_SKIP_PREFIX))
+        self.assertIn('first missing: ' + str(missing_path), result.skipped[0][1])
+
     def test_missing_external_artifact_gates_normal_module_test_id(self):
         case = custom_test('pose_kernel.Tests.test_example')
         with tempfile.TemporaryDirectory() as td:
@@ -121,6 +137,21 @@ class OfflineGateTests(unittest.TestCase):
             manifest = module_manifest('pose_kernel', Path(td) / 'missing.dll')
             with self.assertRaises(ValueError):
                 gate_suite(unittest.TestSuite([case]), manifest, td)
+
+    def test_missing_module_tolerates_test_entries_hidden_by_failed_import(self):
+        case = custom_test('unittest.loader._FailedTest.pose_kernel')
+        with tempfile.TemporaryDirectory() as td:
+            missing_path = Path(td) / 'missing.dll'
+            manifest = module_manifest('pose_kernel', missing_path)
+            manifest['tests'] = {'pose_kernel.Tests.test_example': {
+                'files': {},
+                'external_files': {str(missing_path): '0' * 64},
+            }}
+            gated, missing, missing_external = gate_suite(unittest.TestSuite([case]), manifest, td)
+            result = unittest.TestResult()
+            gated.run(result)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertTrue(result.skipped[0][1].startswith(EXTERNAL_SKIP_PREFIX))
 
     def test_failure_details_use_the_last_nonempty_traceback_line(self):
         case = dummy_test()
