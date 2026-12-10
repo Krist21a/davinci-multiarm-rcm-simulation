@@ -1,0 +1,3477 @@
+{
+ "run_id": "7170bfc60d6d4d2d900c36ec7ffb2be2",
+ "label": "m5a_v6_occlusion_coverage",
+ "created_at": "2026-11-20T14:12:01.167287+00:00",
+ "protocol": {
+  "_note": "M5a perception acceptance protocol, pre-registered 2026-11-19 BEFORE the revised estimator is evaluated. Evaluated by scripts/vision/replay_perception.py on recorded shadow-mode frames (validation/perception/frames/<scenario>/). Simulation benchmark only; model quantities, not clinical accuracy. Thresholds must not be loosened after seeing results; a failed gate is reported as failed.",
+  "protocol_version": 3,
+  "wrong_threshold_m": 0.002,
+  "definitions": {
+   "tip_truth": "tcp_M[:3,3] of the cutter tcp (true sim pose)",
+   "jaw_axis_truth": "tcp_M[:3, tool_axis_col] (pointing axis used by tool_pose control)",
+   "front_truth": "GroundTruth.cut_front: midpoint of the two centre columns at row round(cut_length/H) (1 mm grid quantisation)",
+   "direction_truth_live": "centre-line m_j = (n[j,NU/2-1]+n[j,NU/2])/2; j0 = min(round(cut_length/H), NV-4); unit(m[j0+3]-m[j0])",
+   "direction_truth_placement": "sheet_v at placement (reported for comparison with M4, not gated)",
+   "truth_visible": "visibility.depth_visible on the true camera/depth with SimWorld.point_visible defaults (tol 3 mm, window 21, min_clear 0.35)",
+   "valid_but_wrong_rate": "#(estimate valid AND error > wrong_threshold_m) / #(estimate valid)",
+   "availability": "#(estimate valid) / #(ticks with the sheet present AND the truth point visible)",
+   "relative_error": "|(front_est - tip_est) - (front_true - tip_true)| on ticks where both estimates are valid; the quantity a relative visual servo consumes",
+   "pre_sheet_false_positive": "tick with no sheet in the scene but cut.valid or cut.front_valid true"
+  },
+  "gates": [
+   {
+    "id": "G1_tip_bias",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "tip_err_median_m",
+    "op": "<",
+    "value": 0.0005
+   },
+   {
+    "id": "G2_tip_vbw",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G3_front_vbw",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G4a_tip_availability",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9
+   },
+   {
+    "id": "G4b_front_availability",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "basis": "lower than tip: the blades can legitimately hide the slit apex in the image while the coarse truth gate (21 px window, 35 % clear) still calls the point visible"
+   },
+   {
+    "id": "G5_direction",
+    "dataset": "nominal",
+    "degradation": "none",
+    "metric": "direction_live_err_median_rad",
+    "op": "<",
+    "value": 0.0873,
+    "basis": "5 deg"
+   },
+   {
+    "id": "G6_pre_sheet_fp",
+    "dataset": "all",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0
+   },
+   {
+    "id": "G7a_occluded_front_not_wrong",
+    "dataset": "occlusion_transient",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0
+   },
+   {
+    "id": "G7b_occluded_tip_not_wrong",
+    "dataset": "occlusion_transient",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0
+   },
+   {
+    "id": "G8a_front_vbw_slip",
+    "dataset": "slip_regrasp",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G8b_tip_vbw_slip",
+    "dataset": "slip_regrasp",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G8c_front_vbw_relax",
+    "dataset": "relax",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G8d_tip_vbw_relax",
+    "dataset": "relax",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G9a_depth_noise_front",
+    "dataset": "nominal",
+    "degradation": "depth_noise_m=0.001",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G9b_depth_noise_tip",
+    "dataset": "nominal",
+    "degradation": "depth_noise_m=0.001",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G9c_pose_trans_relative",
+    "dataset": "nominal",
+    "degradation": "trans_m=0.001",
+    "metric": "relative_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "G9d_pose_rot_relative",
+    "dataset": "nominal",
+    "degradation": "rot_deg=1.0",
+    "metric": "relative_vbw_rate",
+    "op": "<",
+    "value": 0.05
+   },
+   {
+    "id": "H_occlusion_persistent_front_vbw",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_tip_vbw",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_occluded_front_not_wrong",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_occluded_tip_not_wrong",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_pre_sheet_fp",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_tip_availability",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_occlusion_persistent_front_availability",
+    "dataset": "holdout_occlusion_persistent",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_front_vbw",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_tip_vbw",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_occluded_front_not_wrong",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_occluded_tip_not_wrong",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_pre_sheet_fp",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_tip_availability",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_nominal_shaft_front_availability",
+    "dataset": "holdout_nominal_shaft",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_front_vbw",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_tip_vbw",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_occluded_front_not_wrong",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_occluded_tip_not_wrong",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_pre_sheet_fp",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_tip_availability",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H_relax_large_front_availability",
+    "dataset": "holdout_relax_large",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "former_holdout_v2": true
+   },
+   {
+    "id": "H5_view_a_front_vbw",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true,
+    "replaces": "H3_view_a_front_vbw"
+   },
+   {
+    "id": "H5_view_a_tip_vbw",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true,
+    "replaces": "H3_view_a_tip_vbw"
+   },
+   {
+    "id": "H5_view_a_occluded_front_not_wrong",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_view_a_occluded_front_not_wrong"
+   },
+   {
+    "id": "H5_view_a_occluded_tip_not_wrong",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_view_a_occluded_tip_not_wrong"
+   },
+   {
+    "id": "H5_view_a_pre_sheet_fp",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_view_a_pre_sheet_fp"
+   },
+   {
+    "id": "H5_view_a_tip_availability",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "holdout": true,
+    "replaces": "H3_view_a_tip_availability"
+   },
+   {
+    "id": "H5_view_a_front_availability",
+    "dataset": "holdout5_nominal_view",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "holdout": true,
+    "replaces": "H3_view_a_front_availability"
+   },
+   {
+    "id": "H5_relax_view_b_front_vbw",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_front_vbw"
+   },
+   {
+    "id": "H5_relax_view_b_tip_vbw",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_tip_vbw"
+   },
+   {
+    "id": "H5_relax_view_b_occluded_front_not_wrong",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_occluded_front_not_wrong"
+   },
+   {
+    "id": "H5_relax_view_b_occluded_tip_not_wrong",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_occluded_tip_not_wrong"
+   },
+   {
+    "id": "H5_relax_view_b_pre_sheet_fp",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_pre_sheet_fp"
+   },
+   {
+    "id": "H5_relax_view_b_tip_availability",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_tip_availability"
+   },
+   {
+    "id": "H5_relax_view_b_front_availability",
+    "dataset": "holdout5_relax_view",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "holdout": true,
+    "replaces": "H3_relax_view_b_front_availability"
+   },
+   {
+    "id": "H3_slip_handover_front_vbw",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_tip_vbw",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_occluded_front_not_wrong",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_occluded_tip_not_wrong",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_pre_sheet_fp",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_tip_availability",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "holdout": true
+   },
+   {
+    "id": "H3_slip_handover_front_availability",
+    "dataset": "holdout3_slip_handover",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_front_vbw",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "front_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_tip_vbw",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "tip_vbw_rate",
+    "op": "<",
+    "value": 0.05,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_occluded_front_not_wrong",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "front_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_occluded_tip_not_wrong",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "tip_vbw_on_occluded",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_pre_sheet_fp",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "pre_sheet_false_positives",
+    "op": "==",
+    "value": 0,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_tip_availability",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "tip_availability",
+    "op": ">=",
+    "value": 0.9,
+    "holdout": true
+   },
+   {
+    "id": "H3_occlusion_transient_shaft_front_availability",
+    "dataset": "holdout3_occlusion_transient_shaft",
+    "degradation": "none",
+    "metric": "front_availability",
+    "op": ">=",
+    "value": 0.8,
+    "holdout": true
+   }
+  ],
+  "degradations": {
+   "none": {
+    "depth_noise_m": 0.0,
+    "trans_m": 0.0,
+    "rot_deg": 0.0,
+    "seeds": [
+     1
+    ]
+   },
+   "depth_noise_m=0.0005": {
+    "depth_noise_m": 0.0005,
+    "trans_m": 0.0,
+    "rot_deg": 0.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "depth_noise_m=0.001": {
+    "depth_noise_m": 0.001,
+    "trans_m": 0.0,
+    "rot_deg": 0.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "depth_noise_m=0.002": {
+    "depth_noise_m": 0.002,
+    "trans_m": 0.0,
+    "rot_deg": 0.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ],
+    "report_only": true
+   },
+   "trans_m=0.001": {
+    "depth_noise_m": 0.0,
+    "trans_m": 0.001,
+    "rot_deg": 0.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "trans_m=0.002": {
+    "depth_noise_m": 0.0,
+    "trans_m": 0.002,
+    "rot_deg": 0.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ],
+    "report_only": true
+   },
+   "rot_deg=1.0": {
+    "depth_noise_m": 0.0,
+    "trans_m": 0.0,
+    "rot_deg": 1.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "rot_deg=2.0": {
+    "depth_noise_m": 0.0,
+    "trans_m": 0.0,
+    "rot_deg": 2.0,
+    "seeds": [
+     1,
+     2,
+     3
+    ],
+    "report_only": true
+   }
+  },
+  "datasets": [
+   "nominal",
+   "occlusion_transient",
+   "slip_regrasp",
+   "relax",
+   "handover_tension",
+   "holdout_occlusion_persistent",
+   "holdout_nominal_shaft",
+   "holdout_relax_large"
+  ],
+  "report_only_datasets": [
+   "handover_tension"
+  ],
+  "pooling": "Seeds of one degradation are pooled tick-wise before computing rates/medians. A gate whose denominator is 0 is FAILED (no evidence), not passed.",
+  "closed_loop_precondition": "M5b may close the loop only if every gate passes, or the user explicitly accepts a named failing gate.",
+  "_changelog": [
+   "v1 2026-11-19: initial gates; M4 baseline scored (validation/perception/m5a_eval_m4_baseline.json).",
+   "v2 2026-11-19, before ANY revised-estimator evaluation: added held-out datasets (different camera pose via CAMERA_ADJUST, shaft alignment = different wrist poses, large relax deformation). The estimator is developed on `datasets` only; holdout frames are not inspected or replayed until the estimator is frozen. v1 gates unchanged.",
+   "v3 2026-11-20, BEFORE the tissue-only estimator exists and BEFORE the v3 holdout frames are captured: the v2 held-out evaluation (validation/perception/m5a_eval_holdout.json, estimator 28706e2) FAILED H_occlusion_persistent_front_vbw (0.389) and H_relax_large_front_vbw (0.375); that result stands. Those frames have now been inspected for diagnosis, so the three v2 holdout datasets are moved into `datasets` (development) with their gates kept unchanged as ordinary gates (flag former_holdout_v2). Four new held-out datasets are registered (new initial ECM views, an unseen scenario, shaft alignment under transient occlusion) with the same seven per-dataset gates as v2. All thresholds, the wrong threshold, degradations and the closed-loop precondition are unchanged. Design intent recorded for the record: the cut front must come from tissue evidence only (slit apex / intact tissue ahead); the scissors tip may only pick the near edge once, never supply or advance the front."
+  ],
+  "holdout_datasets": [
+   "holdout5_nominal_view",
+   "holdout5_relax_view",
+   "holdout3_slip_handover",
+   "holdout3_occlusion_transient_shaft"
+  ],
+  "holdout_capture": {
+   "holdout3_slip_handover": "--scenario slip_handover (tool_pose)",
+   "holdout3_occlusion_transient_shaft": "--scenario occlusion_transient --align-mode shaft",
+   "holdout5_nominal_view": {
+    "dataset": "holdout5_nominal_view",
+    "scenario": "nominal",
+    "initial_view": [
+     1.5,
+     -2.5
+    ]
+   },
+   "holdout5_relax_view": {
+    "dataset": "holdout5_relax_view",
+    "scenario": "relax",
+    "initial_view": [
+     -2.0,
+     2.5
+    ]
+   }
+  },
+  "former_holdout_datasets_v2": [
+   "holdout_occlusion_persistent",
+   "holdout_nominal_shaft",
+   "holdout_relax_large"
+  ],
+  "initial_view_note": "--initial-view yaw_deg,pitch_deg commands the ECM (absolute, same convention as SimWorld.CAMERA_POSES) once after simulation start; the default (absent) is the home view used by every v1/v2 dataset."
+ },
+ "protocol_sha256": "2c446bfacbe2167be9c985295e27333412e570b5d0cd6861669088ca040da8f4",
+ "previous_amendment": {
+  "protocol_version": 5,
+  "base_protocol": "config/perception/m5a_gates.json",
+  "previous_amendment": "config/perception/m5a_amendment_v4.json",
+  "estimator_change": "Transport the remembered direction and the v4 anchor from the previous camera coordinates into current camera coordinates using the supplied camera-to-world rotations. Keep the same 5-degree cone, low-pass, and front/lateral estimation rules.",
+  "holdout_replacements": {
+   "holdout3_view_a": {
+    "dataset": "holdout5_nominal_view",
+    "scenario": "nominal",
+    "initial_view": [
+     1.5,
+     -2.5
+    ]
+   },
+   "holdout3_relax_view_b": {
+    "dataset": "holdout5_relax_view",
+    "scenario": "relax",
+    "initial_view": [
+     -2.0,
+     2.5
+    ]
+   }
+  },
+  "capture": "Use full, truth control, tool_pose, default verified scene, shadow frame dump, no pose/depth perturbation during capture, and new empty output directories. Before scoring, verify that the post-home ECM target equals the registered yaw/pitch (1e-6 degree numerical equality), the physical camera rotation differs from home, and every sheet frame was captured at the registered target. Require complete, contiguous captures with at least one pre-sheet and one sheet frame.",
+  "evaluation": "Use all original gates, thresholds, seeds, development datasets and degradations unchanged. Apply the original seven per-view gates to each replacement dataset. The two other v3 holdouts are reused and disclosed as such; they are not pristine. Fail aggregate checks with missing datasets, and zero-count checks with no relevant samples. Record metadata and frame hashes and the amendment in new reports.",
+  "acceptance": "The v3 acceptance does not transfer. Report all failures and require a new explicit user decision before using this evaluation as acceptance of a closed loop. Do not inspect or tune on the new holdouts before the estimator is frozen."
+ },
+ "amendment": {
+  "protocol_version": 6,
+  "previous_amendment": "config/perception/m5a_amendment_v5.json",
+  "estimator": "For an observed slit, report material-coordinate progress using the visible strip extent and known undeformed length. Do not shrink projected progress when the visible span exceeds design length. Require at least 85% of the design length for a usable material coordinate. Keep the original point/front scoring fields, direction cone, depth/bin thresholds, and intact-tissue look-ahead. For a slit already evidenced in the centre or in history, check two overlapping lanes at +/- half the existing gap band. A displaced candidate must have observed bank tissue on both sides at the distal slit bin and pass the existing near-connected run and look-ahead. Do not accept a shorter candidate if any bank-supported connected run continues more than one bin past it.",
+  "occlusion_probes": {
+   "ticks": [
+    5,
+    9,
+    13
+   ],
+   "minimum_hidden_frames_per_target": 3,
+   "distance_m": 0.015,
+   "radius_m": 0.0025,
+   "datasets": {
+    "holdout_nominal_shaft": {
+     "dataset": "probe6_nominal_shaft",
+     "scenario": "nominal",
+     "align_mode": "shaft"
+    },
+    "holdout_relax_large": {
+     "dataset": "probe6_relax_large",
+     "scenario": "relax_large",
+     "align_mode": "tool_pose"
+    },
+    "holdout5_nominal_view": {
+     "dataset": "probe6_nominal_view",
+     "scenario": "nominal",
+     "align_mode": "tool_pose",
+     "initial_view": [
+      1.5,
+      -2.5
+     ]
+    },
+    "holdout5_relax_view": {
+     "dataset": "probe6_relax_view",
+     "scenario": "relax",
+     "align_mode": "tool_pose",
+     "initial_view": [
+      -2.0,
+      2.5
+     ]
+    },
+    "holdout3_slip_handover": {
+     "dataset": "probe6_slip_handover",
+     "scenario": "slip_handover",
+     "align_mode": "tool_pose"
+    }
+   },
+   "capture": "In truth-mode shadow captures on the verified scene, render extra RGB-D at the registered world ticks with temporary non-respondable spheres on both true sightlines. Do not step or replace the normal control frame; remove spheres after the probe. Store the extra render, tick and capture provenance. The normal full sequence primes the replay estimator; branch the estimator for each probe so probes cannot alter the normal sequence state. Score using the same coarse depth-visibility rule, only count a probe for a target if the target is truth-occluded.",
+   "scoring": "Augment only the ten previously unexercised zero-wrong occlusion gates. Preserve their original observations and add the new occluded observations; still require zero valid-but-wrong. Require three new hidden frames per target for each companion, otherwise FAILED (no evidence). Do not pool artificial occlusion into ordinary availability or accuracy gates. Other gates and definitions stay unchanged."
+  },
+  "independence": "Previous development and holdout recordings are replayed again and are not pristine. New occlusion probes use pre-registered known scenarios; they verify missing occlusion coverage, not generalization. Do not inspect or tune against the new probe frames before freezing the estimator."
+ },
+ "previous_amendment_sha256": "7eae8d9a7d86f668f044d92f995ccf1950e5bc5510e9d0e0b38ab844d29c6049",
+ "amendment_sha256": "a3f8301b794797d0c66ee54fbf3c46068392645854f5795afb16baf172c8e181",
+ "source_sha256": {
+  "scripts/vision/cut_perception.py": "f4312a39dafc2b38",
+  "scripts/vision/replay_perception.py": "f03db37158002e66",
+  "config/perception/m5a_gates.json": "2c446bfacbe2167b"
+ },
+ "datasets": {
+  "nominal": {
+   "frames": 17,
+   "sha256": "4da7f1eff8777ec3d1c40c03a69153760d2d1a9a44ffff5caae4ac82741e1c99",
+   "meta_sha256": "23b046559476a5063ee5df4d088fc45005cfce57ac307c4468d0f6016278bb6b",
+   "run_name": "perc_frames_nominal",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "occlusion_transient": {
+   "frames": 22,
+   "sha256": "52bdce0ec4a5a66b390f0e2a3bf36d78069e2b2bc72c73d0af1d09e49d183ef1",
+   "meta_sha256": "d117b6ea898c5d7e4ca8ac3da09edec3a9d7c990a40abd4043209b0a1a910c7c",
+   "run_name": "perc_frames_occlusion_transient",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "slip_regrasp": {
+   "frames": 22,
+   "sha256": "487b3514fdacf25593d9fd4eb1781b7317479cfc834e3f703f969445496f77ea",
+   "meta_sha256": "e96a00badb3d9c1677d915af18e95636bf7169f8f7bb915a54c4a4da8a761c96",
+   "run_name": "perc_frames_slip_regrasp",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "relax": {
+   "frames": 17,
+   "sha256": "106771042cba6cb65e74d21782a40d21d62412ffbe9faee22281078f210af353",
+   "meta_sha256": "c913985ab5a34386431b77b5e3d61f398dfcb6966066b37cb437315780cb3db4",
+   "run_name": "perc_frames_relax",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "handover_tension": {
+   "frames": 15,
+   "sha256": "d86923415d50b5ee611d41aafa8a57cc747b22234aaa681fdb7fb6a4a2e29271",
+   "meta_sha256": "a5bc554b696d10816e7fd5b095eb1681cb8b70afa533cafa606139815b60e43b",
+   "run_name": "perc_frames_handover_tension",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "holdout_occlusion_persistent": {
+   "frames": 27,
+   "sha256": "fd30677a624f36de9897249bccd0f8d21018720e6bfd70f9c28dee544c6556ee",
+   "meta_sha256": "dcae237d9d131d180f204af896aa0b5759117fc3186e40c5215832758519a491",
+   "run_name": "perc_frames_holdout_occlusion_persistent",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "holdout_nominal_shaft": {
+   "frames": 17,
+   "sha256": "3318b55f9676d9df451cafb2440d28513cba7048500f16b5177cab0e41c3e1fc",
+   "meta_sha256": "12659572d19367ad239ed0570570572f5f62aecc0c1a7066fa5c0ee7879f7007",
+   "run_name": "perc_frames_holdout_nominal_shaft",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "holdout_relax_large": {
+   "frames": 18,
+   "sha256": "7e1c7df595876b69e8d748c63b82a5490aa57e3f560c7609b7a582df2b1d0673",
+   "meta_sha256": "73b6c0df08608153cb4d47196672944b5867f8129dd3ee76b8d2c1480b162570",
+   "run_name": "perc_frames_holdout_relax_large",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "holdout5_nominal_view": {
+   "frames": 17,
+   "sha256": "177c688498f3f9bbc2aa1a559522f23f195afac206799d5eebaa315790cfb784",
+   "meta_sha256": "231928633889cc510bc86cddafa21efd7686245a17277c92a81e53dc9a412b4c",
+   "run_name": "m5a_holdout5_nominal_view",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "9b8f9c4142fa48cb8156d8d18f3c1bff",
+   "capture_sha256": "0ca0c101cdef4fcfca020f5f96d372cbfeacec806836b3f47ff2004a88287095",
+   "initial_view_readback": {
+    "home_R": [
+     [
+      -0.9817085774248708,
+      -0.07532996327408735,
+      -0.17485326889583896
+     ],
+     [
+      -0.17890787302206995,
+      0.05088968173041797,
+      0.9825488350530448
+     ],
+     [
+      -0.06511714045591076,
+      0.9958592455394996,
+      -0.06343596056137057
+     ]
+    ],
+    "home_t": [
+     -0.05110492697187047,
+     -1.130150240399638,
+     0.6917247015319804
+    ],
+    "applied_R": [
+     [
+      -0.9787193857447634,
+      -0.05712731037858826,
+      -0.1970909292085809
+     ],
+     [
+      -0.2017022139576501,
+      0.09115931464568594,
+      0.9751954656569685
+     ],
+     [
+      -0.03774362001684188,
+      0.9941963839012077,
+      -0.10074209341574658
+     ]
+    ],
+    "applied_t": [
+     -0.05277418545328069,
+     -1.130680924857825,
+     0.6889043180467308
+    ],
+    "target": [
+     1.5,
+     -2.5,
+     0.08
+    ]
+   }
+  },
+  "holdout5_relax_view": {
+   "frames": 17,
+   "sha256": "adb12e4e7b16f591e7cfb82f901ed85d439299535cd0dd7c986dbeeb79a061ef",
+   "meta_sha256": "ba495e77cabbb25d426f42b218e15d015ad505e3f4cac01f0c8c29511a864d61",
+   "run_name": "m5a_holdout5_relax_view",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "1835640ecd0145d58fe253fa8925754d",
+   "capture_sha256": "03c78ed95c79c89d6781cf5b63657d88ef5a4b8fdf8c8b25610b99c3d6f304de",
+   "initial_view_readback": {
+    "home_R": [
+     [
+      -0.9817085774248708,
+      -0.07532996327408735,
+      -0.17485326889583896
+     ],
+     [
+      -0.17890787302206995,
+      0.05088968173041797,
+      0.9825488350530448
+     ],
+     [
+      -0.06511714045591076,
+      0.9958592455394996,
+      -0.06343596056137057
+     ]
+    ],
+    "home_t": [
+     -0.05110492697187047,
+     -1.130150240399638,
+     0.6917247015319804
+    ],
+    "applied_R": [
+     [
+      -0.9846879167475109,
+      -0.09687484304937496,
+      -0.14493091939129463
+     ],
+     [
+      -0.146737332215684,
+      0.011752097350505641,
+      0.9891056786522299
+     ],
+     [
+      -0.0941162151048955,
+      0.9952271866222422,
+      -0.0257873042853618
+     ]
+    ],
+    "applied_t": [
+     -0.04894071359220824,
+     -1.1299392397062777,
+     0.694650246843422
+    ],
+    "target": [
+     -2.0,
+     2.5,
+     0.08
+    ]
+   }
+  },
+  "holdout3_slip_handover": {
+   "frames": 15,
+   "sha256": "d86923415d50b5ee611d41aafa8a57cc747b22234aaa681fdb7fb6a4a2e29271",
+   "meta_sha256": "4094f7aaf57203ca9fd123ab7601e9b9ac6e90a9a64f7eecaab34153cf9f6d52",
+   "run_name": "perc_frames_holdout3_slip_handover",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "holdout3_occlusion_transient_shaft": {
+   "frames": 22,
+   "sha256": "39f380318ca2428ceddb9219098d95f4092f6d8aa0e5b80198a602832c0f4be0",
+   "meta_sha256": "f9ffa503ca14bb31ce90c96f8cdb525d80be15773682ec08019ebbb65b44f136",
+   "run_name": "perc_frames_holdout3_occlusion_transient_shaft",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7"
+  },
+  "probe6_nominal_shaft": {
+   "frames": 17,
+   "sha256": "37abc9c856729290c2d163dc44c91b133e421864f8dc3183220696be23c84110",
+   "meta_sha256": "172b8bbc589e4493ea500b608223b73d15cd13193a987752cb54736ec8a2caa7",
+   "run_name": "probe6_nominal_shaft",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "e0ad3fe4013f49379662446d2ff83e30",
+   "capture_sha256": "c478f4ee05703566ddd4324c5830dc40bf921d77d7998ef7f3f48b5bb4a7cd34"
+  },
+  "probe6_relax_large": {
+   "frames": 18,
+   "sha256": "82f87e27ef19bf2ef65003d74928eca74f5a95bdc4b277b132727da29c3e27b8",
+   "meta_sha256": "31819b1253e7170ba1398f25959e0ef0d1fb698222ad55588d4c745d797d3361",
+   "run_name": "probe6_relax_large",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "711b6a5554274dd6b8a67f7a416f46e5",
+   "capture_sha256": "8e7b9faee5e20689c1faafa4034afd17775b464e69cc6c3a449072f76797c6e0"
+  },
+  "probe6_nominal_view": {
+   "frames": 17,
+   "sha256": "eb15244e7ec12d649344452cb7636abe7e67b91fbf9e509a5779169457e1c5c0",
+   "meta_sha256": "db588e48bcabf2324171aab3d4030f45305a2ba0a8b91e37a9b96ff601fd9e10",
+   "run_name": "probe6_nominal_view",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "d47523a4b5be49fabd6b7bcc9c3cef4a",
+   "capture_sha256": "8e0534054bcb79ac0c0fcd90fe0446c4428ae2fa45d40c83df6be45906159b19",
+   "initial_view_readback": {
+    "home_R": [
+     [
+      -0.9817085774248708,
+      -0.07532996327408735,
+      -0.17485326889583896
+     ],
+     [
+      -0.17890787302206995,
+      0.05088968173041797,
+      0.9825488350530448
+     ],
+     [
+      -0.06511714045591076,
+      0.9958592455394996,
+      -0.06343596056137057
+     ]
+    ],
+    "home_t": [
+     -0.05110492697187047,
+     -1.130150240399638,
+     0.6917247015319804
+    ],
+    "applied_R": [
+     [
+      -0.9787193857447634,
+      -0.05712731037858826,
+      -0.1970909292085809
+     ],
+     [
+      -0.2017022139576501,
+      0.09115931464568594,
+      0.9751954656569685
+     ],
+     [
+      -0.03774362001684188,
+      0.9941963839012077,
+      -0.10074209341574658
+     ]
+    ],
+    "applied_t": [
+     -0.05277418545328069,
+     -1.130680924857825,
+     0.6889043180467308
+    ],
+    "target": [
+     1.5,
+     -2.5,
+     0.08
+    ]
+   }
+  },
+  "probe6_relax_view": {
+   "frames": 17,
+   "sha256": "3eb46722e8bc1e60c0e388d24611f53e8ceeadcfc2ce2721bf253af6d10f5dc8",
+   "meta_sha256": "85347caebd5e8ea8653388059cde498f9577167bbbf4f3dff757fbbb6d00fca0",
+   "run_name": "probe6_relax_view",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "965ac289a16742bc9feefefcce440c4a",
+   "capture_sha256": "1b554ebe2e0cdf2cf7098f28c3346d8aea2cf60a594734b78311025289c38ec7",
+   "initial_view_readback": {
+    "home_R": [
+     [
+      -0.9817085774248708,
+      -0.07532996327408735,
+      -0.17485326889583896
+     ],
+     [
+      -0.17890787302206995,
+      0.05088968173041797,
+      0.9825488350530448
+     ],
+     [
+      -0.06511714045591076,
+      0.9958592455394996,
+      -0.06343596056137057
+     ]
+    ],
+    "home_t": [
+     -0.05110492697187047,
+     -1.130150240399638,
+     0.6917247015319804
+    ],
+    "applied_R": [
+     [
+      -0.9846879167475109,
+      -0.09687484304937496,
+      -0.14493091939129463
+     ],
+     [
+      -0.146737332215684,
+      0.011752097350505641,
+      0.9891056786522299
+     ],
+     [
+      -0.0941162151048955,
+      0.9952271866222422,
+      -0.0257873042853618
+     ]
+    ],
+    "applied_t": [
+     -0.04894071359220824,
+     -1.1299392397062777,
+     0.694650246843422
+    ],
+    "target": [
+     -2.0,
+     2.5,
+     0.08
+    ]
+   }
+  },
+  "probe6_slip_handover": {
+   "frames": 15,
+   "sha256": "cdfe053df621ad84de914330cbb2f13804b2b474cfa5bf33479a08ded04c3574",
+   "meta_sha256": "177ed5ed7ee22036ca123d54890031e128ece64792ea475cf91222935e8134aa",
+   "run_name": "probe6_slip_handover",
+   "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+   "run_id": "c14ba97c918c422c9d2404bbde2c581d",
+   "capture_sha256": "f026c6ce7f7dda2a393e32e0f4f2e22c40d0c84b70d75c7f720cc28fe7df3950"
+  }
+ },
+ "dataset_errors": {},
+ "results": {
+  "nominal": {
+   "none": {
+    "metrics": {
+     "ticks": 17,
+     "sheet_ticks": 16,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 17,
+      "median": 0.00031358762130982135,
+      "p95": 0.0004029166887216867,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.00031358762130982135,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 17,
+      "median": 0.003955176891340183,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 10,
+      "median": 0.0006401503260288583,
+      "p95": 0.0009844593094727357,
+      "max": 0.0009844593094727357
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.625,
+     "direction_live_err": {
+      "n": 16,
+      "median": 0.05674330365192118,
+      "p95": 0.24128285107913372,
+      "max": 0.24128285107913372
+     },
+     "direction_live_err_median_rad": 0.05674330365192118,
+     "direction_place_err": {
+      "n": 16,
+      "median": 0.0316563784359409,
+      "p95": 0.06156358585142544,
+      "max": 0.06156358585142544
+     },
+     "relative_err": {
+      "n": 10,
+      "median": 0.00039339340333169586,
+      "p95": 0.0010821667464270168,
+      "max": 0.0010821667464270168
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   },
+   "depth_noise_m=0.0005": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 51,
+      "median": 0.0011475715341688897,
+      "p95": 0.001988355747112753,
+      "max": 0.0021084648975926218
+     },
+     "tip_err_median_m": 0.0011475715341688897,
+     "tip_vbw_rate": 0.0392156862745098,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 51,
+      "median": 0.030349120727596022,
+      "p95": 0.05801547314207434,
+      "max": 0.05990066931543958
+     },
+     "front_err": {
+      "n": 32,
+      "median": 0.0006391749449751132,
+      "p95": 0.001156043339188894,
+      "max": 0.0011770672165360477
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.6666666666666666,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.05439105992185792,
+      "p95": 0.23211777514842835,
+      "max": 0.23340725899468615
+     },
+     "direction_live_err_median_rad": 0.05439105992185792,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.032063752941039615,
+      "p95": 0.06140053175969911,
+      "max": 0.07971713540276654
+     },
+     "relative_err": {
+      "n": 32,
+      "median": 0.0007925336115786018,
+      "p95": 0.0016967502624122054,
+      "max": 0.001974809681924226
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "depth_noise_m=0.001": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 50,
+      "median": 0.0009947383478659828,
+      "p95": 0.0019220257621988808,
+      "max": 0.002283667008197485
+     },
+     "tip_err_median_m": 0.0009947383478659828,
+     "tip_vbw_rate": 0.04,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 50,
+      "median": 0.020338575477559163,
+      "p95": 0.06474054009128888,
+      "max": 0.06795188372952615
+     },
+     "front_err": {
+      "n": 28,
+      "median": 0.0009953074773812604,
+      "p95": 0.0013219503049652047,
+      "max": 0.0014223150713587797
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5833333333333334,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.06365038711476248,
+      "p95": 0.2187675598937327,
+      "max": 0.22631137460306242
+     },
+     "direction_live_err_median_rad": 0.06365038711476248,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.042318989976055675,
+      "p95": 0.05661972483900178,
+      "max": 0.06293948691001323
+     },
+     "relative_err": {
+      "n": 28,
+      "median": 0.0012506252843216934,
+      "p95": 0.002413233987594593,
+      "max": 0.0031633556044045152
+     },
+     "relative_vbw_rate": 0.10714285714285714,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "depth_noise_m=0.002": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 30,
+      "median": 0.00210336381637706,
+      "p95": 0.005067785335847222,
+      "max": 0.008137244058366952
+     },
+     "tip_err_median_m": 0.00210336381637706,
+     "tip_vbw_rate": 0.6,
+     "tip_availability": 0.5833333333333334,
+     "jaw_axis_err": {
+      "n": 30,
+      "median": 0.054850033834207196,
+      "p95": 0.15929743793753748,
+      "max": 0.2249818357138092
+     },
+     "front_err": {
+      "n": 20,
+      "median": 0.0009246217769410428,
+      "p95": 0.009327990505125056,
+      "max": 0.011993289079785623
+     },
+     "front_vbw_rate": 0.2,
+     "front_availability": 0.4166666666666667,
+     "direction_live_err": {
+      "n": 45,
+      "median": 0.18983738887673302,
+      "p95": 3.023422211090911,
+      "max": 3.027930420072243
+     },
+     "direction_live_err_median_rad": 0.18983738887673302,
+     "direction_place_err": {
+      "n": 45,
+      "median": 0.09797405747718198,
+      "p95": 3.018279730188089,
+      "max": 3.018279730188089
+     },
+     "relative_err": {
+      "n": 11,
+      "median": 0.002789669140104032,
+      "p95": 0.010534125910596317,
+      "max": 0.010534125910596317
+     },
+     "relative_vbw_rate": 0.6363636363636364,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "trans_m=0.001": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 51,
+      "median": 0.0011313310900919118,
+      "p95": 0.0013313948671694244,
+      "max": 0.00137075712607209
+     },
+     "tip_err_median_m": 0.0011313310900919118,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 51,
+      "median": 0.003955176891340183,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 30,
+      "median": 0.0012393042202477008,
+      "p95": 0.0018029866912427272,
+      "max": 0.0019402300792390659
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.625,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.05674330365192118,
+      "p95": 0.24128285107913372,
+      "max": 0.24128285107913372
+     },
+     "direction_live_err_median_rad": 0.05674330365192118,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.0316563784359409,
+      "p95": 0.06156358585142544,
+      "max": 0.06156358585142544
+     },
+     "relative_err": {
+      "n": 30,
+      "median": 0.00039339340333169586,
+      "p95": 0.0010821667464270168,
+      "max": 0.0010821667464270168
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "trans_m=0.002": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 51,
+      "median": 0.0021033894095964165,
+      "p95": 0.0023253406861516086,
+      "max": 0.002365503823565878
+     },
+     "tip_err_median_m": 0.0021033894095964165,
+     "tip_vbw_rate": 0.6470588235294118,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 51,
+      "median": 0.003955176891340183,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 30,
+      "median": 0.00217883221931972,
+      "p95": 0.0027445148725392574,
+      "max": 0.0029257179270670186
+     },
+     "front_vbw_rate": 0.7,
+     "front_availability": 0.625,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.05674330365192118,
+      "p95": 0.24128285107913372,
+      "max": 0.24128285107913372
+     },
+     "direction_live_err_median_rad": 0.05674330365192118,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.0316563784359409,
+      "p95": 0.06156358585142544,
+      "max": 0.06156358585142544
+     },
+     "relative_err": {
+      "n": 30,
+      "median": 0.00039339340333169586,
+      "p95": 0.0010821667464270162,
+      "max": 0.0010821667464270168
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "rot_deg=1.0": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 51,
+      "median": 0.001988506974361591,
+      "p95": 0.002489424816479879,
+      "max": 0.0025034485614205807
+     },
+     "tip_err_median_m": 0.001988506974361591,
+     "tip_vbw_rate": 0.37254901960784315,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 51,
+      "median": 0.013439937530199793,
+      "p95": 0.021407406463054952,
+      "max": 0.022846572787270994
+     },
+     "front_err": {
+      "n": 30,
+      "median": 0.0019436008637715762,
+      "p95": 0.002804349026832174,
+      "max": 0.0029733318337689875
+     },
+     "front_vbw_rate": 0.4666666666666667,
+     "front_availability": 0.625,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.06586424318775709,
+      "p95": 0.24614451893582284,
+      "max": 0.25517722179957764
+     },
+     "direction_live_err_median_rad": 0.06586424318775709,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.033666261731612246,
+      "p95": 0.05553687523761338,
+      "max": 0.0779863281612372
+     },
+     "relative_err": {
+      "n": 30,
+      "median": 0.0003969347767954555,
+      "p95": 0.0011858324079112399,
+      "max": 0.0012544142142504834
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   },
+   "rot_deg=2.0": {
+    "metrics": {
+     "ticks": 51,
+     "sheet_ticks": 48,
+     "pre_sheet_ticks": 3,
+     "tip_err": {
+      "n": 51,
+      "median": 0.0037644085872573464,
+      "p95": 0.0047195825246541005,
+      "max": 0.004754441869298258
+     },
+     "tip_err_median_m": 0.0037644085872573464,
+     "tip_vbw_rate": 0.9411764705882353,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 51,
+      "median": 0.02821258146045623,
+      "p95": 0.037316633579849164,
+      "max": 0.04027376871161646
+     },
+     "front_err": {
+      "n": 33,
+      "median": 0.004157511590493277,
+      "p95": 0.005154940905554988,
+      "max": 0.005347233391091701
+     },
+     "front_vbw_rate": 0.9393939393939394,
+     "front_availability": 0.6875,
+     "direction_live_err": {
+      "n": 48,
+      "median": 0.07131335685721304,
+      "p95": 0.2599036529581412,
+      "max": 0.26942758015614987
+     },
+     "direction_live_err_median_rad": 0.07131335685721304,
+     "direction_place_err": {
+      "n": 48,
+      "median": 0.040405001561667216,
+      "p95": 0.07951017649771117,
+      "max": 0.10100492988322826
+     },
+     "relative_err": {
+      "n": 33,
+      "median": 0.0004014693375736076,
+      "p95": 0.0011016719309836942,
+      "max": 0.0013256179966474276
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  "occlusion_transient": {
+   "none": {
+    "metrics": {
+     "ticks": 22,
+     "sheet_ticks": 21,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 22,
+      "median": 0.0003124801648202765,
+      "p95": 0.00039780450790570304,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.0003124801648202765,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 22,
+      "median": 0.0038894769872285712,
+      "p95": 0.006424478840986709,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 12,
+      "median": 0.0006133490988718148,
+      "p95": 0.0010915076765055727,
+      "max": 0.0010915076765055727
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.6666666666666666,
+     "direction_live_err": {
+      "n": 18,
+      "median": 0.05291160524709336,
+      "p95": 0.24128285107913325,
+      "max": 0.24128285107913325
+     },
+     "direction_live_err_median_rad": 0.05291160524709336,
+     "direction_place_err": {
+      "n": 18,
+      "median": 0.0316563784359409,
+      "p95": 0.08571292067608742,
+      "max": 0.08571292067608742
+     },
+     "relative_err": {
+      "n": 12,
+      "median": 0.0003739119552752152,
+      "p95": 0.0011939211699093532,
+      "max": 0.0011939211699093532
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 3,
+     "occluded_tip_ticks": 3,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "slip_regrasp": {
+   "none": {
+    "metrics": {
+     "ticks": 22,
+     "sheet_ticks": 21,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 22,
+      "median": 0.0003333605110456358,
+      "p95": 0.00039780450790570304,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.0003333605110456358,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 22,
+      "median": 0.00565398613783391,
+      "p95": 0.006424478840986709,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 9,
+      "median": 0.0006133490988718148,
+      "p95": 0.0006669515531859019,
+      "max": 0.0006669515531859019
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.42857142857142855,
+     "direction_live_err": {
+      "n": 21,
+      "median": 0.0878930814645571,
+      "p95": 0.31654734763105175,
+      "max": 0.34106792009777326
+     },
+     "direction_live_err_median_rad": 0.0878930814645571,
+     "direction_place_err": {
+      "n": 21,
+      "median": 0.0316563784359409,
+      "p95": 0.0316563784359409,
+      "max": 0.03165637843594441
+     },
+     "relative_err": {
+      "n": 9,
+      "median": 0.0003739119552752152,
+      "p95": 0.0006651505394078629,
+      "max": 0.0006651505394078629
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "relax": {
+   "none": {
+    "metrics": {
+     "ticks": 17,
+     "sheet_ticks": 16,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 17,
+      "median": 0.00031358762130982135,
+      "p95": 0.0004029166887216867,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.00031358762130982135,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 17,
+      "median": 0.003955176891340183,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 9,
+      "median": 0.0005603126544326728,
+      "p95": 0.0006669515531859019,
+      "max": 0.0006669515531859019
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5625,
+     "direction_live_err": {
+      "n": 16,
+      "median": 0.05674330365192118,
+      "p95": 0.5033640555654001,
+      "max": 0.5033640555654001
+     },
+     "direction_live_err_median_rad": 0.05674330365192118,
+     "direction_place_err": {
+      "n": 16,
+      "median": 0.0316563784359409,
+      "p95": 0.0631599625477353,
+      "max": 0.0631599625477353
+     },
+     "relative_err": {
+      "n": 9,
+      "median": 0.0003952275518355305,
+      "p95": 0.0008638337932211336,
+      "max": 0.0008638337932211336
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "handover_tension": {
+   "none": {
+    "metrics": {
+     "ticks": 15,
+     "sheet_ticks": 14,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 15,
+      "median": 0.00031290149965637826,
+      "p95": 0.0004029166887216867,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.00031290149965637826,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 15,
+      "median": 0.0038894769872285712,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 8,
+      "median": 0.0006007020537780008,
+      "p95": 0.0008332456853704696,
+      "max": 0.0008332456853704696
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5714285714285714,
+     "direction_live_err": {
+      "n": 14,
+      "median": 0.05291160524709441,
+      "p95": 0.2698576878372841,
+      "max": 0.2698576878372841
+     },
+     "direction_live_err_median_rad": 0.05291160524709441,
+     "direction_place_err": {
+      "n": 14,
+      "median": 0.0316563784359409,
+      "p95": 0.03165637843594441,
+      "max": 0.03165637843594441
+     },
+     "relative_err": {
+      "n": 8,
+      "median": 0.0003591857703061824,
+      "p95": 0.0005686491241658176,
+      "max": 0.0005686491241658176
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout_occlusion_persistent": {
+   "none": {
+    "metrics": {
+     "ticks": 27,
+     "sheet_ticks": 26,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 19,
+      "median": 0.00037543671586694297,
+      "p95": 0.0003817422291090737,
+      "max": 0.0003817422291090737
+     },
+     "tip_err_median_m": 0.00037543671586694297,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 19,
+      "median": 0.006424478840986709,
+      "p95": 0.007494578264591331,
+      "max": 0.007494578264591331
+     },
+     "front_err": {
+      "n": 3,
+      "median": 0.0005352781689576908,
+      "p95": 0.0005880550086841868,
+      "max": 0.0005880550086841868
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.16666666666666666,
+     "direction_live_err": {
+      "n": 18,
+      "median": 0.058191983262572446,
+      "p95": 0.23512593139716625,
+      "max": 0.23512593139716625
+     },
+     "direction_live_err_median_rad": 0.058191983262572446,
+     "direction_place_err": {
+      "n": 18,
+      "median": 0.0316563784359409,
+      "p95": 0.031656378435947916,
+      "max": 0.031656378435947916
+     },
+     "relative_err": {
+      "n": 3,
+      "median": 0.00026892476702797805,
+      "p95": 0.0003444595853371496,
+      "max": 0.0003444595853371496
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 8,
+     "occluded_tip_ticks": 8,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout_nominal_shaft": {
+   "none": {
+    "metrics": {
+     "ticks": 17,
+     "sheet_ticks": 16,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 17,
+      "median": 0.0003124801648202765,
+      "p95": 0.0004289957727475634,
+      "max": 0.0004289957727475634
+     },
+     "tip_err_median_m": 0.0003124801648202765,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 17,
+      "median": 0.0038894769872285712,
+      "p95": 0.008155849936942232,
+      "max": 0.008155849936942232
+     },
+     "front_err": {
+      "n": 10,
+      "median": 0.0006401503260288583,
+      "p95": 0.0009704935944223124,
+      "max": 0.0009704935944223124
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.625,
+     "direction_live_err": {
+      "n": 16,
+      "median": 0.05674330365192118,
+      "p95": 0.24124237977742086,
+      "max": 0.24124237977742086
+     },
+     "direction_live_err_median_rad": 0.05674330365192118,
+     "direction_place_err": {
+      "n": 16,
+      "median": 0.0316563784359409,
+      "p95": 0.05758213735251773,
+      "max": 0.05758213735251773
+     },
+     "relative_err": {
+      "n": 10,
+      "median": 0.00039339340333169586,
+      "p95": 0.0010562593516771183,
+      "max": 0.0010562593516771183
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0,
+     "occlusion_gate_metrics": {
+      "front_vbw_on_occluded": 0,
+      "tip_vbw_on_occluded": 0
+     }
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout_relax_large": {
+   "none": {
+    "metrics": {
+     "ticks": 18,
+     "sheet_ticks": 17,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 18,
+      "median": 0.0003441909360664962,
+      "p95": 0.0004029166887216867,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.0003441909360664962,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 18,
+      "median": 0.0057791164320039005,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 10,
+      "median": 0.0005352781689576908,
+      "p95": 0.0006669515531859019,
+      "max": 0.0006669515531859019
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5882352941176471,
+     "direction_live_err": {
+      "n": 17,
+      "median": 0.06032223065293428,
+      "p95": 0.1246571850582651,
+      "max": 0.1246571850582651
+     },
+     "direction_live_err_median_rad": 0.06032223065293428,
+     "direction_place_err": {
+      "n": 17,
+      "median": 0.0316563784359409,
+      "p95": 0.03165637843594441,
+      "max": 0.03165637843594441
+     },
+     "relative_err": {
+      "n": 10,
+      "median": 0.0003719361794401022,
+      "p95": 0.0004372228949151858,
+      "max": 0.0004372228949151858
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0,
+     "occlusion_gate_metrics": {
+      "front_vbw_on_occluded": 0,
+      "tip_vbw_on_occluded": 0
+     }
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout5_nominal_view": {
+   "none": {
+    "metrics": {
+     "ticks": 17,
+     "sheet_ticks": 16,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 17,
+      "median": 0.0004265438032570946,
+      "p95": 0.00046436304449721166,
+      "max": 0.00046436304449721166
+     },
+     "tip_err_median_m": 0.0004265438032570946,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 17,
+      "median": 0.008035491314474437,
+      "p95": 0.009340697807947489,
+      "max": 0.009340697807947489
+     },
+     "front_err": {
+      "n": 8,
+      "median": 0.0007733992844799906,
+      "p95": 0.0009159884326019743,
+      "max": 0.0009159884326019743
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5,
+     "direction_live_err": {
+      "n": 16,
+      "median": 0.04807138870895521,
+      "p95": 0.23899583523707862,
+      "max": 0.23899583523707862
+     },
+     "direction_live_err_median_rad": 0.04807138870895521,
+     "direction_place_err": {
+      "n": 16,
+      "median": 0.020627655616465478,
+      "p95": 0.032570591665600744,
+      "max": 0.032570591665600744
+     },
+     "relative_err": {
+      "n": 8,
+      "median": 0.0003702246064691908,
+      "p95": 0.0009519351010347876,
+      "max": 0.0009519351010347876
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0,
+     "occlusion_gate_metrics": {
+      "front_vbw_on_occluded": 0,
+      "tip_vbw_on_occluded": 0
+     }
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout5_relax_view": {
+   "none": {
+    "metrics": {
+     "ticks": 17,
+     "sheet_ticks": 16,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 17,
+      "median": 0.0004145890025964229,
+      "p95": 0.0004150465496850987,
+      "max": 0.0004150465496850987
+     },
+     "tip_err_median_m": 0.0004145890025964229,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 17,
+      "median": 0.006815331851295177,
+      "p95": 0.0068193950352016435,
+      "max": 0.0068193950352016435
+     },
+     "front_err": {
+      "n": 9,
+      "median": 0.0005298735605739645,
+      "p95": 0.0008679395639931701,
+      "max": 0.0008679395639931701
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5625,
+     "direction_live_err": {
+      "n": 16,
+      "median": 0.059209535480737985,
+      "p95": 0.5017761559957916,
+      "max": 0.5017761559957916
+     },
+     "direction_live_err_median_rad": 0.059209535480737985,
+     "direction_place_err": {
+      "n": 16,
+      "median": 0.034384005996985254,
+      "p95": 0.07003811924263852,
+      "max": 0.07003811924263852
+     },
+     "relative_err": {
+      "n": 9,
+      "median": 0.0001317002822325653,
+      "p95": 0.0007570980566139684,
+      "max": 0.0007570980566139684
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0,
+     "occlusion_gate_metrics": {
+      "front_vbw_on_occluded": 0,
+      "tip_vbw_on_occluded": 0
+     }
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout3_slip_handover": {
+   "none": {
+    "metrics": {
+     "ticks": 15,
+     "sheet_ticks": 14,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 15,
+      "median": 0.00031290149965637826,
+      "p95": 0.0004029166887216867,
+      "max": 0.0004029166887216867
+     },
+     "tip_err_median_m": 0.00031290149965637826,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 15,
+      "median": 0.0038894769872285712,
+      "p95": 0.00721361933533447,
+      "max": 0.00721361933533447
+     },
+     "front_err": {
+      "n": 8,
+      "median": 0.0006007020537780008,
+      "p95": 0.0008332456853704696,
+      "max": 0.0008332456853704696
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.5714285714285714,
+     "direction_live_err": {
+      "n": 14,
+      "median": 0.05291160524709441,
+      "p95": 0.2698576878372841,
+      "max": 0.2698576878372841
+     },
+     "direction_live_err_median_rad": 0.05291160524709441,
+     "direction_place_err": {
+      "n": 14,
+      "median": 0.0316563784359409,
+      "p95": 0.03165637843594441,
+      "max": 0.03165637843594441
+     },
+     "relative_err": {
+      "n": 8,
+      "median": 0.0003591857703061824,
+      "p95": 0.0005686491241658176,
+      "max": 0.0005686491241658176
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 0,
+     "occluded_tip_ticks": 0,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0,
+     "occlusion_gate_metrics": {
+      "front_vbw_on_occluded": 0,
+      "tip_vbw_on_occluded": 0
+     }
+    },
+    "seeds": [
+     1
+    ]
+   }
+  },
+  "holdout3_occlusion_transient_shaft": {
+   "none": {
+    "metrics": {
+     "ticks": 22,
+     "sheet_ticks": 21,
+     "pre_sheet_ticks": 1,
+     "tip_err": {
+      "n": 22,
+      "median": 0.0003124801648202765,
+      "p95": 0.0003946930149529811,
+      "max": 0.0004289957727475634
+     },
+     "tip_err_median_m": 0.0003124801648202765,
+     "tip_vbw_rate": 0.0,
+     "tip_availability": 1.0,
+     "jaw_axis_err": {
+      "n": 22,
+      "median": 0.0038894769872285712,
+      "p95": 0.0076190157977838804,
+      "max": 0.008155849936942232
+     },
+     "front_err": {
+      "n": 12,
+      "median": 0.0006133490988718148,
+      "p95": 0.0009665630811482147,
+      "max": 0.0009665630811482147
+     },
+     "front_vbw_rate": 0.0,
+     "front_availability": 0.6666666666666666,
+     "direction_live_err": {
+      "n": 18,
+      "median": 0.05291160524709336,
+      "p95": 0.2412423797774199,
+      "max": 0.2412423797774199
+     },
+     "direction_live_err_median_rad": 0.05291160524709336,
+     "direction_place_err": {
+      "n": 18,
+      "median": 0.0316563784359409,
+      "p95": 0.05648374070698938,
+      "max": 0.05648374070698938
+     },
+     "relative_err": {
+      "n": 12,
+      "median": 0.0003739119552752152,
+      "p95": 0.0010520056285857208,
+      "max": 0.0010520056285857208
+     },
+     "relative_vbw_rate": 0.0,
+     "pre_sheet_false_positives": 0,
+     "occluded_front_ticks": 3,
+     "occluded_tip_ticks": 3,
+     "front_vbw_on_occluded": 0,
+     "tip_vbw_on_occluded": 0,
+     "front_valid_on_occluded": 0
+    },
+    "seeds": [
+     1
+    ]
+   }
+  }
+ },
+ "probes": {
+  "holdout_nominal_shaft": {
+   "dataset": "probe6_nominal_shaft",
+   "metrics": {
+    "ticks": 3,
+    "sheet_ticks": 3,
+    "pre_sheet_ticks": 0,
+    "tip_err": {
+     "n": 0
+    },
+    "tip_err_median_m": null,
+    "tip_vbw_rate": null,
+    "tip_availability": null,
+    "jaw_axis_err": {
+     "n": 0
+    },
+    "front_err": {
+     "n": 0
+    },
+    "front_vbw_rate": null,
+    "front_availability": null,
+    "direction_live_err": {
+     "n": 0
+    },
+    "direction_live_err_median_rad": null,
+    "direction_place_err": {
+     "n": 0
+    },
+    "relative_err": {
+     "n": 0
+    },
+    "relative_vbw_rate": null,
+    "pre_sheet_false_positives": 0,
+    "occluded_front_ticks": 3,
+    "occluded_tip_ticks": 3,
+    "front_vbw_on_occluded": 0,
+    "tip_vbw_on_occluded": 0,
+    "front_valid_on_occluded": 0
+   },
+   "rows": [
+    {
+     "tick": 5,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 9,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 13,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; proximal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.006
+    }
+   ]
+  },
+  "holdout_relax_large": {
+   "dataset": "probe6_relax_large",
+   "metrics": {
+    "ticks": 3,
+    "sheet_ticks": 3,
+    "pre_sheet_ticks": 0,
+    "tip_err": {
+     "n": 0
+    },
+    "tip_err_median_m": null,
+    "tip_vbw_rate": null,
+    "tip_availability": null,
+    "jaw_axis_err": {
+     "n": 0
+    },
+    "front_err": {
+     "n": 0
+    },
+    "front_vbw_rate": null,
+    "front_availability": null,
+    "direction_live_err": {
+     "n": 0
+    },
+    "direction_live_err_median_rad": null,
+    "direction_place_err": {
+     "n": 0
+    },
+    "relative_err": {
+     "n": 0
+    },
+    "relative_vbw_rate": null,
+    "pre_sheet_false_positives": 0,
+    "occluded_front_ticks": 3,
+    "occluded_tip_ticks": 3,
+    "front_vbw_on_occluded": 0,
+    "tip_vbw_on_occluded": 0,
+    "front_valid_on_occluded": 0
+   },
+   "rows": [
+    {
+     "tick": 5,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 9,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 13,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; proximal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.003
+    }
+   ]
+  },
+  "holdout5_nominal_view": {
+   "dataset": "probe6_nominal_view",
+   "metrics": {
+    "ticks": 3,
+    "sheet_ticks": 3,
+    "pre_sheet_ticks": 0,
+    "tip_err": {
+     "n": 0
+    },
+    "tip_err_median_m": null,
+    "tip_vbw_rate": null,
+    "tip_availability": null,
+    "jaw_axis_err": {
+     "n": 0
+    },
+    "front_err": {
+     "n": 0
+    },
+    "front_vbw_rate": null,
+    "front_availability": null,
+    "direction_live_err": {
+     "n": 0
+    },
+    "direction_live_err_median_rad": null,
+    "direction_place_err": {
+     "n": 0
+    },
+    "relative_err": {
+     "n": 0
+    },
+    "relative_vbw_rate": null,
+    "pre_sheet_false_positives": 0,
+    "occluded_front_ticks": 3,
+    "occluded_tip_ticks": 3,
+    "front_vbw_on_occluded": 0,
+    "tip_vbw_on_occluded": 0,
+    "front_valid_on_occluded": 0
+   },
+   "rows": [
+    {
+     "tick": 5,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 9,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 13,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.006
+    }
+   ]
+  },
+  "holdout5_relax_view": {
+   "dataset": "probe6_relax_view",
+   "metrics": {
+    "ticks": 3,
+    "sheet_ticks": 3,
+    "pre_sheet_ticks": 0,
+    "tip_err": {
+     "n": 0
+    },
+    "tip_err_median_m": null,
+    "tip_vbw_rate": null,
+    "tip_availability": null,
+    "jaw_axis_err": {
+     "n": 0
+    },
+    "front_err": {
+     "n": 0
+    },
+    "front_vbw_rate": null,
+    "front_availability": null,
+    "direction_live_err": {
+     "n": 0
+    },
+    "direction_live_err_median_rad": null,
+    "direction_place_err": {
+     "n": 0
+    },
+    "relative_err": {
+     "n": 0
+    },
+    "relative_vbw_rate": null,
+    "pre_sheet_false_positives": 0,
+    "occluded_front_ticks": 3,
+    "occluded_tip_ticks": 3,
+    "front_vbw_on_occluded": 0,
+    "tip_vbw_on_occluded": 0,
+    "front_valid_on_occluded": 0
+   },
+   "rows": [
+    {
+     "tick": 5,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 9,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 13,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; proximal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.006
+    }
+   ]
+  },
+  "holdout3_slip_handover": {
+   "dataset": "probe6_slip_handover",
+   "metrics": {
+    "ticks": 3,
+    "sheet_ticks": 3,
+    "pre_sheet_ticks": 0,
+    "tip_err": {
+     "n": 0
+    },
+    "tip_err_median_m": null,
+    "tip_vbw_rate": null,
+    "tip_availability": null,
+    "jaw_axis_err": {
+     "n": 0
+    },
+    "front_err": {
+     "n": 0
+    },
+    "front_vbw_rate": null,
+    "front_availability": null,
+    "direction_live_err": {
+     "n": 0
+    },
+    "direction_live_err_median_rad": null,
+    "direction_place_err": {
+     "n": 0
+    },
+    "relative_err": {
+     "n": 0
+    },
+    "relative_vbw_rate": null,
+    "pre_sheet_false_positives": 0,
+    "occluded_front_ticks": 3,
+    "occluded_tip_ticks": 3,
+    "front_vbw_on_occluded": 0,
+    "tip_vbw_on_occluded": 0,
+    "front_valid_on_occluded": 0
+   },
+   "rows": [
+    {
+     "tick": 5,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 9,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.0
+    },
+    {
+     "tick": 13,
+     "sheet": true,
+     "tip_visible": false,
+     "tip_valid": false,
+     "cut_valid": false,
+     "front_valid": false,
+     "cut_reason": "no tissue plane",
+     "tip_reason": "distal marker missing: 0 px; proximal marker missing: 0 px; third marker missing: 0 px",
+     "front_visible": false,
+     "cut_length_m": 0.006
+    }
+   ]
+  }
+ },
+ "gates": [
+  {
+   "id": "G1_tip_bias",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "tip_err_median_m",
+   "op": "<",
+   "value": 0.0005,
+   "measured": 0.00031358762130982135,
+   "status": "PASSED"
+  },
+  {
+   "id": "G2_tip_vbw",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G3_front_vbw",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G4a_tip_availability",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G4b_front_availability",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "basis": "lower than tip: the blades can legitimately hide the slit apex in the image while the coarse truth gate (21 px window, 35 % clear) still calls the point visible",
+   "measured": 0.625,
+   "status": "FAILED"
+  },
+  {
+   "id": "G5_direction",
+   "dataset": "nominal",
+   "degradation": "none",
+   "metric": "direction_live_err_median_rad",
+   "op": "<",
+   "value": 0.0873,
+   "basis": "5 deg",
+   "measured": 0.05674330365192118,
+   "status": "PASSED"
+  },
+  {
+   "id": "G6_pre_sheet_fp",
+   "dataset": "all",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G7a_occluded_front_not_wrong",
+   "dataset": "occlusion_transient",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G7b_occluded_tip_not_wrong",
+   "dataset": "occlusion_transient",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G8a_front_vbw_slip",
+   "dataset": "slip_regrasp",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G8b_tip_vbw_slip",
+   "dataset": "slip_regrasp",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G8c_front_vbw_relax",
+   "dataset": "relax",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G8d_tip_vbw_relax",
+   "dataset": "relax",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G9a_depth_noise_front",
+   "dataset": "nominal",
+   "degradation": "depth_noise_m=0.001",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G9b_depth_noise_tip",
+   "dataset": "nominal",
+   "degradation": "depth_noise_m=0.001",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.04,
+   "status": "PASSED"
+  },
+  {
+   "id": "G9c_pose_trans_relative",
+   "dataset": "nominal",
+   "degradation": "trans_m=0.001",
+   "metric": "relative_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "G9d_pose_rot_relative",
+   "dataset": "nominal",
+   "degradation": "rot_deg=1.0",
+   "metric": "relative_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_front_vbw",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_tip_vbw",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_occluded_front_not_wrong",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_occluded_tip_not_wrong",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_pre_sheet_fp",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_tip_availability",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "former_holdout_v2": true,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_occlusion_persistent_front_availability",
+   "dataset": "holdout_occlusion_persistent",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "former_holdout_v2": true,
+   "measured": 0.16666666666666666,
+   "status": "FAILED"
+  },
+  {
+   "id": "H_nominal_shaft_front_vbw",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_tip_vbw",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_occluded_front_not_wrong",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_occluded_tip_not_wrong",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_pre_sheet_fp",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_tip_availability",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "former_holdout_v2": true,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_nominal_shaft_front_availability",
+   "dataset": "holdout_nominal_shaft",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "former_holdout_v2": true,
+   "measured": 0.625,
+   "status": "FAILED"
+  },
+  {
+   "id": "H_relax_large_front_vbw",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_tip_vbw",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "former_holdout_v2": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_occluded_front_not_wrong",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_occluded_tip_not_wrong",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_pre_sheet_fp",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "former_holdout_v2": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_tip_availability",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "former_holdout_v2": true,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H_relax_large_front_availability",
+   "dataset": "holdout_relax_large",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "former_holdout_v2": true,
+   "measured": 0.5882352941176471,
+   "status": "FAILED"
+  },
+  {
+   "id": "H5_view_a_front_vbw",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "replaces": "H3_view_a_front_vbw",
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_tip_vbw",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "replaces": "H3_view_a_tip_vbw",
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_occluded_front_not_wrong",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_view_a_occluded_front_not_wrong",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_occluded_tip_not_wrong",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_view_a_occluded_tip_not_wrong",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_pre_sheet_fp",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_view_a_pre_sheet_fp",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_tip_availability",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "holdout": true,
+   "replaces": "H3_view_a_tip_availability",
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_view_a_front_availability",
+   "dataset": "holdout5_nominal_view",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "holdout": true,
+   "replaces": "H3_view_a_front_availability",
+   "measured": 0.5,
+   "status": "FAILED"
+  },
+  {
+   "id": "H5_relax_view_b_front_vbw",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_front_vbw",
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_tip_vbw",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_tip_vbw",
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_occluded_front_not_wrong",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_occluded_front_not_wrong",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_occluded_tip_not_wrong",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_occluded_tip_not_wrong",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_pre_sheet_fp",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_pre_sheet_fp",
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_tip_availability",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_tip_availability",
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H5_relax_view_b_front_availability",
+   "dataset": "holdout5_relax_view",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "holdout": true,
+   "replaces": "H3_relax_view_b_front_availability",
+   "measured": 0.5625,
+   "status": "FAILED"
+  },
+  {
+   "id": "H3_slip_handover_front_vbw",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_tip_vbw",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_occluded_front_not_wrong",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_occluded_tip_not_wrong",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_pre_sheet_fp",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_tip_availability",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "holdout": true,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_slip_handover_front_availability",
+   "dataset": "holdout3_slip_handover",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "holdout": true,
+   "measured": 0.5714285714285714,
+   "status": "FAILED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_front_vbw",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "front_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_tip_vbw",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "tip_vbw_rate",
+   "op": "<",
+   "value": 0.05,
+   "holdout": true,
+   "measured": 0.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_occluded_front_not_wrong",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "front_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_occluded_tip_not_wrong",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "tip_vbw_on_occluded",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_pre_sheet_fp",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "pre_sheet_false_positives",
+   "op": "==",
+   "value": 0,
+   "holdout": true,
+   "measured": 0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_tip_availability",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "tip_availability",
+   "op": ">=",
+   "value": 0.9,
+   "holdout": true,
+   "measured": 1.0,
+   "status": "PASSED"
+  },
+  {
+   "id": "H3_occlusion_transient_shaft_front_availability",
+   "dataset": "holdout3_occlusion_transient_shaft",
+   "degradation": "none",
+   "metric": "front_availability",
+   "op": ">=",
+   "value": 0.8,
+   "holdout": true,
+   "measured": 0.6666666666666666,
+   "status": "FAILED"
+  }
+ ],
+ "holdout_evaluated": true,
+ "all_gates_passed": false
+}

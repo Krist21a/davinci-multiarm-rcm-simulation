@@ -1,0 +1,79 @@
+{
+  "criteria": {
+    "id": "m5_bilateral_3d_dev_v1",
+    "scope": "Offline CutPerception development on the existing 1-mm sided print only. No controller permission, confirmation, reset of signed gates or new specimen.",
+    "source": "validation/task/m5_local_hd_dev_v1",
+    "source_registration_sha256": "d94b4117f0905aef8af0683e4fd9a4626ed58b31210bd6f231186c4325ee72cb",
+    "source_decision_sha256": "389e4e36e4b0cd01c6a392d330ac3027dc4c4841273cbc627751386c4ffab731",
+    "calibration_sha256": "a7e83d9ab479d4e8aa03076a50e897ce447b633ed8e16538aac982ad16fd2b6d",
+    "oracles": {
+      "pull": "3baecacaaca01d29c5b9bd91e80f887da28bb41a2cc4cc8ce15ef9dfee9885e7",
+      "a": "d98785246e6e9a5c908d4007705029fb3c4ac93d176783f767eebe7e650aba9e",
+      "b": "b867c95ed5ab81c614583a62c5af21fb0a17d8ec5cf102de0fb9a89b0a123f14",
+      "c": "25ad777c4797dbe4c1a01cce077f70a1f8c62629c745cb2b8c95ab7b6ad9dd0f"
+    },
+    "sensor": "All 20 work/loaded/look/park/pulled exposures, without selection. Use the actual 70-degree 1280x960 image, its rigid calibration, raw depth and the original deterministic Gaussian 0.5-mm depth perturbation. Fresh stateless CutPerception per image and depth variant, in camera coordinates; image content only. Phase, requested length, filenames, truth and controller history cannot enter either estimator. Freeze predictions before scoring poses, constraints or case labels. Park is diagnostic only.",
+    "method": "Each material ordinate is the printed boundary between successive row inks on each bank. Estimate the 3D inner end of each boundary separately from connected same-bank contacts and measured depth. Construct the two prospective coloured central faces using those local endpoints and one pixel-centre barycentric raster convention. A finite connected patch farther than the flanks is positive separation; positive material at the expected depth is positive contact. Never infer a full cut from missing ink, one background pixel, or two banks merely touching in projection. Allow an intact/partial next row next to a fully open row without imposing contradictory conditions on their common edge. Require a unique current transition with support ahead; a resolved earlier bridge or later opening vetoes it. A numeric ordinal is a local development observation, not a connected-prefix certificate. Interpolate on each observed bank independently at the material boundary to get its surface position; the observed cut front is the midpoint, never a backprojection of through-gap depth. Direction and normal come from local bilateral geometry. Report a conservative along-track guard on supported knots only; without adequate support no sweep allowance. The full blade sweep still belongs to the controller.",
+    "controls": "Known-geometry synthetic perspective-compatible RGB-D: uncut, 3/6/8/9/10 and 11 fully open; either single open triangle of the ninth row (do not call 9); intact earlier bridge, foreground/shutter, nonfinite depth and hidden front, plus oblique projection. Check raw and noisy, local material, front and direction errors and coordinate-frame transforms. Incorrect positive anywhere fails; negative controls may abstain. Require non-vacuous correct positive 3/6/8/9/10 on clean and noisy planar fixtures and a valid uncut initialization on that fixture.",
+    "physical_gate": "Independently recompute prefix/farthest from all constraints and verify saved faces/labels/poses/hashes. Reference front is midpoint of centre columns 11 and 12 at the structural prefix; tangent is the three-row forward centre chord, normal faces the camera. Numeric outputs must be finite with abs(material error)<0.5 mm, Euclidean front error<0.5 mm and tangent and normal error <=5 deg. Coordinates and rigid tool pose must agree on the SAME exposure. Tool TCP error <=1.5 mm and jaw axis <=5 deg, plus original rigid-fit valid. Require BOTH depth variants at one work or qualified 3-mm closed look per mechanical checkpoint; require 0,3,6,8,9,10. Validate the 9/10 threshold classification and no slit on zero; absence of a slit alone does not localize the uncut entry. Report local numeric candidates separately from action eligibility and score every one, including park. For a numeric cut additionally verify the independently observed 10-mm guard is not beyond the actual nearer bank along the estimated direction, relative to the same estimated front. No synthesized guard. Score separately from optical pose. Zero unexpected numeric result on a shutter/bridge. Wrong positives disqualify even when another view succeeds.",
+    "conditional": "Use 50 degrees only if the 70-degree development failures isolate to sampling at 10 mm and all earlier gates are clean. An angular crop calculation is not a 50-degree exposure. No blind rerun, close, or live controller flag on an unsuccessful screen. A clean screen requires separate causal prefix/half-cell/bridge and open-jaw post-advance checks, and independent validation before full nominal/noise/occlusion/slip/relax runs. A cached fix alone is not closure authority.",
+    "junction_amendment": {
+      "id": "m5_junction_hd_v1",
+      "inherits": "config/task/m5_bilateral_3d_dev_v1.json",
+      "scope": "Sensor development, same unmodified sided print, 70 degree native HD. No action or confirmation with a failed observer.",
+      "hypothesis": "A same-bank colour transition has a material vertex only where it meets an actual inner lip (positive through depth) or the expected contralateral ink of a surviving central triangle. The most inboard shared-colour pixel by itself is not such a junction.",
+      "boundary": "For each row 1..12 on BOTH banks, look for a directly supported three-region junction in pixel-centre geometry. Follow the boundary between the two adjacent row colours. Intersect its local line with an observed lip edge, or with the expected intact opposite ink. Only near-surface colour contacts or a finite background at least 2 mm behind the bank are permitted. Require consistent contact orientation toward the other bank, a visible local transition, and identifiable intersection; parallel, multiple incompatible, completely hidden or unresolved junctions abstain. Recover depth on the material bank, not in the hole. Do not use the other bank to invent a corner, the camera pose, the request, a staged cut length, file IDs, simulator nodes or prior values in the reader. The original downstream face/open/local/3D/guard predicates and the entire previous development gate remain binding. Missing one side is not a complete boundary.",
+      "min_screen": "On each of the 8-mm and 9-mm registered CLOSED 3-mm look frames, both depth variants must localize all four endpoints of the last fully open cell (two rows x two sides), Euclidean camera-coordinate error strictly below 0.5 mm at every point, two positively separated faces under the unchanged predicate, and same-frame tool passing the inherited pose bounds. Score each corner separately (no averaging, no dropping missing). Also report work and 10-mm look separately. Score all full-readout candidates on ALL 20 pre-existing exposures as in the parent. The small corner screen is not a stop or continuation verdict.",
+      "failure_attribution": "After predictions have been sealed, compare the projection of each reference node to the closest directly observed same-bank a/b pixel contact and each adjacent ordinal's direct contact with behind-depth. Separately check local projected row length and whether the reference vertex is itself visible or covered, using pixel-neighbourhood diagnostics only. Classifier never sees these measurements. Do not tune thresholds against the scored real labels.",
+      "conditional": "Do not change control or guards, collect confirmation, or start M5 if any minimum or parent gate fails. If only 10 mm fails, follow the parent 50-degree registration rule, not a synthetic crop. With passing development, require independent matched controls (half-cell, bridge and causal connected prefix, current tool/fresh geometry before closure), then full live runs. One safe rejection is not a successful run.",
+      "live_acceptance": {
+        "scenarios": [
+          "nominal",
+          "depth_noise_0p5",
+          "occlusion_transient",
+          "slip_regrasp",
+          "relax"
+        ],
+        "per_scenario": "Start at independently measured 0. Every closure needs visual alignment, current scissors pose and finite guard; recover a new visible slit after each bite, also after recovery actions. Zero actions on UNKNOWN. No stale or privileged cut progress. Independently scored structural prefix 9..10 mm inclusive, no affected row beyond 10 (also report actual excess over 9), zero tears/faults, measured closed at stop and after withdraw, measured ready within 0.5 mm / 1 degree. Tagged truth strict=True throughout and purpose log verified; intervention must actually be exercised. Never count a truth-driven collection or a skipped run as a success."
+      }
+    }
+  },
+  "exposures": {
+    "pull/hd/34f8ba7b1f864bc3b0730612927b682b.npz": "09f07ae1ac9fd701fbb9ba9fd290088fad4d453e2ac0c17d26848e2d0700e16f",
+    "pull/hd/d34f0ecf2c334ff29fcc966c26c79c4a.npz": "b5be64baec25744c5e6bd1596462768e08625a0e897d751f6176d75e5593aba4",
+    "a/hd/025907d5a57642488e500b3862f3f585.npz": "2e3d2cf1ce910eba6ec325c7407b8659ab32e66d3f2e54cbfd1e7e72c15416cd",
+    "a/hd/17acd622362f4b499312c6870698a0f6.npz": "9617dfb6fd5c4280d6d17ce816045450263d9802a28e55a45253fcac2efd348a",
+    "a/hd/59816535485c43acb26f644608e2218f.npz": "21ac19680021fe33287d375ce854fc8abece4e438bad4f2aeb871ef828e50b2b",
+    "a/hd/666ad0bf882c404fb589acd66547f8f0.npz": "b0296ce2634de5ee1adb891fa206e2908fd60cb55f7d6afc465b13e12c193630",
+    "a/hd/8bbb88fd647b45a39caeb2a5d42d7cc5.npz": "9a8481c19552a6fbf874b5e2ddab23a04d0efda4aeccff8216dab9a5f712b5c7",
+    "a/hd/ccfe79356e9b441399eab607fe4119f1.npz": "b5be64baec25744c5e6bd1596462768e08625a0e897d751f6176d75e5593aba4",
+    "b/hd/33d621e2bdec4278bd1f947a9a74aeda.npz": "dd4bf4245f50391770e33c634a8f4cd7ab27c810ff8cd862e8b54758a3773a9d",
+    "b/hd/449039d90f5340039a78f2d9fedfcd57.npz": "b5be64baec25744c5e6bd1596462768e08625a0e897d751f6176d75e5593aba4",
+    "b/hd/a1ecda0c06244d4e95e6c837037d15c9.npz": "21ac19680021fe33287d375ce854fc8abece4e438bad4f2aeb871ef828e50b2b",
+    "b/hd/b5857f166b654208b420cf2fa271d2dd.npz": "de5fc0f784be11d9c8cc3d5661135cea0f0e80c56be53ef69aaed72973dbc88c",
+    "b/hd/c915b4f721de48b0945441ce7e5c2343.npz": "9a8481c19552a6fbf874b5e2ddab23a04d0efda4aeccff8216dab9a5f712b5c7",
+    "b/hd/ee43f6a6780f44ebaaff9f5d2020d6ef.npz": "975ccb8e3ce6737dcdd6832750126e7cf22f0022bbca9c28bcdc7978c9a8bdac",
+    "c/hd/010111fa523d4ce58c433321db4e93db.npz": "21ac19680021fe33287d375ce854fc8abece4e438bad4f2aeb871ef828e50b2b",
+    "c/hd/126f5e5942324acab134f8538b4139c8.npz": "eb80a6d4d6cb55bbef35f6264df612d3b5048375601b4e1acd5dbe1c6a7cd4ea",
+    "c/hd/4bd3f77174e4456fa97a382d5523d3d8.npz": "73dcd0c2016da47e74806615ff27ccf2598af39b6890bc2d8c9fd4f4e24a0d0f",
+    "c/hd/6c590d0ff8ba40e0bbfa4174735cc450.npz": "b5be64baec25744c5e6bd1596462768e08625a0e897d751f6176d75e5593aba4",
+    "c/hd/a163210e23f44218a0ad96e7c916522f.npz": "9a8481c19552a6fbf874b5e2ddab23a04d0efda4aeccff8216dab9a5f712b5c7",
+    "c/hd/e57e93e58718474eb7e2941476a2777a.npz": "7dd9d5c4f3bf734ff36cb5e59e7e917eb92d2dc01cdc0d84e0a7c3ce68ea6fb5"
+  },
+  "parent_registration_sha256": "063e92050b8319dd8e168b167fabe0d6e85f586d42eefd252decd3f88297bb68",
+  "sources": {
+    "scripts/analysis/replay_bilateral_3d.py": "0e1c567ae692e4436f8347e4d310283d40cd6ee49cd5117256f5cdbbfde233be",
+    "config/task/m5_bilateral_3d_dev_v1.json": "dc76a93f12a00bf2b0a687d06cf232489168ff26b17dc6f5dbea94ed7b044da1",
+    "scripts/vision/bilateral_surface.py": "f825843ba192cd32d8fd2e28eefb27916a637133b7edeba26d5d2c0f28029189",
+    "scripts/vision/cut_perception.py": "c9246433b35cc449d229ec017b1729ae1e69fa188b15a38dd35137cb4667417c",
+    "scripts/vision/material_coordinate.py": "bd9fa97966d3a104c66417d681fef41fcba133bfcbc456a4a030dc002dee47b7",
+    "scripts/vision/ruler_readout.py": "9d68e9d05d5246e305c2ae237a15ee2e49a8986b5dd9194e302f3667833bb168",
+    "scripts/task/ground_truth.py": "1be4edc3499e2ff64a0fb180caf701f712b18e4ec9bcbf5b471b894a6879de57",
+    "scripts/task/workspace.py": "cae1ed99e81d554bfcc448510bfcdd4f7ccfd8778c0f9527fedbdcd42a149362",
+    "scripts/task/seam_topology.py": "bb3b961a14a6aaf1ef894dabd6e78a33d7743589143e8e2e1d8ba0bfbe9d1fb7",
+    "config/task/m5_junction_hd_v1.json": "d7fcf55f55362bc022f04f5f2149cdef5fa76df06ef6e75426dd31d544686eae",
+    "scripts/analysis/replay_bank_junction.py": "fc33ca3ee60ef5cdad042885cf94507ea603e738a6e2229ee4cf09ae8b1cb64e",
+    "scripts/vision/bank_junction.py": "ada42f14f54581a79cf4e540e099845e0f30ad4d5967ab8b7ec6cb0833f29b5f",
+    "scripts/vision/frozen_bilateral_hd_v1.zip": "18e1cbe0b6425d3706b8a5bd1d3d714b4a021f288bca74a9dfe1ffc62e49b52f"
+  }
+}

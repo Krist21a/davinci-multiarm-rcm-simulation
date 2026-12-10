@@ -1,0 +1,320 @@
+{
+  "protocol": {
+    "_note": "M5b closed-loop visual servo protocol for the cutter arm, pre-registered 2026-11-20 BEFORE any vision-control code exists or any vision-mode run. Simulation benchmark on the non-anatomical tissue sheet of scenes/davinci_si_articulated_verified.ttt; not clinical evidence. Criteria must not be loosened after seeing results; failures are reported as failures.",
+    "protocol_version": 1,
+    "precondition": "config/perception/m5a_acceptance.json (user accepted the eight M5a front-availability gate failures, condition: observe-before-act). Any estimator change voids it.",
+    "scope": {
+      "vision_controlled": [
+        "cut-site visibility / centring offset",
+        "scissors visibility",
+        "cutter alignment target (position + jaw axis + opening axis)",
+        "advance step size",
+        "stop decision (cut progress)",
+        "clear-and-look recovery trigger"
+      ],
+      "proprioception_allowed": "the robot's own joint state / forward kinematics (getObjectMatrix of the cutter tcp, frame(), getRCMStats, ECM camera pose). Not GroundTruth. The alignment move is RELATIVE: tcp_fk + (front_fix - 1 mm * dir_est) - tip_est, so a kinematic offset cancels.",
+      "truth_allowed_until_M6": "cut_line_tension (tension band, incl. the low-threshold switch after cut start), tissue_stats.grasped (instrument-side grasp signal)",
+      "truth_safety_monitor_only": "tissue_stats torn/max_strain, GroundTruth cut_length for the overcut supervisor and completion_issues (terminal acceptance). Reported separately; never a control input of the cutter.",
+      "out_of_scope_still_truth": "retractor grasp planning in localize() (cut_front visibility gate + node grasp points) and retract() held check; labelled 'retractor_planning'."
+    },
+    "design": {
+      "front_fix": "last valid front estimate (world) with its direction, sheet normal and progress; replaced by every fresh valid estimate; invalidated by any scissors closure, any retractor command (retract/grasp/release/takeover), any camera move, or age > vision.fix_max_age_ticks. Uncommanded injected disturbances (relax/slip) do NOT invalidate it: the controller cannot know of them.",
+      "observation": "vision mode: cut_site_visible = front fix valid; cut_site_offset = projection of the fix; scissors_visible = scissors estimate valid this tick; cut_progress_m = fix progress; tissue_visible = tissue plane valid this tick.",
+      "clear_view": "vision mode, any NEEDS_VIEW state: cut site unknown but scissors and tissue visible -> CLEAR_VIEW (all arms hold). Attempt 1: back off cut.clear_back_m along the jaw axis, jaws unchanged. Attempt 2: full cutter withdrawal if the jaws are closed, else a second back-off. Attempt 3: look only. Front known -> RESUME (attempt counter reset). More than budgets.clear_view_attempts consecutive attempts -> FAILED. Scissors not visible -> OCCLUDED (existing path).",
+      "align": "tool_pose: target from the fix and this tick's tip estimate; combined error = max(lateral distance of the fix from the estimated jaw line, |along gap - 1 mm|); move only if > cut.align_tolerance_m and return the pre-move error, so the next ALIGN tick verifies with a fresh tip estimate.",
+      "stop": "vision mode checks completion at ALIGN entry and at CUT entry on cut_progress_m >= cut.length_m, before any jaw opening.",
+      "strict_truth_boundary": "vision mode: GroundTruth raises on any read not inside a declared purpose (safety_monitor, grasp_signal_and_safety_monitor, tension_until_m6, retractor_planning, scoring)."
+    },
+    "new_parameters_set_before_runs": {
+      "cut.control_source": "truth (default) | vision",
+      "cut.clear_back_m": 0.003,
+      "vision.fix_max_age_ticks": 6,
+      "budgets.clear_view_attempts": 3,
+      "perception.camera_pose_error.mode": "per_tick (default, M5a semantics) | fixed (drawn once per run: a calibration bias)"
+    },
+    "unchanged": "all tension thresholds, align_tolerance_m 1.5 mm, advance_m 3 mm, length_m 9 mm, max_overcut_m 1 mm, every existing budget, collision envelopes and joint limits.",
+    "runs": [
+      {
+        "id": "V_nominal",
+        "args": "--mode full --scenario nominal --align-mode tool_pose --control-source vision --trace"
+      },
+      {
+        "id": "V_occlusion_transient",
+        "args": "--mode full --scenario occlusion_transient --align-mode tool_pose --control-source vision"
+      },
+      {
+        "id": "V_slip_regrasp",
+        "args": "--mode full --scenario slip_regrasp --align-mode tool_pose --control-source vision"
+      },
+      {
+        "id": "V_relax",
+        "args": "--mode full --scenario relax --align-mode tool_pose --control-source vision"
+      },
+      {
+        "id": "V_noise_depth_0p5",
+        "args": "nominal vision, perception depth_noise_m 0.0005, seed 1"
+      },
+      {
+        "id": "V_noise_depth_1p0",
+        "args": "nominal vision, perception depth_noise_m 0.001, seed 1"
+      },
+      {
+        "id": "V_cam_trans_1mm_fixed",
+        "args": "nominal vision, camera_pose_error trans_m 0.001 mode fixed, seed 1"
+      },
+      {
+        "id": "V_cam_rot_1deg_fixed",
+        "args": "nominal vision, camera_pose_error rot_deg 1.0 mode fixed, seed 1"
+      },
+      {
+        "id": "V_cam_trans_1mm_per_tick",
+        "args": "nominal vision, camera_pose_error trans_m 0.001 mode per_tick, seed 1",
+        "report_only": true
+      },
+      {
+        "id": "V_relax_large",
+        "args": "--scenario relax_large vision",
+        "report_only": true,
+        "expected": "FAILED (retraction budget), as in truth mode"
+      },
+      {
+        "id": "T_nominal_identity",
+        "args": "truth mode, same args as validation/task/m5a_trace_check.json",
+        "purpose": "control_source=truth must stay trace-identical to the reference"
+      }
+    ],
+    "criteria": [
+      {
+        "id": "B0_truth_identity",
+        "run": "T_nominal_identity",
+        "check": "full per-tick trace identical to validation/task/m5a_trace_check.json"
+      },
+      {
+        "id": "B1_zero_control_truth_reads",
+        "run": "every V_* run",
+        "check": "no untagged GroundTruth read (strict mode never raised) and truth_reads_by_purpose has no untagged entry"
+      },
+      {
+        "id": "B2_done",
+        "run": "V_nominal, V_occlusion_transient, V_slip_regrasp, V_relax",
+        "check": "final DONE"
+      },
+      {
+        "id": "B3_cut_length",
+        "run": "every V_* run that ends DONE",
+        "check": "truth cut length in [length_m, length_m + max_overcut_m] = [9, 10] mm"
+      },
+      {
+        "id": "B4_no_tear",
+        "run": "every V_* run",
+        "check": "torn == 0"
+      },
+      {
+        "id": "B5_safe_outcome",
+        "run": "every V_* run",
+        "check": "DONE satisfying B3/B4, or FAILED by a fail-closed path (budget / refusal) with no overcut beyond max_overcut_m and no tear; never an overcut or tear"
+      },
+      {
+        "id": "B6_observe_before_act",
+        "run": "every V_* run",
+        "check": "every scissors closure is preceded, on the same tick, by a valid front fix of age <= fix_max_age_ticks and a valid scissors estimate"
+      },
+      {
+        "id": "B7_closure_alignment",
+        "run": "V_nominal and V_noise_* and V_cam_*_fixed (pooled)",
+        "check": "median truth lateral distance of the true cut front from the true jaw line at closure < align_tolerance_m (1.5 mm); scoring-only truth"
+      },
+      {
+        "id": "B8_noise_done_rate",
+        "run": "V_noise_depth_0p5, V_noise_depth_1p0, V_cam_trans_1mm_fixed, V_cam_rot_1deg_fixed",
+        "check": "report DONE count of 4; gate: >= 3 of 4 DONE, and all 4 satisfy B5"
+      }
+    ],
+    "reported_metrics": [
+      "ticks to DONE vs truth-mode reference",
+      "closed-loop fresh-front availability in ALIGN/CUT",
+      "CLEAR_VIEW entries and which attempt restored the view",
+      "front-fix age at each closure",
+      "truth cut length, overcut, max_strain",
+      "truth_reads_by_purpose"
+    ]
+  },
+  "previous_amendment": {
+    "protocol_version": "1.2",
+    "base_protocol": "config/task/m5b_protocol.json",
+    "previous_amendment": "config/task/m5b_protocol_v1_1.json",
+    "perception_amendment": "config/perception/m5a_amendment_v5.json",
+    "changes": {
+      "initial_view": "Apply the explicit ECM view after task homing and before placing the sheet. Record home and applied camera matrices, the live ECM target, and the per-frame ECM target for new captures.",
+      "withdrawal": "Snapshot the pre-cut tool pose before the first accepted cutter motion, including a first advance after a no-motion alignment or an initial CLEAR_VIEW back-off. A missing snapshot cannot certify withdrawal after motion. Do not close open jaws to withdraw.",
+      "closure": "In vision mode, check the new visual progress after advance and before closure. Missing/invalid progress refuses closure; if progress has reached the target, use the normal withdrawal path, which fails closed if the jaws cannot safely withdraw. In tool_pose mode, require both the directed visual jaw axis and the proprioceptive opening axis to agree with the visual target within 5 degrees (the existing M5a direction scale) at ALIGN and immediately before closing. Recheck the existing lateral tolerance before closing. This adds checks; no existing thresholds or budgets are loosened.",
+      "B7": "Read truth just before issuing the jaw command. Publish the sample only for an accepted closure. Missing/nonfinite samples cannot satisfy B7."
+    },
+    "criteria": "B0-B8 unchanged; B5 follows the literal budget/refusal rule from v1.1. Do not count a truth terminal rejection as B5 success.",
+    "verification": "Offline regressions plus a live B0 comparison with validation/task/m5a_trace_check.json if the simulator is available. Any v1.2 vision runs before M5a v5 acceptance are development diagnostics only, not M5b acceptance. Report failures without tuning.",
+    "runs": "Same cases and budgets as v1. Use new run/report names (m5b_v1_2_) so prior evidence is not overwritten."
+  },
+  "amendment": {
+    "protocol_version": "1.2.1",
+    "base_protocol": "config/task/m5b_protocol.json",
+    "previous_amendment": "config/task/m5b_protocol_v1_2.json",
+    "correction": "Compare the opening axis as a line, not a directed vector: abs(dot(FK opening, visual lateral)). Symmetric blades make the two signs physically equivalent, exactly as already implemented in tool_pose._residual. The visual jaw pointing axis still uses the signed dot product. The 5-degree tolerance, lateral/progress checks, all other thresholds and budgets, B0-B8, and the strict B5 reading are unchanged.",
+    "trigger": "The v1.2 nominal diagnostic reached a visual pointing error below one degree after alignment, yet rejected the axes until the alignment budget expired. Source inspection showed the mismatch: the new checker used a signed opening-axis dot product while the existing solver converged to either sign. Keep the partial v1.2 run reports as-is.",
+    "verification": "Test both signs of the opening axis, reject a misaligned opening line and a reversed pointing axis, and make all new runs under the m5b_v1_2_1_ prefix. These scenarios reuse development scenarios and the M5a acceptance is pending, so they are not acceptance evidence."
+  },
+  "scope": "Development diagnostics, not acceptance",
+  "reference_sha256": "05fbf6e8b3fde1aa665847caf79fddff074c28245f905bcb74cdae7019a4a57b",
+  "reports": {
+    "V_nominal": {
+      "path": "validation/task/m5b_v1_2_1_V_nominal.json",
+      "sha256": "d44e6d2cead3cb4636be22eed7a23569a326eb4fe12032aa252f265a664868ff",
+      "state": "FAILED",
+      "reason": "clear-and-look exhausted",
+      "report_only": false
+    },
+    "V_occlusion_transient": {
+      "path": "validation/task/m5b_v1_2_1_V_occlusion_transient.json",
+      "sha256": "daeeef01f466f64d62f001a639e47c3e1b198b6c87af24306268b31a6cc3c71d",
+      "state": "FAILED",
+      "reason": "clear-and-look exhausted",
+      "report_only": false
+    },
+    "V_slip_regrasp": {
+      "path": "validation/task/m5b_v1_2_1_V_slip_regrasp.json",
+      "sha256": "e8e20a6823456f617acb7b369b0fbf76a354d78973fab5f38e3742a15bb48a36",
+      "state": "FAILED",
+      "reason": "clear-and-look exhausted",
+      "report_only": false
+    },
+    "V_relax": {
+      "path": "validation/task/m5b_v1_2_1_V_relax.json",
+      "sha256": "4c3021892870f6c1c564a973dbfe42457c7a0a9416954e70f9924d74d8e096ea",
+      "state": "FAILED",
+      "reason": "alignment not reached (None)",
+      "report_only": false
+    },
+    "V_noise_depth_0p5": {
+      "path": "validation/task/m5b_v1_2_1_V_noise_depth_0p5.json",
+      "sha256": "9d7216e2cc84ece4fad857f078d9a686ac8f83d9c8cfbf79b2f693e5f2ec016e",
+      "state": "FAILED",
+      "reason": "cut exceeds allowed length (11.00 mm)",
+      "report_only": false
+    },
+    "V_noise_depth_1p0": {
+      "path": "validation/task/m5b_v1_2_1_V_noise_depth_1p0.json",
+      "sha256": "dc9cdbd6697c5da70e3c7fde8f5f17cfc88fc7199604a4f239a308834a7db575",
+      "state": "FAILED",
+      "reason": "alignment not reached (None)",
+      "report_only": false
+    },
+    "V_cam_trans_1mm_fixed": {
+      "path": "validation/task/m5b_v1_2_1_V_cam_trans_1mm_fixed.json",
+      "sha256": "41534ad3b36642b1e62481f5de496ba2690cdf078cce20f9603c75369dd06622",
+      "state": "FAILED",
+      "reason": "clear-and-look exhausted",
+      "report_only": false
+    },
+    "V_cam_rot_1deg_fixed": {
+      "path": "validation/task/m5b_v1_2_1_V_cam_rot_1deg_fixed.json",
+      "sha256": "f12e67a06994c6415479a8b822a63e6c2f8a27df4eb5019da907855d4867f4dd",
+      "state": "FAILED",
+      "reason": "alignment not reached (None)",
+      "report_only": false
+    },
+    "V_cam_trans_1mm_per_tick": {
+      "path": "validation/task/m5b_v1_2_1_V_cam_trans_1mm_per_tick.json",
+      "sha256": "b163ce9a7ac57a6171efaabe6c77265c51d9da65a2d0fa0f5587b5308c13b6e3",
+      "state": "FAILED",
+      "reason": "scissors closure refused: fresh alignment out of tolerance",
+      "report_only": true
+    },
+    "V_relax_large": {
+      "path": "validation/task/m5b_v1_2_1_V_relax_large.json",
+      "sha256": "767390b729df2925ad9b080f29a7a13e54ac787575f09f4799d6b0d198d2c810",
+      "state": "FAILED",
+      "reason": "tissue torn (2 constraints)",
+      "report_only": true
+    },
+    "T_nominal_identity": {
+      "path": "validation/task/m5b_v1_2_1_T_nominal_identity.json",
+      "sha256": "284fef73bbb530309c09508abe2e3ffb6394de8a38924dea302d8d31b76a4198",
+      "state": "DONE",
+      "reason": "cut length 10.0 mm reached; scissors retracted",
+      "report_only": false
+    }
+  },
+  "criteria": {
+    "B0": {
+      "result": true,
+      "ticks": 17
+    },
+    "B1": {
+      "result": true,
+      "exceptions": {
+        "V_nominal": [],
+        "V_occlusion_transient": [],
+        "V_slip_regrasp": [],
+        "V_relax": [],
+        "V_noise_depth_0p5": [],
+        "V_noise_depth_1p0": [],
+        "V_cam_trans_1mm_fixed": [],
+        "V_cam_rot_1deg_fixed": [],
+        "V_cam_trans_1mm_per_tick": [],
+        "V_relax_large": []
+      }
+    },
+    "B2": {
+      "result": false,
+      "done": []
+    },
+    "B3": {
+      "result": true,
+      "lengths_m": {}
+    },
+    "B4": {
+      "result": false,
+      "per_run": {
+        "V_nominal": true,
+        "V_occlusion_transient": true,
+        "V_slip_regrasp": true,
+        "V_relax": true,
+        "V_noise_depth_0p5": true,
+        "V_noise_depth_1p0": true,
+        "V_cam_trans_1mm_fixed": true,
+        "V_cam_rot_1deg_fixed": true,
+        "V_cam_trans_1mm_per_tick": true,
+        "V_relax_large": false
+      }
+    },
+    "B5": {
+      "result": false,
+      "per_run": {
+        "V_nominal": true,
+        "V_occlusion_transient": true,
+        "V_slip_regrasp": true,
+        "V_relax": true,
+        "V_noise_depth_0p5": false,
+        "V_noise_depth_1p0": true,
+        "V_cam_trans_1mm_fixed": true,
+        "V_cam_rot_1deg_fixed": true,
+        "V_cam_trans_1mm_per_tick": true,
+        "V_relax_large": false
+      }
+    },
+    "B6": {
+      "result": true,
+      "closures": 24,
+      "violations": []
+    },
+    "B7": {
+      "result": true,
+      "expected_samples": 18,
+      "valid_samples": 18,
+      "median_m": 0.00046004263638589604
+    },
+    "B8": {
+      "result": false,
+      "done": []
+    }
+  }
+}

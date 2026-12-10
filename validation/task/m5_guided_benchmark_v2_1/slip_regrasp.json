@@ -1,0 +1,1691 @@
+{
+  "run_id": "06467ff86e9a4810a27b376003938c38",
+  "case": "slip_regrasp",
+  "scenario": "slip_regrasp",
+  "config": {
+    "_note": "Supervisor thresholds and budgets for scripts/task/cut_fsm.py. Exploratory simulation values, not clinical limits.",
+    "roles": {
+      "retract_primary": "psm1",
+      "cut": "psm2",
+      "retract_assist": "psm3",
+      "view": "ecm"
+    },
+    "tension": {
+      "low_strain": 0.04,
+      "low_strain_after_cut_start": 0.02,
+      "high_strain": 0.25,
+      "tear_is_failure": true,
+      "basis": "Tension = median constraint strain of the sheet. In the first CoppeliaSim run the cut itself lowered it from 0.065 to 0.036, which the single 0.04 bound reported as lost tension."
+    },
+    "grasp": {
+      "min_nodes": 3
+    },
+    "events": {
+      "relax_m": 0.0005,
+      "relax_basis": "Injected test perturbation, not a tissue property: the 'relax' event drives each arm holding tissue this far toward the cut line to model retractor creep. The default is sized inside the RETRACT_ADJUST recovery budget (4 attempts x 0.2 mm per arm) so the 'relax' scenario exercises recovery; the 'relax_large' scenario overrides it to exceed the budget and is expected to fail."
+    },
+    "view": {
+      "center_margin": 0.35,
+      "occlusion_wait_ticks": 6
+    },
+    "vision": {
+      "fix_max_age_ticks": 6,
+      "basis": "config/task/m5b_protocol.json: a remembered front fix stays usable for this many world ticks after its last valid estimate."
+    },
+    "perception": {
+      "mode": "shadow",
+      "markers": true,
+      "depth_noise_m": 0,
+      "camera_pose_error": {
+        "trans_m": 0.0,
+        "rot_deg": 0.0,
+        "mode": "per_tick"
+      },
+      "seed": 0,
+      "basis": "M4 shadow perception (scripts/vision/cut_perception.py): 'off' logs nothing, 'shadow' runs the estimator on the already-acquired image/depth each observe() and logs estimate + truth + errors into the report. It is never used for control unless cut.control_source is 'vision'. 'markers' stages two cyan/yellow spheres on the cutter yaw housing (non-respondable); kept on in both modes so the off-vs-shadow comparison isolates the estimator. depth_noise_m/camera_pose_error perturb ONLY the estimator inputs (seeded per run). camera_pose_error.mode: 'per_tick' draws a fresh error each tick (M5a semantics); 'fixed' draws the rotation axis and translation direction once per run (a calibration bias, config/task/m5b_protocol.json).",
+      "material_pattern": true,
+      "local_material_chart": true,
+      "front_recovery": true,
+      "predictive_view": true,
+      "exclude_tcp_marker": true,
+      "recovery_view_after_cut": true,
+      "ray_marker_fit": true
+    },
+    "cut": {
+      "length_m": 0.009,
+      "max_overcut_m": 0.001,
+      "advance_m": 0.003,
+      "align_tolerance_m": 0.0015,
+      "retract_step_m": 0.0002,
+      "vision_axis_tolerance_deg": 5.0,
+      "control_source": "vision",
+      "control_source_basis": "config/task/m5b_protocol.json: 'truth' (default, unchanged behaviour) or 'vision' \u2014 the cutter's front, alignment, advance, stop and visibility come from the cut_perception estimate; tension/grasped stay truth until M6, tear/overcut stay truth safety monitors.",
+      "clear_back_m": 0.003,
+      "clear_back_basis": "config/task/m5b_protocol.json CLEAR_VIEW attempt 1: cutter backs this far off along its jaw axis, jaws unchanged, to re-observe the front.",
+      "align_mode": "tool_pose",
+      "align_mode_basis": "shaft drives the scissors with setRCMTarget only; tool_pose instead solves one 6-DOF shaft+wrist command (setToolPose) so the jaw pointing axis tracks the cut line. Wrist articulation is verified in this scene. Default tool_pose: live full nominal and occlusion_transient both DONE with closure lateral error 0.01 mm vs 0.63 mm for shaft, same cut length, tearing and strain (validation/task/sim_full_*_tool_pose.json).",
+      "overcut_basis": "One 1 mm row of the current tissue grid is allowed in this discrete benchmark. Report actual overshoot; this is not a clinical safety margin or a bound on blade sweep.",
+      "retract_step_basis": "0.5 mm steps tore a constraint beside the grasp in the first full run: the position solver could not spread a 0.5 mm jump of the pinned nodes within one step."
+    },
+    "budgets": {
+      "localize_ticks": 5,
+      "expose_ticks": 40,
+      "align_ticks": 10,
+      "camera_adjust_attempts": 3,
+      "retract_adjust_attempts": 4,
+      "relocalize_attempts": 2,
+      "clear_view_attempts": 3,
+      "clear_view_attempts_basis": "config/task/m5b_protocol.json: consecutive clear-and-look attempts before FAILED (back-off, withdrawal-if-closed, look-only).",
+      "total_ticks": 400
+    },
+    "sheet": {
+      "seam_mode": "surface",
+      "guide_band_m": 0.0001
+    }
+  },
+  "registration_sha256": "141763406bdc72e24428a34a3895a43cd1a8c6d6b16663c4ed39a873f327b784",
+  "observations": [
+    {
+      "tick": 1,
+      "cut_site_visible": false,
+      "scissors_visible": true,
+      "cut_site_offset": null,
+      "grasped": {},
+      "tension": 0.0,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.0,
+      "cut_progress_m": null,
+      "tissue_visible": false
+    },
+    {
+      "tick": 2,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2292052882606851,
+      "grasped": {},
+      "tension": 0.06949362518744762,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13579006025791096,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 3,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2292052882606851,
+      "grasped": {},
+      "tension": 0.06949362518744762,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13579006025791096,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 4,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2293782137103032,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.06933589258076123,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13537672268145506,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 5,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2293782137103032,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.06933589258076123,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13537672268145506,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 6,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.22937784655845603,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07045201961700664,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13559708534599313,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 7,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.22937784655845603,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07045201961700664,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13559708534599313,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 8,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2294305832660599,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.0703233754223791,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13557207785041014,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 9,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.22945841700189482,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07032376438801213,
+      "torn": 0,
+      "cut_length_m": 0.0,
+      "faults": [],
+      "max_strain": 0.13558724291722157,
+      "cut_progress_m": 0.0,
+      "tissue_visible": true
+    },
+    {
+      "tick": 10,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20745074840512778,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07688170720518772,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13558604048164313,
+      "cut_progress_m": 0.003295475537131036,
+      "tissue_visible": true
+    },
+    {
+      "tick": 11,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20843310020406325,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07688349453425714,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13558547236339846,
+      "cut_progress_m": 0.0033429379393244522,
+      "tissue_visible": true
+    },
+    {
+      "tick": 12,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20921773660856335,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07688349453425714,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13558547236339846,
+      "cut_progress_m": 0.003329153830590784,
+      "tissue_visible": true
+    },
+    {
+      "tick": 13,
+      "cut_site_visible": false,
+      "scissors_visible": true,
+      "cut_site_offset": null,
+      "grasped": {
+        "psm3": 24
+      },
+      "tension": 0.07690933009154333,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13558823324773916,
+      "cut_progress_m": null,
+      "tissue_visible": true
+    },
+    {
+      "tick": 14,
+      "cut_site_visible": false,
+      "scissors_visible": true,
+      "cut_site_offset": null,
+      "grasped": {
+        "psm3": 24
+      },
+      "tension": 0.07690933009154333,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13558823324773916,
+      "cut_progress_m": null,
+      "tissue_visible": true
+    },
+    {
+      "tick": 15,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20960708674376285,
+      "grasped": {
+        "psm3": 24
+      },
+      "tension": 0.07666736775460947,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.1357925778202551,
+      "cut_progress_m": 0.0033436195293179436,
+      "tissue_visible": true
+    },
+    {
+      "tick": 16,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20989635502350718,
+      "grasped": {
+        "psm3": 24
+      },
+      "tension": 0.07666736775460947,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.1357925778202551,
+      "cut_progress_m": 0.0033454569467006113,
+      "tissue_visible": true
+    },
+    {
+      "tick": 17,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.21006491490827545,
+      "grasped": {
+        "psm3": 24
+      },
+      "tension": 0.07666736775460947,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.1357925778202551,
+      "cut_progress_m": 0.0033386311584080687,
+      "tissue_visible": true
+    },
+    {
+      "tick": 18,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.21013809223170282,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07671084432974484,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13583485834836218,
+      "cut_progress_m": 0.0033517674478837655,
+      "tissue_visible": true
+    },
+    {
+      "tick": 19,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.21020163969353559,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07671084432974484,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13583485834836218,
+      "cut_progress_m": 0.003353427418427652,
+      "tissue_visible": true
+    },
+    {
+      "tick": 20,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.2086106807216017,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.0769163568878215,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13567207867434594,
+      "cut_progress_m": 0.003335400487403255,
+      "tissue_visible": true
+    },
+    {
+      "tick": 21,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20759325225656214,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.0769163568878215,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13567207867434594,
+      "cut_progress_m": 0.0033310981798440886,
+      "tissue_visible": true
+    },
+    {
+      "tick": 22,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20860862597951607,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07698294462341648,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.13568266944157625,
+      "cut_progress_m": 0.003363006567608129,
+      "tissue_visible": true
+    },
+    {
+      "tick": 23,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20923650223986645,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.07699193645713809,
+      "torn": 0,
+      "cut_length_m": 0.002,
+      "faults": [],
+      "max_strain": 0.1356788530571904,
+      "cut_progress_m": 0.003368768229841107,
+      "tissue_visible": true
+    },
+    {
+      "tick": 24,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.1999486964119715,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.09086798652836658,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.1356795361664187,
+      "cut_progress_m": 0.0049544629235097355,
+      "tissue_visible": true
+    },
+    {
+      "tick": 25,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20022992585270447,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.0908318703575286,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.13567071519329343,
+      "cut_progress_m": 0.004971469929117072,
+      "tissue_visible": true
+    },
+    {
+      "tick": 26,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.20048406068302083,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.0908318703575286,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.13567071519329343,
+      "cut_progress_m": 0.004972421751546477,
+      "tissue_visible": true
+    },
+    {
+      "tick": 27,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.19945180952106653,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.09083450477297839,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.13566869078587818,
+      "cut_progress_m": 0.004932553000535665,
+      "tissue_visible": true
+    },
+    {
+      "tick": 28,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.19872648808709953,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.09083450477297839,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.13566869078587818,
+      "cut_progress_m": 0.004921547211816658,
+      "tissue_visible": true
+    },
+    {
+      "tick": 29,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.19947618832078612,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.09083752240879472,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.1356686225699153,
+      "cut_progress_m": 0.004962242536893329,
+      "tissue_visible": true
+    },
+    {
+      "tick": 30,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.1999610032051526,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.09083500212172524,
+      "torn": 0,
+      "cut_length_m": 0.004,
+      "faults": [],
+      "max_strain": 0.13566610967452752,
+      "cut_progress_m": 0.004925914908997729,
+      "tissue_visible": true
+    },
+    {
+      "tick": 31,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.18831541212610978,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.11371961120853191,
+      "torn": 0,
+      "cut_length_m": 0.006,
+      "faults": [],
+      "max_strain": 0.13587241573960718,
+      "cut_progress_m": 0.007061039582346508,
+      "tissue_visible": true
+    },
+    {
+      "tick": 32,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.18904534159391903,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.11239039379957805,
+      "torn": 0,
+      "cut_length_m": 0.006,
+      "faults": [],
+      "max_strain": 0.13591947060021825,
+      "cut_progress_m": 0.007099673096779509,
+      "tissue_visible": true
+    },
+    {
+      "tick": 33,
+      "cut_site_visible": true,
+      "scissors_visible": true,
+      "cut_site_offset": 0.18967919934002958,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.11239039379957805,
+      "torn": 0,
+      "cut_length_m": 0.006,
+      "faults": [],
+      "max_strain": 0.13591947060021825,
+      "cut_progress_m": 0.007096818118065129,
+      "tissue_visible": true
+    },
+    {
+      "tick": 34,
+      "cut_site_visible": false,
+      "scissors_visible": false,
+      "cut_site_offset": null,
+      "grasped": {
+        "psm1": 20,
+        "psm3": 24
+      },
+      "tension": 0.11222369944110477,
+      "torn": 0,
+      "cut_length_m": 0.006,
+      "faults": [],
+      "max_strain": 0.13587584061050317,
+      "cut_progress_m": null,
+      "tissue_visible": true
+    }
+  ],
+  "structures": {
+    "final": {
+      "file": "slip_regrasp_final.npz",
+      "sha256": "7e7940ce1ac0cb6f9d1078afcba3afb693aded70ee7ef85168eda2e6f13790be",
+      "tick": 34
+    }
+  },
+  "scoring_errors": [],
+  "error": null,
+  "cleanup_error": null,
+  "final_state": "FAILED",
+  "final_label": "\u5931\u8d25\u505c\u6b62",
+  "reason": "guided closed review rejected: initial entry clearance needs fresh wide evidence",
+  "ticks": 24,
+  "visited": [
+    "ALIGN",
+    "CLEAR_VIEW",
+    "CUT",
+    "EXPOSE",
+    "FAILED",
+    "GRASP",
+    "INIT",
+    "LOCALIZE",
+    "RELOCALIZE",
+    "RESUME"
+  ],
+  "transitions": [
+    "ALIGN->CLEAR_VIEW",
+    "ALIGN->CUT",
+    "ALIGN->FAILED",
+    "CLEAR_VIEW->RESUME",
+    "CUT->ALIGN",
+    "EXPOSE->ALIGN",
+    "GRASP->EXPOSE",
+    "INIT->LOCALIZE",
+    "LOCALIZE->GRASP",
+    "RELOCALIZE->RESUME",
+    "RESUME->ALIGN",
+    "RESUME->RELOCALIZE"
+  ],
+  "retractors": [
+    "psm1",
+    "psm3"
+  ],
+  "handover": null,
+  "log": [
+    {
+      "tick": 1,
+      "world_tick": 1,
+      "frm": "INIT",
+      "to": "LOCALIZE",
+      "label": "\u89c6\u89c9\u5b9a\u4f4d",
+      "reason": "roles satisfied, arms at home",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {},
+        "tension": 0.0,
+        "max_strain": 0.0,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": false
+      }
+    },
+    {
+      "tick": 2,
+      "world_tick": 2,
+      "frm": "LOCALIZE",
+      "to": "GRASP",
+      "label": "\u5efa\u7acb\u6293\u6301",
+      "reason": "cut site and grasp points localized",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.2292052882606851,
+        "grasped": {},
+        "tension": 0.0695,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.0,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 3,
+      "world_tick": 3,
+      "frm": "GRASP",
+      "to": "EXPOSE",
+      "label": "\u7ec4\u7ec7\u66b4\u9732",
+      "reason": "grasped by ['psm1', 'psm3']",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.2292052882606851,
+        "grasped": {},
+        "tension": 0.0695,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.0,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 4,
+      "world_tick": 4,
+      "frm": "EXPOSE",
+      "to": "ALIGN",
+      "label": "\u5207\u5272\u5bf9\u51c6",
+      "reason": "tissue exposed, strain 0.069",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.2293782137103032,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0693,
+        "max_strain": 0.1354,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.0,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 6,
+      "world_tick": 6,
+      "frm": "ALIGN",
+      "to": "CUT",
+      "label": "\u5207\u5272\u6267\u884c",
+      "reason": "blades aligned on current vision; open only before advance",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.22937784655845603,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0705,
+        "max_strain": 0.1356,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.0,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 8,
+      "world_tick": 11,
+      "frm": "CUT",
+      "to": "ALIGN",
+      "label": "\u5207\u5272\u5bf9\u51c6",
+      "reason": "fresh post-bite look; re-align before advancing",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.20843310020406325,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0769,
+        "max_strain": 0.1356,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00334,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 10,
+      "world_tick": 13,
+      "frm": "ALIGN",
+      "to": "CLEAR_VIEW",
+      "label": "\u8ba9\u5f00\u89c2\u5bdf",
+      "reason": "front unknown; clearing the view",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {
+          "psm3": 24
+        },
+        "tension": 0.0769,
+        "max_strain": 0.1356,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 12,
+      "world_tick": 15,
+      "frm": "CLEAR_VIEW",
+      "to": "RESUME",
+      "label": "\u6062\u590d\u6267\u884c",
+      "reason": "view restored",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.20960708674376285,
+        "grasped": {
+          "psm3": 24
+        },
+        "tension": 0.0767,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00334,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 13,
+      "world_tick": 16,
+      "frm": "RESUME",
+      "to": "RELOCALIZE",
+      "label": "\u91cd\u65b0\u5b9a\u4f4d",
+      "reason": "grasp missing on resume",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.20989635502350718,
+        "grasped": {
+          "psm3": 24
+        },
+        "tension": 0.0767,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00335,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 14,
+      "world_tick": 17,
+      "frm": "RELOCALIZE",
+      "to": "RESUME",
+      "label": "\u6062\u590d\u6267\u884c",
+      "reason": "regrasped, retractors ['psm1', 'psm3']",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.21006491490827545,
+        "grasped": {
+          "psm3": 24
+        },
+        "tension": 0.0767,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00334,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 15,
+      "world_tick": 18,
+      "frm": "RESUME",
+      "to": "ALIGN",
+      "label": "\u5207\u5272\u5bf9\u51c6",
+      "reason": "preconditions met, resuming",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.21013809223170282,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0767,
+        "max_strain": 0.1358,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00335,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 17,
+      "world_tick": 20,
+      "frm": "ALIGN",
+      "to": "CUT",
+      "label": "\u5207\u5272\u6267\u884c",
+      "reason": "blades aligned on current vision; open only before advance",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.2086106807216017,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0769,
+        "max_strain": 0.1357,
+        "torn": 0,
+        "cut_length_m": 0.002,
+        "faults": [],
+        "cut_progress_m": 0.00334,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 19,
+      "world_tick": 25,
+      "frm": "CUT",
+      "to": "ALIGN",
+      "label": "\u5207\u5272\u5bf9\u51c6",
+      "reason": "fresh post-bite look; re-align before advancing",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.20022992585270447,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0908,
+        "max_strain": 0.1357,
+        "torn": 0,
+        "cut_length_m": 0.004,
+        "faults": [],
+        "cut_progress_m": 0.00497,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 21,
+      "world_tick": 27,
+      "frm": "ALIGN",
+      "to": "CUT",
+      "label": "\u5207\u5272\u6267\u884c",
+      "reason": "blades aligned on current vision; open only before advance",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.19945180952106653,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.0908,
+        "max_strain": 0.1357,
+        "torn": 0,
+        "cut_length_m": 0.004,
+        "faults": [],
+        "cut_progress_m": 0.00493,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 23,
+      "world_tick": 32,
+      "frm": "CUT",
+      "to": "ALIGN",
+      "label": "\u5207\u5272\u5bf9\u51c6",
+      "reason": "fresh post-bite look; re-align before advancing",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.18904534159391903,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.1124,
+        "max_strain": 0.1359,
+        "torn": 0,
+        "cut_length_m": 0.006,
+        "faults": [],
+        "cut_progress_m": 0.0071,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 24,
+      "world_tick": 34,
+      "frm": "ALIGN",
+      "to": "FAILED",
+      "label": "\u5931\u8d25\u505c\u6b62",
+      "reason": "guided closed review rejected: initial entry clearance needs fresh wide evidence",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.18967919934002958,
+        "grasped": {
+          "psm1": 20,
+          "psm3": 24
+        },
+        "tension": 0.1124,
+        "max_strain": 0.1359,
+        "torn": 0,
+        "cut_length_m": 0.006,
+        "faults": [],
+        "cut_progress_m": 0.0071,
+        "tissue_visible": true
+      }
+    }
+  ],
+  "strict_truth": true,
+  "attempts_camera": 1,
+  "events": [
+    {
+      "tick": 5,
+      "event": "predicted_view",
+      "phase": "align",
+      "selected_m": 0.001,
+      "candidates": [
+        {
+          "distance_m": 0.001,
+          "clear": 16,
+          "at_front": 4
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 5,
+      "state": "ALIGN",
+      "q": [
+        -4.032697137272418,
+        -3.7967665625275586,
+        0.016650241154709776,
+        -0.13774993202669272,
+        0.02377655894119635,
+        5.411323872582768e-05
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "tick": 5,
+      "event": "vision_align",
+      "refused": false,
+      "err_lat_m": 0.00013362452748325035,
+      "err_along_m": 0.0026214674205733805,
+      "axes_ok": true,
+      "moved": true,
+      "fix_age": 0
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 8,
+      "budget_m": 0.00931963406289678
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 8,
+      "budget_m": 0.00931963406289678
+    },
+    {
+      "event": "advance_reserve",
+      "tick": 8,
+      "reserve_m": 0.00015,
+      "native_budget_m": 0.00931963406289678,
+      "requested_m": 0.003,
+      "commanded_m": 0.003
+    },
+    {
+      "tick": 8,
+      "event": "predicted_view",
+      "phase": "advance",
+      "selected_m": 0.003,
+      "candidates": [
+        {
+          "distance_m": 0.003,
+          "clear": 20,
+          "at_front": 4
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 8,
+      "state": "CUT",
+      "q": [
+        -3.9753874738684387,
+        -3.795703775176381,
+        0.019649393016278674,
+        -0.13755318298054778,
+        0.022780434852328963,
+        5.1928735420277534e-05
+      ],
+      "accepted": true,
+      "closed_before": false,
+      "closed_after": false
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 9,
+      "budget_m": 0.006339663456063121
+    },
+    {
+      "tick": 9,
+      "event": "closure",
+      "fix_age": 0,
+      "scissors_valid": true,
+      "lateral_truth_m": 0.0002587954424410508,
+      "verified_rows_m": [
+        0.0,
+        0.003,
+        0.006,
+        0.009000000000000001,
+        0.013000000000000001
+      ],
+      "progress_cell_m": [
+        0.0,
+        0.0
+      ],
+      "direct_front": true,
+      "material_source": "current"
+    },
+    {
+      "tick": 10,
+      "event": "post_closure_reacquired",
+      "mode": "slit",
+      "progress_m": 0.003295475537131036,
+      "progress_cell_m": [
+        0.003,
+        0.006
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 10,
+      "state": "CUT",
+      "q": [
+        -4.028086880167113,
+        -3.7966818765814954,
+        0.016650170482317324,
+        -0.13773382416565977,
+        0.02369645907991463,
+        5.393565979534809e-05
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "event": "routine_post_bite_backoff",
+      "tick": 10,
+      "accepted": true,
+      "commanded": true,
+      "residual_m": 2.7784709524564193e-06
+    },
+    {
+      "event": "local_endpoint_shadow",
+      "tick": 11,
+      "status": "BELOW",
+      "reason": "",
+      "banks": [
+        {
+          "pairs": 9,
+          "offset_m": 0.006115426653793301
+        },
+        {
+          "pairs": 8,
+          "offset_m": 0.005560523355204074
+        }
+      ],
+      "depths_m": [
+        0.13115755288173947,
+        0.1315932657871589
+      ]
+    },
+    {
+      "event": "retained_coded_exposure",
+      "tick": 11,
+      "phase": "post_bite",
+      "sim_time": 12.35000000000004,
+      "preceding_closure_tick": 9,
+      "file": "011_post_bite.npz",
+      "frame_sha256": "d656bdfc1cf46ef193fec566d3bf46aa6ff41e5cb5c0cf014b4033a91a0fd339"
+    },
+    {
+      "tick": 12,
+      "event": "predicted_view",
+      "phase": "align",
+      "selected_m": 0.001,
+      "candidates": [
+        {
+          "distance_m": 0.001,
+          "clear": 17,
+          "at_front": 4
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 12,
+      "state": "ALIGN",
+      "q": [
+        -3.6346127960069157,
+        -3.775384702701992,
+        0.01969541128803266,
+        -0.13636887441168494,
+        0.016892011717087024,
+        -0.0003915444240684802
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "tick": 12,
+      "event": "vision_align",
+      "refused": false,
+      "err_lat_m": 0.0004296034954547815,
+      "err_along_m": 0.0030559139615938527,
+      "axes_ok": true,
+      "moved": true,
+      "fix_age": 0
+    },
+    {
+      "tick": 13,
+      "event": "slip",
+      "arm": "psm1"
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 14,
+      "state": "CLEAR_VIEW",
+      "q": [
+        -3.673652692462155,
+        -3.7769946901979927,
+        0.016695838634330527,
+        -0.13650354861808411,
+        0.01757088202523796,
+        -0.0004054263590345462
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "tick": 19,
+      "event": "predicted_view",
+      "phase": "align",
+      "selected_m": 0.001,
+      "candidates": [
+        {
+          "distance_m": 0.001,
+          "clear": 16,
+          "at_front": 4
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 19,
+      "state": "ALIGN",
+      "q": [
+        -3.7387299757696137,
+        -3.8032029355733465,
+        0.01970858877284813,
+        -0.13564878131878397,
+        0.018694295146694545,
+        -0.000946778030485423
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "tick": 19,
+      "event": "vision_align",
+      "refused": false,
+      "err_lat_m": 0.00012677333323558051,
+      "err_along_m": 0.0030108624048527932,
+      "axes_ok": true,
+      "moved": true,
+      "fix_age": 0
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 22,
+      "budget_m": 0.0063643419670506305
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 22,
+      "budget_m": 0.0063643419670506305
+    },
+    {
+      "event": "advance_reserve",
+      "tick": 22,
+      "reserve_m": 0.00015,
+      "native_budget_m": 0.0063643419670506305,
+      "requested_m": 0.002,
+      "commanded_m": 0.002
+    },
+    {
+      "tick": 22,
+      "event": "predicted_view",
+      "phase": "advance",
+      "selected_m": 0.002,
+      "candidates": [
+        {
+          "distance_m": 0.002,
+          "clear": 15,
+          "at_front": 3
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 22,
+      "state": "CUT",
+      "q": [
+        -3.7099453525193895,
+        -3.80127878783441,
+        0.021708237911819694,
+        -0.13554724371460336,
+        0.018193540118814647,
+        -0.0009243041149425224
+      ],
+      "accepted": true,
+      "closed_before": false,
+      "closed_after": false
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 23,
+      "budget_m": 0.0043990712732346685
+    },
+    {
+      "tick": 23,
+      "event": "closure",
+      "fix_age": 0,
+      "scissors_valid": true,
+      "lateral_truth_m": 0.0004816109422627675,
+      "verified_rows_m": [
+        0.0,
+        0.003,
+        0.006,
+        0.009000000000000001,
+        0.013000000000000001
+      ],
+      "progress_cell_m": [
+        0.003,
+        0.006
+      ],
+      "direct_front": true,
+      "material_source": "current"
+    },
+    {
+      "tick": 24,
+      "event": "post_closure_reacquired",
+      "mode": "slit",
+      "progress_m": 0.0049544629235097355,
+      "progress_cell_m": [
+        0.003,
+        0.006
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 24,
+      "state": "CUT",
+      "q": [
+        -3.7508683523586543,
+        -3.80402587841328,
+        0.01870873615071075,
+        -0.13569149320352497,
+        0.018905483730892955,
+        -0.0009564514894870724
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "event": "routine_post_bite_backoff",
+      "tick": 24,
+      "accepted": true,
+      "commanded": true,
+      "residual_m": 2.165439288028086e-06
+    },
+    {
+      "event": "local_endpoint_shadow",
+      "tick": 25,
+      "status": "UNKNOWN",
+      "reason": "two local apex surfaces not supported or disagree",
+      "depths_m": [
+        null,
+        0.13331757945351477
+      ]
+    },
+    {
+      "event": "retained_coded_exposure",
+      "tick": 25,
+      "phase": "post_bite",
+      "sim_time": 19.150000000000137,
+      "preceding_closure_tick": 23,
+      "file": "025_post_bite.npz",
+      "frame_sha256": "0a1afaf681e1cf6090342598f770c071601be86016f6d7f4f511b86dfe5a1f9a"
+    },
+    {
+      "tick": 26,
+      "event": "predicted_view",
+      "phase": "align",
+      "selected_m": 0.001,
+      "candidates": [
+        {
+          "distance_m": 0.001,
+          "clear": 17,
+          "at_front": 4
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 26,
+      "state": "ALIGN",
+      "q": [
+        -3.551810632510307,
+        -3.8202342875814588,
+        0.021215380321868867,
+        -0.13454779160588137,
+        0.015453955048643107,
+        -0.0017352759789716606
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "tick": 26,
+      "event": "vision_align",
+      "refused": false,
+      "err_lat_m": 0.00021814803229909074,
+      "err_along_m": 0.002510934595453733,
+      "axes_ok": true,
+      "moved": true,
+      "fix_age": 0
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 29,
+      "budget_m": 0.004834401175224156
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 29,
+      "budget_m": 0.004834401175224156
+    },
+    {
+      "event": "advance_reserve",
+      "tick": 29,
+      "reserve_m": 0.00015,
+      "native_budget_m": 0.004834401175224156,
+      "requested_m": 0.002,
+      "commanded_m": 0.002
+    },
+    {
+      "tick": 29,
+      "event": "predicted_view",
+      "phase": "advance",
+      "selected_m": 0.002,
+      "candidates": [
+        {
+          "distance_m": 0.002,
+          "clear": 16,
+          "at_front": 3
+        }
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 29,
+      "state": "CUT",
+      "q": [
+        -3.528510073228377,
+        -3.8173765696104986,
+        0.02321513808581153,
+        -0.13446282039232715,
+        0.015048177989643996,
+        -0.0016947208159901715
+      ],
+      "accepted": true,
+      "closed_before": false,
+      "closed_after": false
+    },
+    {
+      "event": "native_sweep_budget",
+      "tick": 30,
+      "budget_m": 0.0027575169352059333
+    },
+    {
+      "tick": 30,
+      "event": "closure",
+      "fix_age": 0,
+      "scissors_valid": true,
+      "lateral_truth_m": 0.0006857646931954947,
+      "verified_rows_m": [
+        0.0,
+        0.003,
+        0.006,
+        0.009000000000000001,
+        0.013000000000000001
+      ],
+      "progress_cell_m": [
+        0.003,
+        0.006
+      ],
+      "direct_front": true,
+      "material_source": "current"
+    },
+    {
+      "tick": 31,
+      "event": "post_closure_reacquired",
+      "mode": "slit",
+      "progress_m": 0.007061039582346508,
+      "progress_cell_m": [
+        0.006,
+        0.009000000000000001
+      ]
+    },
+    {
+      "event": "guided_v21_set_tool_pose",
+      "tick": 31,
+      "state": "CUT",
+      "q": [
+        -3.5616707834438937,
+        -3.82146191957539,
+        0.020215483176609664,
+        -0.13458369316393995,
+        0.015625689244568024,
+        -0.0017527612262702081
+      ],
+      "accepted": true,
+      "closed_before": true,
+      "closed_after": true
+    },
+    {
+      "event": "routine_post_bite_backoff",
+      "tick": 31,
+      "accepted": true,
+      "commanded": true,
+      "residual_m": 1.7630378884248168e-06
+    },
+    {
+      "event": "local_endpoint_shadow",
+      "tick": 32,
+      "status": "BELOW",
+      "reason": "",
+      "banks": [
+        {
+          "pairs": 9,
+          "offset_m": 0.0016299249371816726
+        },
+        {
+          "pairs": 8,
+          "offset_m": 0.0014975771175196103
+        }
+      ],
+      "depths_m": [
+        0.13557384964651906,
+        0.13553159852946434
+      ]
+    },
+    {
+      "event": "endpoint_review_armed",
+      "tick": 32,
+      "progress_m": 0.007099673096779509
+    },
+    {
+      "event": "retained_coded_exposure",
+      "tick": 32,
+      "phase": "post_bite",
+      "sim_time": 21.700000000000173,
+      "preceding_closure_tick": 30,
+      "file": "032_post_bite.npz",
+      "frame_sha256": "9f906f0b5f6eea9b39bc6d277fa3f07e70db13cdc593652dee40375c72fa5800"
+    },
+    {
+      "event": "guided_v2_camera",
+      "tick": 33,
+      "action": "move",
+      "attempts": 0
+    },
+    {
+      "event": "closed_active_look",
+      "tick": 33,
+      "target": [
+        0,
+        4.5,
+        0.088
+      ],
+      "accepted": true
+    }
+  ],
+  "actual_closed": true,
+  "actual_ready": false,
+  "truth_purposes": {
+    "grasp_signal_and_safety_monitor": {
+      "tissue_stats": 34
+    },
+    "tension_until_m6": {
+      "cut_line_tension": 34,
+      "nodes": 33,
+      "cut_length": 33
+    },
+    "safety_monitor": {
+      "cut_length": 34
+    },
+    "scoring": {
+      "nodes": 102,
+      "cut_length": 102,
+      "cut_front": 36,
+      "cut_line_tension": 33,
+      "constraints": 1
+    },
+    "retractor_planning": {
+      "cut_front": 2,
+      "nodes": 4,
+      "cut_length": 2
+    }
+  },
+  "controller_sha256": "271f7fd7c643b7b915c9e839099d42240795f6558e2fecc606b080073a55f2e5"
+}

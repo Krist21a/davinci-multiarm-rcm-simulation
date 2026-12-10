@@ -1,0 +1,3911 @@
+{
+  "run_id": "a39877200d3c488394d4e99ac5b4263f",
+  "success": false,
+  "mode": "full",
+  "scenario": "nominal",
+  "error": null,
+  "cleanup_error": null,
+  "errors": [],
+  "acceptance_issues": [
+    "cut length below target"
+  ],
+  "controller_sha256": "0f519a2949cd572b1f8c9f849d8f80c643d071b2a21831970cc3bdae0c4c641c",
+  "config": {
+    "_note": "Supervisor thresholds and budgets for scripts/task/cut_fsm.py. Exploratory simulation values, not clinical limits.",
+    "roles": {
+      "retract_primary": "psm1",
+      "cut": "psm2",
+      "retract_assist": "psm3",
+      "view": "ecm"
+    },
+    "tension": {
+      "low_strain": 0.04,
+      "low_strain_after_cut_start": 0.02,
+      "high_strain": 0.25,
+      "tear_is_failure": true,
+      "basis": "Tension = median constraint strain of the sheet. In the first CoppeliaSim run the cut itself lowered it from 0.065 to 0.036, which the single 0.04 bound reported as lost tension."
+    },
+    "grasp": {
+      "min_nodes": 3
+    },
+    "events": {
+      "relax_m": 0.0005,
+      "relax_basis": "Injected test perturbation, not a tissue property: the 'relax' event drives each arm holding tissue this far toward the cut line to model retractor creep. The default is sized inside the RETRACT_ADJUST recovery budget (4 attempts x 0.2 mm per arm) so the 'relax' scenario exercises recovery; the 'relax_large' scenario overrides it to exceed the budget and is expected to fail."
+    },
+    "view": {
+      "center_margin": 0.35,
+      "occlusion_wait_ticks": 6
+    },
+    "vision": {
+      "fix_max_age_ticks": 6,
+      "basis": "config/task/m5b_protocol.json: a remembered front fix stays usable for this many world ticks after its last valid estimate."
+    },
+    "perception": {
+      "mode": "shadow",
+      "markers": true,
+      "depth_noise_m": 0.0005,
+      "camera_pose_error": {
+        "trans_m": 0.0,
+        "rot_deg": 0.0,
+        "mode": "per_tick"
+      },
+      "seed": 1,
+      "basis": "M4 shadow perception (scripts/vision/cut_perception.py): 'off' logs nothing, 'shadow' runs the estimator on the already-acquired image/depth each observe() and logs estimate + truth + errors into the report. It is never used for control unless cut.control_source is 'vision'. 'markers' stages two cyan/yellow spheres on the cutter yaw housing (non-respondable); kept on in both modes so the off-vs-shadow comparison isolates the estimator. depth_noise_m/camera_pose_error perturb ONLY the estimator inputs (seeded per run). camera_pose_error.mode: 'per_tick' draws a fresh error each tick (M5a semantics); 'fixed' draws the rotation axis and translation direction once per run (a calibration bias, config/task/m5b_protocol.json)."
+    },
+    "cut": {
+      "length_m": 0.009,
+      "max_overcut_m": 0.001,
+      "advance_m": 0.003,
+      "align_tolerance_m": 0.0015,
+      "retract_step_m": 0.0002,
+      "vision_axis_tolerance_deg": 5.0,
+      "control_source": "vision",
+      "control_source_basis": "config/task/m5b_protocol.json: 'truth' (default, unchanged behaviour) or 'vision' — the cutter's front, alignment, advance, stop and visibility come from the cut_perception estimate; tension/grasped stay truth until M6, tear/overcut stay truth safety monitors.",
+      "clear_back_m": 0.003,
+      "clear_back_basis": "config/task/m5b_protocol.json CLEAR_VIEW attempt 1: cutter backs this far off along its jaw axis, jaws unchanged, to re-observe the front.",
+      "align_mode": "tool_pose",
+      "align_mode_basis": "shaft drives the scissors with setRCMTarget only; tool_pose instead solves one 6-DOF shaft+wrist command (setToolPose) so the jaw pointing axis tracks the cut line. Wrist articulation is verified in this scene. Default tool_pose: live full nominal and occlusion_transient both DONE with closure lateral error 0.01 mm vs 0.63 mm for shaft, same cut length, tearing and strain (validation/task/sim_full_*_tool_pose.json).",
+      "overcut_basis": "One 1 mm row of the current tissue grid is allowed in this discrete benchmark. Report actual overshoot; this is not a clinical safety margin or a bound on blade sweep.",
+      "retract_step_basis": "0.5 mm steps tore a constraint beside the grasp in the first full run: the position solver could not spread a 0.5 mm jump of the pinned nodes within one step."
+    },
+    "budgets": {
+      "localize_ticks": 5,
+      "expose_ticks": 40,
+      "align_ticks": 10,
+      "camera_adjust_attempts": 3,
+      "retract_adjust_attempts": 4,
+      "relocalize_attempts": 2,
+      "clear_view_attempts": 3,
+      "clear_view_attempts_basis": "config/task/m5b_protocol.json: consecutive clear-and-look attempts before FAILED (back-off, withdrawal-if-closed, look-only).",
+      "total_ticks": 400
+    }
+  },
+  "initial_view": null,
+  "control_source": "vision",
+  "protocol_amendment": {
+    "protocol_version": "1.4",
+    "previous_amendment": "config/task/m5b_protocol_v1_3_1.json",
+    "base_protocol": "config/task/m5b_protocol.json",
+    "scope": "Development review corrections on the non-anatomical simulation sheet. Not an acceptance decision or a new ECM qualification study.",
+    "control": "Compute visual cutter travel from the actual observed tip-to-front gap plus remaining material progress, converted to travel along the jaw. Keep the existing per-move cap, minimum move, sweep reserve, and post-advance check. Permit guarded return to the recorded park pose without changing jaw opening in vision mode: this sheet model has no instrument contact and movement alone does not cut. Never close merely to park. Clear-and-look never moves forward merely to undo a back-off. Restore the existing clear-and-look counter when view is recovered. Keep the requested initial insertion in camera recovery. Terminal instrumentation does not inject disturbances.",
+    "perception": "Retain the 85 percent span threshold and two-lane minimum. Use an edge supported by the second sample at each end of a lane instead of using an isolated outermost depth point in the origin and span. Use an oriented orthonormal basis on the current sheet plane; transport remembered lateral locations as points, and do not learn slit state from truncated frames. A new slit and usable material coordinate are still required together after closure.",
+    "evaluation": "Keep B0-B8, strict B5, the 9-10 mm interval, existing tension and alignment thresholds, collision envelopes, joint limits, and numeric budgets. Distinguish missing evidence from a pass. Keep historic reports unchanged. Offline regressions and synthetic cases are development evidence only; rerun live scenarios under new versioned names before claiming an improvement."
+  },
+  "protocol_amendment_sha256": "6591a3dab05e2d7a17e5cb8e94f8cfb8d1bed3167b0b825ce6f5ba2fa7cacbd2",
+  "scene": "scenes/davinci_si_articulated_verified.ttt",
+  "scene_sha256": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+  "source_sha256": {
+    "scripts/task/cut_fsm.py": "1c1ca1e87b625b4b70b214405ed57295e4ffe9aa56a2db77ebc0380b37c4d15e",
+    "scripts/task/sim_world.py": "e9c36944eb9b2b62b6c88e88bbe9b346976b83ae7adc9c0e5d8fa29302a7034c",
+    "scripts/task/workspace.py": "cae1ed99e81d554bfcc448510bfcdd4f7ccfd8778c0f9527fedbdcd42a149362",
+    "scripts/task/ground_truth.py": "79bf8575f78e40eb0f335b91d6f996c54ff7ee83efded89dd605a2f1888396e3",
+    "scripts/task/visibility.py": "48e46db9730901b1848e34f50639eaad9d60ee8270f8d3915da30f5531c7bf98",
+    "scripts/task/tool_pose.py": "bd39e8533c66607f6d2c04c524d3f49e5174caca64fca4e684b564a6fc942f78",
+    "scripts/vision/cut_perception.py": "38e36d980361b16e87d649e8ae4e0ad23527743f0dad91b5138d9b4d3265759d",
+    "scripts/task/run_cut_task.py": "0c1749ab808d79092305fd21fd94d397554ff1645da560422374fa0870966dbf",
+    "config/task/cut_task.json": "694acf9925f49b41aee407c89d1238ac3fb0f7ce4567a2cbdf0bf78ab8f1d3e7"
+  },
+  "roles": null,
+  "events": {},
+  "trace": [
+    {
+      "tick": 1,
+      "tension": 0.0,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e3b0c44298fc1c14",
+      "protected_mm": {
+        "bladder": 0.030762273881493277,
+        "rectum": 0.053463033845740124,
+        "prostate": 0.025707777220679393,
+        "leftureter": 0.06911705992782213,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.013463544748122775,
+        "righthipbone": 0.011164602397788674,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 2,
+      "tension": 0.01073504989969254,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "ee9a8deaac4284ba",
+      "protected_mm": {
+        "bladder": 0.033426326362413,
+        "rectum": 0.06558231562939541,
+        "prostate": 0.030654910586352727,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01808850755741704,
+        "righthipbone": 0.011291674862573358,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 3,
+      "tension": 0.01073504989969254,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "ee9a8deaac4284ba",
+      "protected_mm": {
+        "bladder": 0.033426326362413,
+        "rectum": 0.06558231562939541,
+        "prostate": 0.030654910586352727,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01808850755741704,
+        "righthipbone": 0.011291674862573358,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 4,
+      "tension": 0.01073504989969254,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "ee9a8deaac4284ba",
+      "protected_mm": {
+        "bladder": 0.033426326362413,
+        "rectum": 0.06558231562939541,
+        "prostate": 0.030654910586352727,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01808850755741704,
+        "righthipbone": 0.011291674862573358,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 5,
+      "tension": 0.01073504989969254,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "ee9a8deaac4284ba",
+      "protected_mm": {
+        "bladder": 0.033426326362413,
+        "rectum": 0.06558231562939541,
+        "prostate": 0.030654910586352727,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01808850755741704,
+        "righthipbone": 0.011291674862573358,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 6,
+      "tension": 0.01073504989969254,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "ee9a8deaac4284ba",
+      "protected_mm": {
+        "bladder": 0.033426326362413,
+        "rectum": 0.06558231562939541,
+        "prostate": 0.030654910586352727,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01808850755741704,
+        "righthipbone": 0.011291674862573358,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 7,
+      "tension": 0.0008132849878197401,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e5a1af9cc4a98d4e",
+      "protected_mm": {
+        "bladder": 0.033407305135424406,
+        "rectum": 0.06445249064258739,
+        "prostate": 0.03081977650832846,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01737143812678675,
+        "righthipbone": 0.010595541137043023,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 8,
+      "tension": 0.0008132849878197401,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e5a1af9cc4a98d4e",
+      "protected_mm": {
+        "bladder": 0.033407305135424406,
+        "rectum": 0.06445249064258739,
+        "prostate": 0.03081977650832846,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01737143812678675,
+        "righthipbone": 0.010595541137043023,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 9,
+      "tension": 0.0008132849878197401,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e5a1af9cc4a98d4e",
+      "protected_mm": {
+        "bladder": 0.033407305135424406,
+        "rectum": 0.06445249064258739,
+        "prostate": 0.03081977650832846,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01737143812678675,
+        "righthipbone": 0.010595541137043023,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 10,
+      "tension": 0.0008132849878197401,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e5a1af9cc4a98d4e",
+      "protected_mm": {
+        "bladder": 0.033407305135424406,
+        "rectum": 0.06445249064258739,
+        "prostate": 0.03081977650832846,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.01737143812678675,
+        "righthipbone": 0.010595541137043023,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 11,
+      "tension": 0.003675297482626183,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e55ae8590c01b6df",
+      "protected_mm": {
+        "bladder": 0.03342099662194655,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 12,
+      "tension": 0.003675297482626183,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e55ae8590c01b6df",
+      "protected_mm": {
+        "bladder": 0.03342099662194655,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 13,
+      "tension": 0.0036316867068915126,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "e02ff350f645ac02",
+      "protected_mm": {
+        "bladder": 0.03341729318553834,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 14,
+      "tension": 0.0042270189356239385,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "08b796a49e8f4c07",
+      "protected_mm": {
+        "bladder": 0.03291212771796108,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 15,
+      "tension": 0.0042270189356239385,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "08b796a49e8f4c07",
+      "protected_mm": {
+        "bladder": 0.03291212771796108,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 16,
+      "tension": 0.0042270189356239385,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "08b796a49e8f4c07",
+      "protected_mm": {
+        "bladder": 0.03291212771796108,
+        "rectum": 0.06437774507775167,
+        "prostate": 0.030764723322836706,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.017479670723327866,
+        "righthipbone": 0.010641646496907149,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 17,
+      "tension": 0.02686373350914839,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "fde44ea0eeb3cce2",
+      "protected_mm": {
+        "bladder": 0.03291212771796108,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 18,
+      "tension": 0.02686373350914839,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "fde44ea0eeb3cce2",
+      "protected_mm": {
+        "bladder": 0.03291212771796108,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 19,
+      "tension": 0.026583178075069824,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "fd0a16bffb06ad02",
+      "protected_mm": {
+        "bladder": 0.032675691851932545,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 20,
+      "tension": 0.026316491845416623,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "d0398dde8f6850c4",
+      "protected_mm": {
+        "bladder": 0.03268203821033507,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 21,
+      "tension": 0.026316491845416623,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "d0398dde8f6850c4",
+      "protected_mm": {
+        "bladder": 0.03268203821033507,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    },
+    {
+      "tick": 22,
+      "tension": 0.026316491845416623,
+      "cut_length_m": 0.0,
+      "nodes_sha256": "d0398dde8f6850c4",
+      "protected_mm": {
+        "bladder": 0.03268203821033507,
+        "rectum": 0.06430353691290457,
+        "prostate": 0.03071088298817869,
+        "leftureter": 0.06967532892247172,
+        "rightureter": 0.05127913253313582,
+        "lefthipbone": 0.0175890495017349,
+        "righthipbone": 0.01069003336697168,
+        "sacrum": 0.08390891243552828
+      }
+    }
+  ],
+  "final_observation": {
+    "cut_length_m": 0.0,
+    "tension": 0.026316491845416623,
+    "max_strain": 0.11240072237464882,
+    "torn": 0,
+    "faults": [],
+    "overcut_m": 0.0
+  },
+  "tissue": {
+    "cut": 0,
+    "torn": 0,
+    "cut_events": {},
+    "torn_events": {}
+  },
+  "camera_moves": 0,
+  "notes": "cut_length_m comes from the tissue node geometry (rows separated along the cut line), not from vision. Visibility uses the rendered endoscope depth buffer.",
+  "refused_candidates": {},
+  "event_log": [
+    {
+      "tick": 10,
+      "event": "retract",
+      "arm": "psm1",
+      "step": 0.0002,
+      "side": -1.0,
+      "accepted": true
+    },
+    {
+      "tick": 10,
+      "event": "retract",
+      "arm": "psm3",
+      "step": 0.0002,
+      "side": 1.0,
+      "accepted": true
+    },
+    {
+      "tick": 16,
+      "event": "retract",
+      "arm": "psm1",
+      "step": 0.0002,
+      "side": -1.0,
+      "accepted": true
+    },
+    {
+      "tick": 16,
+      "event": "retract",
+      "arm": "psm3",
+      "step": 0.0002,
+      "side": 1.0,
+      "accepted": true
+    }
+  ],
+  "truth_reads": {
+    "tissue_stats": 26,
+    "cut_line_tension": 43,
+    "cut_length": 107,
+    "nodes": 86,
+    "cut_front": 22
+  },
+  "truth_reads_by_purpose": {
+    "grasp_signal_and_safety_monitor": {
+      "tissue_stats": 22
+    },
+    "tension_until_m6": {
+      "cut_line_tension": 22,
+      "nodes": 21,
+      "cut_length": 21
+    },
+    "safety_monitor": {
+      "cut_length": 22
+    },
+    "scoring": {
+      "nodes": 63,
+      "cut_length": 63,
+      "cut_front": 21,
+      "cut_line_tension": 21
+    },
+    "retractor_planning": {
+      "cut_front": 1,
+      "nodes": 2,
+      "cut_length": 1,
+      "tissue_stats": 4
+    }
+  },
+  "timing": {
+    "sim_step": {
+      "count": 271,
+      "total_s": 23.535529200016754,
+      "mean_s": 0.086846971217774,
+      "p95_s": 0.11124634999941918
+    },
+    "render": {
+      "count": 23,
+      "total_s": 1.0746475999840186,
+      "mean_s": 0.04672380869495733,
+      "p95_s": 0.07403119000300648
+    },
+    "call:tissueStats": {
+      "count": 27,
+      "total_s": 0.09146130002045538,
+      "mean_s": 0.0033874555563131624,
+      "p95_s": 0.0050349899996945165
+    },
+    "call:getRCMStats": {
+      "count": 44,
+      "total_s": 0.047833800002990756,
+      "mean_s": 0.0010871318182497898,
+      "p95_s": 0.0015328000048612012
+    },
+    "call:tissueNodes": {
+      "count": 108,
+      "total_s": 0.6768267000079504,
+      "mean_s": 0.006266913888962504,
+      "p95_s": 0.009143660001063836
+    },
+    "call:homeRCM": {
+      "count": 1,
+      "total_s": 1.0318084000027739,
+      "mean_s": 1.0318084000027739,
+      "p95_s": 1.0318084000027739
+    },
+    "call:setRCMTarget": {
+      "count": 9,
+      "total_s": 0.2892462999880081,
+      "mean_s": 0.032138477776445344,
+      "p95_s": 0.07594934000080683
+    },
+    "call:tissueCreate": {
+      "count": 1,
+      "total_s": 0.01150430000416236,
+      "mean_s": 0.01150430000416236,
+      "p95_s": 0.01150430000416236
+    },
+    "call:tissueConstraints": {
+      "count": 106,
+      "total_s": 1.6380905999976676,
+      "mean_s": 0.015453684905638374,
+      "p95_s": 0.02129475000037928
+    },
+    "call:hold": {
+      "count": 6,
+      "total_s": 0.004313600002205931,
+      "mean_s": 0.0007189333337009884,
+      "p95_s": 0.0011829750019387575
+    },
+    "call:setGrip": {
+      "count": 4,
+      "total_s": 0.04848630000924459,
+      "mean_s": 0.012121575002311147,
+      "p95_s": 0.013841965004758094
+    },
+    "call:tissueGrasp": {
+      "count": 2,
+      "total_s": 0.006616399994527455,
+      "mean_s": 0.0033081999972637277,
+      "p95_s": 0.0034697499995672842
+    },
+    "call:getWristState": {
+      "count": 4,
+      "total_s": 0.0030438000030699186,
+      "mean_s": 0.0007609500007674797,
+      "p95_s": 0.0010128499969141557
+    },
+    "call:toolPoseFK": {
+      "count": 56,
+      "total_s": 0.6144440999923972,
+      "mean_s": 0.010972216071292808,
+      "p95_s": 0.014935074999812059
+    },
+    "call:setToolPose": {
+      "count": 4,
+      "total_s": 0.071838799987745,
+      "mean_s": 0.01795969999693625,
+      "p95_s": 0.01958350499626249
+    }
+  },
+  "perception": [
+    {
+      "tick": 1,
+      "estimate": {
+        "tissue": {
+          "valid": false,
+          "reason": "tissue pixels 0 < 80"
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07755457619664734,
+            -0.9829459627217567,
+            0.6826497674680997
+          ],
+          "axis": [
+            -0.29502576040676576,
+            0.854737464546095,
+            -0.42706400854874405
+          ],
+          "tip_uv": [
+            319.3266182967455,
+            238.6388438408751
+          ],
+          "distal_uv": [
+            314.7931034482759,
+            194.51724137931035
+          ],
+          "proximal_uv": [
+            318.40677966101697,
+            174.91525423728814
+          ],
+          "third_uv": [
+            310.1515151515151,
+            197.93939393939394
+          ],
+          "fit_rms_m": 0.000216958463649948,
+          "jaw_axis": [
+            -0.29502576040676914,
+            0.8547374645460885,
+            -0.42706400854875576
+          ],
+          "opening_axis": [
+            -0.9260509933776432,
+            -0.14569382609374182,
+            0.34814202088005175
+          ]
+        },
+        "cut": {
+          "valid": false,
+          "front_valid": false,
+          "reason": "no tissue plane"
+        },
+        "tension_proxy": {
+          "valid": false,
+          "reason": "no tissue plane"
+        }
+      },
+      "truth": null,
+      "errors": {
+        "tip_pos_err_m": 0.001988355747112753,
+        "jaw_axis_err_rad": 0.05801547314207434
+      }
+    },
+    {
+      "tick": 2,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07667214500572415,
+            -0.9944950975137685,
+            0.6983301816616022
+          ],
+          "normal": [
+            -0.3042646304833238,
+            -0.41738535196012627,
+            -0.8562782857260643
+          ],
+          "e1": [
+            0.9156238326230773,
+            0.11983056452437432,
+            -0.3837624694239862
+          ],
+          "e2": [
+            0.2627851437381355,
+            -0.9007941517210748,
+            0.345707773206846
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07396018357388168,
+            -1.0032245013539316,
+            0.7018150224255869
+          ],
+          "axis": [
+            -0.3050086085079759,
+            0.8953186568278847,
+            -0.3246140038136679
+          ],
+          "tip_uv": [
+            323.3110905883878,
+            174.9482025624472
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 8.905624685648196e-05,
+          "jaw_axis": [
+            -0.30500860850797884,
+            0.8953186568278796,
+            -0.32461400381368033
+          ],
+          "opening_axis": [
+            -0.9297504790791716,
+            -0.2061244851041548,
+            0.3050848132775503
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.26278514373813555,
+            0.900794151721075,
+            -0.3457077732068461
+          ],
+          "start": [
+            -0.07465066095196206,
+            -0.99959215128536,
+            0.7000963942457357
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07473741562088718,
+            -0.9992947672807296,
+            0.6999822638843965
+          ],
+          "front_uv": [
+            322.58813453004944,
+            182.38912959484017
+          ],
+          "cut_site_offset": 0.24004529335483263,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "no post-grasp reference width yet",
+          "width_m": 0.017757890229482376,
+          "slit_opening_m": 0.0,
+          "strain_proxy": null
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07439887029705086,
+          -0.9994317615795891,
+          0.6996778080211588
+        ],
+        "direction": [
+          -0.28952297649339487,
+          0.8998820103745188,
+          -0.32617298092686886
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.01073504989969254
+      },
+      "errors": {
+        "tip_pos_err_m": 0.001046827669134765,
+        "jaw_axis_err_rad": 0.01718568873145623,
+        "front_pos_err_m": 0.0004754721304885397,
+        "direction_err_rad": 0.0331278157264864
+      }
+    },
+    {
+      "tick": 3,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07666703842015954,
+            -0.9944799755739728,
+            0.6983110768671111
+          ],
+          "normal": [
+            -0.3051825029501928,
+            -0.4183562741024024,
+            -0.8554774502067317
+          ],
+          "e1": [
+            0.9149937605932216,
+            0.12013907218706754,
+            -0.3851662256863977
+          ],
+          "e2": [
+            0.26391297423304133,
+            -0.9003025220742112,
+            0.34612903775656256
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07427030669746348,
+            -1.0033644054644388,
+            0.7014310547461913
+          ],
+          "axis": [
+            -0.31325589931901743,
+            0.8918633630133463,
+            -0.3262675026053869
+          ],
+          "tip_uv": [
+            322.0470567700509,
+            176.22543900951496
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.00018548904432512015,
+          "jaw_axis": [
+            -0.3132558993190212,
+            0.8918633630133412,
+            -0.3262675026053991
+          ],
+          "opening_axis": [
+            -0.9142286032995875,
+            -0.19022994449683184,
+            0.35776896053964385
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.26306304594882607,
+            0.9004137147732603,
+            -0.34648661749675613
+          ],
+          "start": [
+            -0.07471874029684843,
+            -0.999496733937953,
+            0.7000694000573928
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07477122036807435,
+            -0.9993171048467073,
+            0.7000002773028096
+          ],
+          "front_uv": [
+            322.4639525343209,
+            182.31473532568992
+          ],
+          "cut_site_offset": 0.240355269476292,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "no post-grasp reference width yet",
+          "width_m": 0.017620654084988474,
+          "slit_opening_m": 0.0,
+          "strain_proxy": null
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07439887029705086,
+          -0.9994317615795891,
+          0.6996778080211588
+        ],
+        "direction": [
+          -0.28952297649339487,
+          0.8998820103745188,
+          -0.32617298092686886
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.01073504989969254
+      },
+      "errors": {
+        "tip_pos_err_m": 0.001108612383943533,
+        "jaw_axis_err_rad": 0.025961272227526776,
+        "front_pos_err_m": 0.0005057441837477823,
+        "direction_err_rad": 0.03336401835604914
+      }
+    },
+    {
+      "tick": 4,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07667467542806636,
+            -0.994518388942984,
+            0.6983257994676576
+          ],
+          "normal": [
+            -0.3051213539138945,
+            -0.41600461747109085,
+            -0.8566452694251473
+          ],
+          "e1": [
+            0.9159808030026682,
+            0.11789776671718526,
+            -0.3835091721637013
+          ],
+          "e2": [
+            0.26053815059668156,
+            -0.9016874596254687,
+            0.34507911735981556
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07459606972516096,
+            -1.0034124708301564,
+            0.7016348102193392
+          ],
+          "axis": [
+            -0.3243426326509949,
+            0.8900053646011483,
+            -0.3204564051882841
+          ],
+          "tip_uv": [
+            320.92199991852794,
+            175.42052703280606
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.0002028758530113771,
+          "jaw_axis": [
+            -0.32434263265099844,
+            0.8900053646011432,
+            -0.3204564051882964
+          ],
+          "opening_axis": [
+            -0.9131027723515662,
+            -0.20608601365565574,
+            0.351812282473771
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2622985769896659,
+            0.901459143369516,
+            -0.3443412106395258
+          ],
+          "start": [
+            -0.07474951144923409,
+            -0.9995182691453569,
+            0.7000681363071097
+          ],
+          "material_start": [
+            -0.07471778805808618,
+            -0.9996272950552081,
+            0.7001097822475446
+          ],
+          "material_scale": 1.1673249676409492,
+          "front_valid": true,
+          "front": [
+            -0.07480730196470581,
+            -0.9993196565978932,
+            0.69999226987928
+          ],
+          "front_uv": [
+            322.33801009409933,
+            182.33524033860553
+          ],
+          "cut_site_offset": 0.24026983192247695,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.0003983697485034092
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "no post-grasp reference width yet",
+          "width_m": 0.017490718462857865,
+          "slit_opening_m": 0.0,
+          "strain_proxy": null
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07439887029705086,
+          -0.9994317615795891,
+          0.6996778080211588
+        ],
+        "direction": [
+          -0.28952297649339487,
+          0.8998820103745188,
+          -0.32617298092686886
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.01073504989969254
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0014896716529978781,
+        "jaw_axis_err_rad": 0.03763321203693622,
+        "front_pos_err_m": 0.0005275132361159221,
+        "direction_err_rad": 0.03276943603284225
+      }
+    },
+    {
+      "tick": 5,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07665994787412139,
+            -0.994510740161678,
+            0.6983257030916433
+          ],
+          "normal": [
+            -0.3058099603374883,
+            -0.41467753750817227,
+            -0.8570430607878123
+          ],
+          "e1": [
+            0.9150786890963879,
+            0.1205374189809478,
+            -0.3848398672006933
+          ],
+          "e2": [
+            0.26289020696864995,
+            -0.9019497050897956,
+            0.3426010341029496
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07470194428026629,
+            -1.003421732639938,
+            0.7015368186561357
+          ],
+          "axis": [
+            -0.32615060626348674,
+            0.8893873755915667,
+            -0.32033713205356956
+          ],
+          "tip_uv": [
+            320.52215605541255,
+            175.74998389747185
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.0002229883122784825,
+          "jaw_axis": [
+            -0.3261506062634902,
+            0.8893873755915607,
+            -0.3203371320535815
+          ],
+          "opening_axis": [
+            -0.9077919904363355,
+            -0.20014314309118567,
+            0.36858706484793685
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.26183544415310733,
+            0.9020880202374063,
+            -0.34304431773358607
+          ],
+          "start": [
+            -0.0746425777922384,
+            -0.9997668100013615,
+            0.7001489979817832
+          ],
+          "material_start": [
+            -0.07465872465817439,
+            -0.9997111800450263,
+            0.7001278431277242
+          ],
+          "material_scale": 1.1418484310863526,
+          "front_valid": true,
+          "front": [
+            -0.07471310513777932,
+            -0.9995238258105946,
+            0.7000565964155595
+          ],
+          "front_uv": [
+            322.55021208168915,
+            182.07727352043423
+          ],
+          "cut_site_offset": 0.24134469366485736,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.00023714996080636167
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "no post-grasp reference width yet",
+          "width_m": 0.017516344713207524,
+          "slit_opening_m": 0.0,
+          "strain_proxy": null
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07439887029705086,
+          -0.9994317615795891,
+          0.6996778080211588
+        ],
+        "direction": [
+          -0.28952297649339487,
+          0.8998820103745188,
+          -0.32617298092686886
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.01073504989969254
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0015538234189774658,
+        "jaw_axis_err_rad": 0.03953506319416921,
+        "front_pos_err_m": 0.0005006995161681021,
+        "direction_err_rad": 0.03249924448880758
+      }
+    },
+    {
+      "tick": 6,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07665893315842592,
+            -0.9945180184795119,
+            0.6983212297662375
+          ],
+          "normal": [
+            -0.30614851375596935,
+            -0.4145591259575933,
+            -0.856979473855872
+          ],
+          "e1": [
+            0.9155331107321311,
+            0.11850194655817518,
+            -0.3843909621922325
+          ],
+          "e2": [
+            0.2609065171247319,
+            -0.9022738053092306,
+            0.34326341135437405
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07434682016966235,
+            -1.0032465043156942,
+            0.7019485716151387
+          ],
+          "axis": [
+            -0.31771948906352304,
+            0.8937687815959849,
+            -0.3165938902026405
+          ],
+          "tip_uv": [
+            321.97302116987413,
+            174.39288505232963
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.00018623714169936205,
+          "jaw_axis": [
+            -0.31771948906352626,
+            0.8937687815959797,
+            -0.31659389020265283
+          ],
+          "opening_axis": [
+            -0.919782451221959,
+            -0.20940410246406743,
+            0.33188878302127456
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2617813741066705,
+            0.9021601407987268,
+            -0.342895891670992
+          ],
+          "start": [
+            -0.07462047642247321,
+            -0.999809851521752,
+            0.7001529039527544
+          ],
+          "material_start": [
+            -0.07469389076242804,
+            -0.9995568484519335,
+            0.7000567417424133
+          ],
+          "material_scale": 1.1671637080260298,
+          "front_valid": true,
+          "front": [
+            -0.07470556907074452,
+            -0.9995166022567599,
+            0.7000414448407256
+          ],
+          "front_uv": [
+            322.57676372386663,
+            182.13318437037765
+          ],
+          "cut_site_offset": 0.24111173179009313,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 5.20682484942233e-05
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "no post-grasp reference width yet",
+          "width_m": 0.017641460736833075,
+          "slit_opening_m": 0.0,
+          "strain_proxy": null
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07439887029705086,
+          -0.9994317615795891,
+          0.6996778080211588
+        ],
+        "direction": [
+          -0.28952297649339487,
+          0.8998820103745188,
+          -0.32617298092686886
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.01073504989969254
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0014210970051119912,
+        "jaw_axis_err_rad": 0.03144699108517644,
+        "front_pos_err_m": 0.00048321197712048104,
+        "direction_err_rad": 0.03247360146355588
+      }
+    },
+    {
+      "tick": 7,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07687532406364476,
+            -0.9936950141132602,
+            0.6979166325773135
+          ],
+          "normal": [
+            -0.29395455113109087,
+            -0.44946691036841097,
+            -0.8435462158964341
+          ],
+          "e1": [
+            0.9199333115027524,
+            0.10651644151971996,
+            -0.3773287029548055
+          ],
+          "e2": [
+            0.25944830748512987,
+            -0.8869237533011788,
+            0.38216859051111257
+          ],
+          "n_points": 996
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07403952485601266,
+            -1.0032793280735746,
+            0.7014544800003057
+          ],
+          "axis": [
+            -0.30699412618149713,
+            0.8913042212765588,
+            -0.3336635904989421
+          ],
+          "tip_uv": [
+            322.91474688039534,
+            176.2095699972834
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 8.520544754424184e-05,
+          "jaw_axis": [
+            -0.3069941261815002,
+            0.8913042212765533,
+            -0.3336635904989543
+          ],
+          "opening_axis": [
+            -0.9252461655304839,
+            -0.19740965416792586,
+            0.3239582714061118
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.27354779874256335,
+            0.8851830388824772,
+            -0.37632776867762563
+          ],
+          "start": [
+            -0.07472871991580743,
+            -0.9990926364629724,
+            0.7000446115170559
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07484229069915932,
+            -0.9987251287308766,
+            0.6998883688432627
+          ],
+          "front_uv": [
+            322.5521100621379,
+            182.83743384974133
+          ],
+          "cut_site_offset": 0.2381773589594111,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.015726111288968656,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.0
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07460495187552699,
+          -0.9986890388802693,
+          0.699362834167709
+        ],
+        "direction": [
+          -0.29016792239913514,
+          0.9055132466943414,
+          -0.30959382563552856
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.0008132849878197401
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0008955305050778467,
+        "jaw_axis_err_rad": 0.021492795763987486,
+        "front_pos_err_m": 0.0005777706203411439,
+        "direction_err_rad": 0.07172984525837352
+      }
+    },
+    {
+      "tick": 8,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07686041162508106,
+            -0.9936908761857428,
+            0.6979239412671683
+          ],
+          "normal": [
+            -0.29313246209263977,
+            -0.45066382945221556,
+            -0.8431936150677204
+          ],
+          "e1": [
+            0.9202212779489672,
+            0.10625322749844908,
+            -0.3767002140378097
+          ],
+          "e2": [
+            0.25935720402077883,
+            -0.886347767227755,
+            0.3835641748819836
+          ],
+          "n_points": 996
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.0743197377767025,
+            -1.0033029325572,
+            0.7015305105177798
+          ],
+          "axis": [
+            -0.3178008362356579,
+            0.8927924409435938,
+            -0.31925583139841907
+          ],
+          "tip_uv": [
+            321.9352458890838,
+            175.87879978423715
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.000147045401532205,
+          "jaw_axis": [
+            -0.3178008362356617,
+            0.8927924409435882,
+            -0.31925583139843106
+          ],
+          "opening_axis": [
+            -0.908960403742763,
+            -0.19105989629114364,
+            0.3705227394600907
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.27394781587479966,
+            0.8845473617750998,
+            -0.3775295471272907
+          ],
+          "start": [
+            -0.07478982553823166,
+            -0.9989483166935905,
+            0.7000140689001074
+          ],
+          "material_start": [
+            -0.07473093370592702,
+            -0.9991384719416944,
+            0.7000952281774993
+          ],
+          "material_scale": 1.1528295100330088,
+          "front_valid": true,
+          "front": [
+            -0.07488255495903026,
+            -0.9986489035945505,
+            0.6998862777873085
+          ],
+          "front_uv": [
+            322.4609986373734,
+            182.85613189285132
+          ],
+          "cut_site_offset": 0.2380994504464528,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.0006380538365214864
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01578177910526986,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.003539833546787552
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07460495187552699,
+          -0.9986890388802693,
+          0.699362834167709
+        ],
+        "direction": [
+          -0.29016792239913514,
+          0.9055132466943414,
+          -0.30959382563552856
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.0008132849878197401
+      },
+      "errors": {
+        "tip_pos_err_m": 0.001181566995679593,
+        "jaw_axis_err_rad": 0.03098319335354307,
+        "front_pos_err_m": 0.0005938581783807758,
+        "direction_err_rad": 0.07294025503630729
+      }
+    },
+    {
+      "tick": 9,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07686818606193532,
+            -0.9937317606004361,
+            0.6979393603737636
+          ],
+          "normal": [
+            -0.29110818683247697,
+            -0.44751985605729944,
+            -0.8455660837531043
+          ],
+          "e1": [
+            0.918358376034282,
+            0.11696153542043904,
+            -0.3780712795224859
+          ],
+          "e2": [
+            0.2680931120465126,
+            -0.886592340180394,
+            0.3769351477464906
+          ],
+          "n_points": 996
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07482392819495162,
+            -1.0033752210600058,
+            0.7014769098905356
+          ],
+          "axis": [
+            -0.3311199461902164,
+            0.8865471931843146,
+            -0.32310007039925126
+          ],
+          "tip_uv": [
+            320.11038145551095,
+            175.95714073798126
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.00013359449424805414,
+          "jaw_axis": [
+            -0.33111994619022006,
+            0.8865471931843091,
+            -0.3231000703992633
+          ],
+          "opening_axis": [
+            -0.9060514395438102,
+            -0.20310762283275186,
+            0.37123857887862033
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.27293243394337546,
+            0.8859632039397389,
+            -0.37493611157979584
+          ],
+          "start": [
+            -0.07476865864858445,
+            -0.9990924408005408,
+            0.7000537086752932
+          ],
+          "material_start": [
+            -0.07467141048927484,
+            -0.9994081170635425,
+            0.700187301616898
+          ],
+          "material_scale": 1.143203346058674,
+          "front_valid": true,
+          "front": [
+            -0.07487321053437476,
+            -0.9987530559851329,
+            0.6999100823684077
+          ],
+          "front_uv": [
+            322.43572090300563,
+            182.74977937475103
+          ],
+          "cut_site_offset": 0.2385425859385374,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.0008452585992066292
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01590585430628853,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.011429590826179448
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07460495187552699,
+          -0.9986890388802693,
+          0.699362834167709
+        ],
+        "direction": [
+          -0.29016792239913514,
+          0.9055132466943414,
+          -0.30959382563552856
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.0008132849878197401
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0016447312795870223,
+        "jaw_axis_err_rad": 0.04474026909760298,
+        "front_pos_err_m": 0.0006128144016991821,
+        "direction_err_rad": 0.07036279461338642
+      }
+    },
+    {
+      "tick": 10,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07683219637590194,
+            -0.9937089670275678,
+            0.6979150116794469
+          ],
+          "normal": [
+            -0.29570392867541123,
+            -0.4476761906125003,
+            -0.8438869680973914
+          ],
+          "e1": [
+            0.9205607437693796,
+            0.10245536955027787,
+            -0.3769228227118677
+          ],
+          "e2": [
+            0.2552001246016415,
+            -0.888306774492346,
+            0.38181667170817746
+          ],
+          "n_points": 996
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07423035672560838,
+            -1.003555770921129,
+            0.701250389228495
+          ],
+          "axis": [
+            -0.31226348905804335,
+            0.8902824081341165,
+            -0.3314947166520371
+          ],
+          "tip_uv": [
+            322.02574884427565,
+            176.82269242484006
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.00012871773795661314,
+          "jaw_axis": [
+            -0.312263489058047,
+            0.8902824081341112,
+            -0.33149471665204927
+          ],
+          "opening_axis": [
+            -0.9145119400863861,
+            -0.1872277455421656,
+            0.35862749858123233
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "no provable pre-cut front (3 px at the near edge)",
+          "direction": [
+            -0.27294174883118155,
+            0.8861610098802962,
+            -0.3744615685392953
+          ],
+          "start": [
+            -0.07469187853253034,
+            -0.9991648902882457,
+            0.7000593587485755
+          ],
+          "material_start": [
+            -0.07465349794299142,
+            -0.999289500693694,
+            0.7001120148769316
+          ],
+          "material_scale": 1.1584001362986185,
+          "front_valid": false,
+          "mode": "pre_cut",
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016137638677860347,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.026168413877394103
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07460495187552699,
+          -0.9986890388802693,
+          0.699362834167709
+        ],
+        "direction": [
+          -0.29016792239913514,
+          0.9055132466943414,
+          -0.30959382563552856
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.0008132849878197401
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0010774416678320776,
+        "jaw_axis_err_rad": 0.026017079983197983,
+        "direction_err_rad": 0.06986457805565305
+      }
+    },
+    {
+      "tick": 11,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.0768189818512632,
+            -0.9938294107434534,
+            0.6979399325557323
+          ],
+          "normal": [
+            -0.2890839118327588,
+            -0.44909131841360306,
+            -0.8454273946620144
+          ],
+          "e1": [
+            0.9155733043922348,
+            0.1282003067246696,
+            -0.38116952349313526
+          ],
+          "e2": [
+            0.2795639751537255,
+            -0.8842407302772429,
+            0.3741153762076809
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07458288242036112,
+            -1.0032294352779831,
+            0.7018406403178148
+          ],
+          "axis": [
+            -0.323896517060429,
+            0.8941709423715123,
+            -0.3091106145938128
+          ],
+          "tip_uv": [
+            321.1315312723616,
+            174.74285115515943
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.0001144438000693246,
+          "jaw_axis": [
+            -0.32389651706043276,
+            0.8941709423715067,
+            -0.30911061459382483
+          ],
+          "opening_axis": [
+            -0.9057738360103627,
+            -0.1987117785051853,
+            0.37428249636120936
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "sub-minimum slit and no provable pre-cut front",
+          "direction": [
+            -0.2734594316341506,
+            0.8850750169296586,
+            -0.37664592611269737
+          ],
+          "start": [
+            -0.07481766995207191,
+            -0.9990199854280264,
+            0.7000128426209473
+          ],
+          "material_start": [
+            -0.07483779251283637,
+            -0.9989548570259712,
+            0.6999851270636904
+          ],
+          "material_scale": 1.1587268174479937,
+          "front_valid": false,
+          "mode": "pre_cut",
+          "slit_px": 4
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01617289566181989,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.02841035298819472
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07454751785733778,
+          -0.9987999495207773,
+          0.699388014548765
+        ],
+        "direction": [
+          -0.2960750000707965,
+          0.9043729674420646,
+          -0.307325771931207
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.003675297482626183
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0015512714663745066,
+        "jaw_axis_err_rad": 0.03986872866903176,
+        "direction_err_rad": 0.07544440246805079
+      }
+    },
+    {
+      "tick": 12,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07684137452495347,
+            -0.9938210792652136,
+            0.6979526493996249
+          ],
+          "normal": [
+            -0.29243573479007506,
+            -0.4464116965867065,
+            -0.8456937614576375
+          ],
+          "e1": [
+            0.9183349087989185,
+            0.11556520351541202,
+            -0.37855736555735264
+          ],
+          "e2": [
+            0.266725207468418,
+            -0.8873338046569734,
+            0.37616004946552944
+          ],
+          "n_points": 1005
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07400219078111275,
+            -1.0034311329430217,
+            0.7012084318617089
+          ],
+          "axis": [
+            -0.30613852349842946,
+            0.8945820457636517,
+            -0.325579741119623
+          ],
+          "tip_uv": [
+            322.89460840237,
+            177.05282483668117
+          ],
+          "distal_uv": [
+            318.2413793103448,
+            120.41379310344827
+          ],
+          "proximal_uv": [
+            323.8514851485148,
+            91.26732673267327
+          ],
+          "third_uv": [
+            312.2156862745098,
+            121.7843137254902
+          ],
+          "fit_rms_m": 0.0001888226370307473,
+          "jaw_axis": [
+            -0.3061385234984335,
+            0.8945820457636462,
+            -0.325579741119635
+          ],
+          "opening_axis": [
+            -0.90657276565773,
+            -0.16958381745723497,
+            0.3864804644795458
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2725581610073874,
+            0.8865811627329633,
+            -0.373745756839242
+          ],
+          "start": [
+            -0.0747079503467467,
+            -0.9991515027448417,
+            0.7000286655675431
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07478589680735456,
+            -0.998897957360542,
+            0.6999217813751741
+          ],
+          "front_uv": [
+            322.6473597262594,
+            182.68931939316076
+          ],
+          "cut_site_offset": 0.23879450252849685,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.0164788559445098,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.04786591177624255
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07454751785733778,
+          -0.9987999495207773,
+          0.699388014548765
+        ],
+        "direction": [
+          -0.2960750000707965,
+          0.9043729674420646,
+          -0.307325771931207
+        ],
+        "tcp": [
+          -0.07325187010471781,
+          -1.0031529053713657,
+          0.7010475498113865
+        ],
+        "jaw_axis": [
+          -0.28860164449504966,
+          0.8999824817521468,
+          -0.3267118353136292
+        ],
+        "tension": 0.003675297482626183
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0008162565363727682,
+        "jaw_axis_err_rad": 0.01838472168464844,
+        "front_pos_err_m": 0.0005927369445557954,
+        "direction_err_rad": 0.0726878967063042
+      }
+    },
+    {
+      "tick": 13,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07685179767163007,
+            -0.9937817310175298,
+            0.6979708829464407
+          ],
+          "normal": [
+            -0.29328833994085135,
+            -0.4409792098200632,
+            -0.8482448267812851
+          ],
+          "e1": [
+            0.9166885875045911,
+            0.12217309244091865,
+            -0.38046782915544897
+          ],
+          "e2": [
+            0.2714110962978057,
+            -0.8891631301341141,
+            0.3684086655014072
+          ],
+          "n_points": 1007
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07460315270343229,
+            -1.006352651719979,
+            0.7026867770391658
+          ],
+          "axis": [
+            -0.3536255735036624,
+            0.8855576903786582,
+            -0.30122505004634276
+          ],
+          "tip_uv": [
+            319.2463248844635,
+            170.61109978847279
+          ],
+          "distal_uv": [
+            320.1290322580645,
+            114.12903225806451
+          ],
+          "proximal_uv": [
+            326.4,
+            82.65714285714286
+          ],
+          "third_uv": [
+            314.05555555555554,
+            114.4074074074074
+          ],
+          "fit_rms_m": 0.00017715435828155065,
+          "jaw_axis": [
+            -0.3536255735036667,
+            0.8855576903786527,
+            -0.30122505004635464
+          ],
+          "opening_axis": [
+            -0.8839547200724072,
+            -0.2110657228779425,
+            0.4172233376594886
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "sub-minimum slit and no provable pre-cut front",
+          "direction": [
+            -0.27077704820556414,
+            0.8892474125765025,
+            -0.3686717095073566
+          ],
+          "start": [
+            -0.07480507267230001,
+            -0.9989975751254841,
+            0.6999747834504396
+          ],
+          "material_start": [
+            -0.07480658483202032,
+            -0.9989926091059208,
+            0.6999727245960691
+          ],
+          "material_scale": 1.1537944268828737,
+          "front_valid": false,
+          "mode": "pre_cut",
+          "slit_px": 4
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016313012603961598,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.03732018069874865
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07455849568201611,
+          -0.998825023508441,
+          0.6994312455490084
+        ],
+        "direction": [
+          -0.2935610738814518,
+          0.9017504529600494,
+          -0.3172822347499377
+        ],
+        "tcp": [
+          -0.07238604834628146,
+          -1.0058528439230408,
+          0.7020277208819239
+        ],
+        "jaw_axis": [
+          -0.2886016385939002,
+          0.8999824803421193,
+          -0.32671184441057927
+        ],
+        "tension": 0.0036316867068915126
+      },
+      "errors": {
+        "tip_pos_err_m": 0.002366371607076114,
+        "jaw_axis_err_rad": 0.07132965892348223,
+        "direction_err_rad": 0.0575954239684582
+      }
+    },
+    {
+      "tick": 14,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07686785139027978,
+            -0.9938072511273255,
+            0.6979820453069756
+          ],
+          "normal": [
+            -0.29468600364861897,
+            -0.4392076021086755,
+            -0.8486794692365038
+          ],
+          "e1": [
+            0.9198290740354362,
+            0.11032632919313927,
+            -0.3764871520329462
+          ],
+          "e2": [
+            0.2589877097715598,
+            -0.8915855445983378,
+            0.3714842969097991
+          ],
+          "n_points": 1006
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07235819154248246,
+            -1.0089658943102997,
+            0.7030181217302006
+          ],
+          "axis": [
+            -0.309755501008485,
+            0.8906862979649375,
+            -0.33276034651456954
+          ],
+          "tip_uv": [
+            325.80937035416093,
+            168.81212219613005
+          ],
+          "distal_uv": [
+            322.3703703703704,
+            107.25925925925925
+          ],
+          "proximal_uv": [
+            328.88695652173914,
+            73.4695652173913
+          ],
+          "third_uv": [
+            316.2991452991453,
+            106.5982905982906
+          ],
+          "fit_rms_m": 0.00015188943457896604,
+          "jaw_axis": [
+            -0.3097555010084888,
+            0.8906862979649319,
+            -0.3327603465145815
+          ],
+          "opening_axis": [
+            -0.9110249450886124,
+            -0.17783785747774405,
+            0.37203124314231467
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.27017689003349016,
+            0.8901749887159569,
+            -0.3668691013922774
+          ],
+          "start": [
+            -0.07482064100376686,
+            -0.9989845602219564,
+            0.6999505497022825
+          ],
+          "material_start": [
+            -0.07483785811967003,
+            -0.9989278335124554,
+            0.6999271708417176
+          ],
+          "material_scale": 1.1580484652304763,
+          "front_valid": true,
+          "front": [
+            -0.07489128342947136,
+            -0.9987518085587901,
+            0.6998546254238027
+          ],
+          "front_uv": [
+            322.36283154946835,
+            182.9384107491345
+          ],
+          "cut_site_offset": 0.23775662187860622,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.00022899478194538805
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016297714926627644,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.03634742417599135
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456236973691387,
+          -0.9988404342241113,
+          0.6994436224279457
+        ],
+        "direction": [
+          -0.2933802520960726,
+          0.9015616206057022,
+          -0.31798533288638425
+        ],
+        "tcp": [
+          -0.07152024801572324,
+          -1.0085527944138664,
+          0.7030078451514499
+        ],
+        "jaw_axis": [
+          -0.2886016334125349,
+          0.8999824807576858,
+          -0.32671184784280244
+        ],
+        "tension": 0.0042270189356239385
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0009342946465338179,
+        "jaw_axis_err_rad": 0.023885489079107883,
+        "front_pos_err_m": 0.0005338184975334863,
+        "direction_err_rad": 0.05530328789714293
+      }
+    },
+    {
+      "tick": 15,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07687799370897724,
+            -0.9938438253967485,
+            0.6979972857856808
+          ],
+          "normal": [
+            -0.2939779766829673,
+            -0.4400691384500676,
+            -0.8484786989719917
+          ],
+          "e1": [
+            0.9213854709583874,
+            0.10562505807815602,
+            -0.3740216050080213
+          ],
+          "e2": [
+            0.2542159773345864,
+            -0.8917300603264429,
+            0.3744218695242302
+          ],
+          "n_points": 1006
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07306504003723513,
+            -1.008896828295784,
+            0.7032772952513949
+          ],
+          "axis": [
+            -0.331931274320239,
+            0.8885759251589782,
+            -0.31662983806964085
+          ],
+          "tip_uv": [
+            323.3161410815776,
+            167.73693693248626
+          ],
+          "distal_uv": [
+            322.3703703703704,
+            107.25925925925925
+          ],
+          "proximal_uv": [
+            328.88695652173914,
+            73.4695652173913
+          ],
+          "third_uv": [
+            316.2991452991453,
+            106.5982905982906
+          ],
+          "fit_rms_m": 0.00010678848531224449,
+          "jaw_axis": [
+            -0.3319312743202433,
+            0.888575925158973,
+            -0.3166298380696529
+          ],
+          "opening_axis": [
+            -0.8958832905308798,
+            -0.19186961654137913,
+            0.40072332100319186
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.27046973394650975,
+            0.8897227791786343,
+            -0.3677492341658254
+          ],
+          "start": [
+            -0.07485590499440743,
+            -0.9990046035476512,
+            0.6999733514755424
+          ],
+          "front_valid": true,
+          "front": [
+            -0.0749279068420638,
+            -0.9987677501183669,
+            0.699875452816244
+          ],
+          "front_uv": [
+            322.23408460292006,
+            182.85574669531354
+          ],
+          "cut_site_offset": 0.2381010554361936,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016433914572425073,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.04500815684503756
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456236973691387,
+          -0.9988404342241113,
+          0.6994436224279457
+        ],
+        "direction": [
+          -0.2933802520960726,
+          0.9015616206057022,
+          -0.31798533288638425
+        ],
+        "tcp": [
+          -0.07152024801572324,
+          -1.0085527944138664,
+          0.7030078451514499
+        ],
+        "jaw_axis": [
+          -0.2886016334125349,
+          0.8999824807576858,
+          -0.32671184784280244
+        ],
+        "tension": 0.0042270189356239385
+      },
+      "errors": {
+        "tip_pos_err_m": 0.001605411180350537,
+        "jaw_axis_err_rad": 0.04593021934662186,
+        "front_pos_err_m": 0.0005704190027752497,
+        "direction_err_rad": 0.05605638803728452
+      }
+    },
+    {
+      "tick": 16,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07688510234582169,
+            -0.9938515338465238,
+            0.6979992465608751
+          ],
+          "normal": [
+            -0.293348842997907,
+            -0.4395358889992399,
+            -0.8489727078024571
+          ],
+          "e1": [
+            0.9208342147606622,
+            0.10875141702008925,
+            -0.3744829478390662
+          ],
+          "e2": [
+            0.2569256803783994,
+            -0.8916172562135449,
+            0.37283758284851853
+          ],
+          "n_points": 1006
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07266611965868529,
+            -1.0090480435255413,
+            0.7028491685450962
+          ],
+          "axis": [
+            -0.32052310001144135,
+            0.8849116818417622,
+            -0.33792936791441913
+          ],
+          "tip_uv": [
+            324.58201945524485,
+            169.36149538491367
+          ],
+          "distal_uv": [
+            322.3703703703704,
+            107.25925925925925
+          ],
+          "proximal_uv": [
+            328.88695652173914,
+            73.4695652173913
+          ],
+          "third_uv": [
+            316.2991452991453,
+            106.5982905982906
+          ],
+          "fit_rms_m": 0.00019405139311141524,
+          "jaw_axis": [
+            -0.32052310001144513,
+            0.8849116818417564,
+            -0.33792936791443107
+          ],
+          "opening_axis": [
+            -0.9085248353530202,
+            -0.18624285399130402,
+            0.374027034963973
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "sub-minimum slit and no provable pre-cut front",
+          "direction": [
+            -0.27030755597606315,
+            0.88993908781857,
+            -0.36734485862047755
+          ],
+          "start": [
+            -0.07475860719160832,
+            -0.9991227598529715,
+            0.6999935251756886
+          ],
+          "front_valid": false,
+          "mode": "pre_cut",
+          "slit_px": 4
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01640013801611459,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.04286035592401927
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456236973691387,
+          -0.9988404342241113,
+          0.6994436224279457
+        ],
+        "direction": [
+          -0.2933802520960726,
+          0.9015616206057022,
+          -0.31798533288638425
+        ],
+        "tcp": [
+          -0.07152024801572324,
+          -1.0085527944138664,
+          0.7030078451514499
+        ],
+        "jaw_axis": [
+          -0.2886016334125349,
+          0.8999824807576858,
+          -0.32671184784280244
+        ],
+        "tension": 0.0042270189356239385
+      },
+      "errors": {
+        "tip_pos_err_m": 0.001258360747227653,
+        "jaw_axis_err_rad": 0.037041849941154545,
+        "direction_err_rad": 0.05571892392348367
+      }
+    },
+    {
+      "tick": 17,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07683781168479827,
+            -0.9940269662677905,
+            0.6980753683773598
+          ],
+          "normal": [
+            -0.2973544581254949,
+            -0.4308801247100901,
+            -0.8520109414571567
+          ],
+          "e1": [
+            0.9125972169661885,
+            0.13401360385891078,
+            -0.38627279682410165
+          ],
+          "e2": [
+            0.2806183276595813,
+            -0.8924027521867937,
+            0.3533704600995613
+          ],
+          "n_points": 962
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07214648036579789,
+            -1.0086299051181453,
+            0.7032434812944017
+          ],
+          "axis": [
+            -0.301531316958724,
+            0.8949659744885775,
+            -0.32880810422014883
+          ],
+          "tip_uv": [
+            326.85182005505965,
+            168.13175089820936
+          ],
+          "distal_uv": [
+            322.3703703703704,
+            107.25925925925925
+          ],
+          "proximal_uv": [
+            328.88695652173914,
+            73.4695652173913
+          ],
+          "third_uv": [
+            316.2991452991453,
+            106.5982905982906
+          ],
+          "fit_rms_m": 0.00011315403823326186,
+          "jaw_axis": [
+            -0.3015313169587275,
+            0.8949659744885717,
+            -0.32880810422016077
+          ],
+          "opening_axis": [
+            -0.9175564986737009,
+            -0.1786368047613624,
+            0.35521678412809987
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.26741033068138936,
+            0.8942449750929915,
+            -0.35891174342142246
+          ],
+          "start": [
+            -0.0748563087924477,
+            -0.9992294950392943,
+            0.7000148476101244
+          ],
+          "front_valid": true,
+          "front": [
+            -0.0748947049853737,
+            -0.9991010946050279,
+            0.6999633131592725
+          ],
+          "front_uv": [
+            322.16620467813624,
+            182.47464565274882
+          ],
+          "cut_site_offset": 0.23968897644687992,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01678787340254196,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.06751587179203633
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456724393411616,
+          -0.998855573523943,
+          0.6994469006765742
+        ],
+        "direction": [
+          -0.2930508451686002,
+          0.9027626312516815,
+          -0.31486637445352844
+        ],
+        "tcp": [
+          -0.07152024801572324,
+          -1.0085527944138664,
+          0.7030078451514499
+        ],
+        "jaw_axis": [
+          -0.2886016334125349,
+          0.8999824807576858,
+          -0.32671184784280244
+        ],
+        "tension": 0.02686373350914839
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0006735261010975365,
+        "jaw_axis_err_rad": 0.014026388276007995,
+        "front_pos_err_m": 0.000658933375717454,
+        "direction_err_rad": 0.05167760883822196
+      }
+    },
+    {
+      "tick": 18,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07688158430535691,
+            -0.9940217725503069,
+            0.6980829909326087
+          ],
+          "normal": [
+            -0.29336610636747273,
+            -0.4368859887761754,
+            -0.8503334407430135
+          ],
+          "e1": [
+            0.9110591305793978,
+            0.1417453602445967,
+            -0.3871427558886267
+          ],
+          "e2": [
+            0.2896680655900821,
+            -0.8882786081293373,
+            0.35644568466613075
+          ],
+          "n_points": 962
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07193503708358025,
+            -1.0088388322215733,
+            0.703064758722956
+          ],
+          "axis": [
+            -0.2997367466245429,
+            0.8942582023850449,
+            -0.3323554575902166
+          ],
+          "tip_uv": [
+            327.4581624697006,
+            168.7613269534071
+          ],
+          "distal_uv": [
+            322.3703703703704,
+            107.25925925925925
+          ],
+          "proximal_uv": [
+            328.88695652173914,
+            73.4695652173913
+          ],
+          "third_uv": [
+            316.2991452991453,
+            106.5982905982906
+          ],
+          "fit_rms_m": 9.682491645588547e-05,
+          "jaw_axis": [
+            -0.2997367466245467,
+            0.8942582023850393,
+            -0.3323554575902286
+          ],
+          "opening_axis": [
+            -0.9142372100551166,
+            -0.16968844756192414,
+            0.36793498680427256
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.269449665352684,
+            0.8911959949552796,
+            -0.3649199589183848
+          ],
+          "start": [
+            -0.07483129683613401,
+            -0.9991831559479953,
+            0.7000274648979361
+          ],
+          "front_valid": true,
+          "front": [
+            -0.0749008749006363,
+            -0.9989530287650945,
+            0.6999332342207276
+          ],
+          "front_uv": [
+            322.2274757083166,
+            182.61477726359743
+          ],
+          "cut_site_offset": 0.2391050947350107,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016517235322334664,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.0503063992635584
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456724393411616,
+          -0.998855573523943,
+          0.6994469006765742
+        ],
+        "direction": [
+          -0.2930508451686002,
+          0.9027626312516815,
+          -0.31486637445352844
+        ],
+        "tcp": [
+          -0.07152024801572324,
+          -1.0085527944138664,
+          0.7030078451514499
+        ],
+        "jaw_axis": [
+          -0.2886016334125349,
+          0.8999824807576858,
+          -0.32671184784280244
+        ],
+        "tension": 0.02686373350914839
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0005070569522973597,
+        "jaw_axis_err_rad": 0.013733586735307982,
+        "front_pos_err_m": 0.0005977687362332073,
+        "direction_err_rad": 0.05654215890290279
+      }
+    },
+    {
+      "tick": 19,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07687969525475488,
+            -0.9939892295586714,
+            0.6981118538258392
+          ],
+          "normal": [
+            -0.30176361198877805,
+            -0.4195105153236797,
+            -0.8561247864723617
+          ],
+          "e1": [
+            0.9119683781400255,
+            0.13477829062934263,
+            -0.38748998651279176
+          ],
+          "e2": [
+            0.2779431592109029,
+            -0.8976891109442584,
+            0.34190914047443877
+          ],
+          "n_points": 943
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07099499410101995,
+            -1.0112598627735456,
+            0.7047526887762637
+          ],
+          "axis": [
+            -0.29614019387846396,
+            0.9018023768723217,
+            -0.3147275943368431
+          ],
+          "tip_uv": [
+            329.917390274639,
+            161.49293656755896
+          ],
+          "distal_uv": [
+            324.3125,
+            100.15625
+          ],
+          "proximal_uv": [
+            331.472,
+            63.328
+          ],
+          "third_uv": [
+            318.390243902439,
+            98.29268292682927
+          ],
+          "fit_rms_m": 9.565427188421187e-05,
+          "jaw_axis": [
+            -0.2961401938784676,
+            0.9018023768723163,
+            -0.3147275943368553
+          ],
+          "opening_axis": [
+            -0.9188448716570483,
+            -0.17899859459306494,
+            0.35168679952942467
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2635780697599499,
+            0.8996961902365047,
+            -0.34795598344551815
+          ],
+          "start": [
+            -0.07490520899649614,
+            -0.9991321762606828,
+            0.6999359945828935
+          ],
+          "front_valid": true,
+          "front": [
+            -0.0749561966419048,
+            -0.9989581352626397,
+            0.6998686845205734
+          ],
+          "front_uv": [
+            322.022446633566,
+            182.82671652613985
+          ],
+          "cut_site_offset": 0.2382220144744173,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01658310076477553,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.05449468467185681
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07455586396210978,
+          -0.998839248006562,
+          0.6994324794580606
+        ],
+        "direction": [
+          -0.29623434128969756,
+          0.9018850039889325,
+          -0.31440205886816674
+        ],
+        "tcp": [
+          -0.07065444274594807,
+          -1.0112527377193623,
+          0.7039879827258204
+        ],
+        "jaw_axis": [
+          -0.2886016283366646,
+          0.8999824812643457,
+          -0.32671185093090443
+        ],
+        "tension": 0.026583178075069824
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0008371387790701328,
+        "jaw_axis_err_rad": 0.014274727901150764,
+        "front_pos_err_m": 0.0006038835075834406,
+        "direction_err_rad": 0.04687740623056062
+      }
+    },
+    {
+      "tick": 20,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07690286527798128,
+            -0.9939468610076367,
+            0.6981401549094194
+          ],
+          "normal": [
+            -0.3027020871739456,
+            -0.41878560324750913,
+            -0.8561483895523936
+          ],
+          "e1": [
+            0.9118623275484091,
+            0.13407487624866712,
+            -0.38798327690365986
+          ],
+          "e2": [
+            0.2772698000477774,
+            -0.8981328109313925,
+            0.34129007004297823
+          ],
+          "n_points": 929
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07090881966258336,
+            -1.0143420048099172,
+            0.7049230025124782
+          ],
+          "axis": [
+            -0.31772983879792255,
+            0.8874607808906642,
+            -0.3338579217547173
+          ],
+          "tip_uv": [
+            328.38849933829704,
+            159.4086051564757
+          ],
+          "distal_uv": [
+            326.42857142857144,
+            92.48571428571428
+          ],
+          "proximal_uv": [
+            334.3233082706767,
+            52.92481203007519
+          ],
+          "third_uv": [
+            320.5,
+            89.5
+          ],
+          "fit_rms_m": 0.0001768730299332038,
+          "jaw_axis": [
+            -0.3177298387979263,
+            0.887460780890658,
+            -0.3338579217547291
+          ],
+          "opening_axis": [
+            -0.907306168355014,
+            -0.18229544594692582,
+            0.37889825448522985
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.263305228132829,
+            0.9000764830692773,
+            -0.3471781696241275
+          ],
+          "start": [
+            -0.07490015622925895,
+            -0.999106192960893,
+            0.6999557627576815
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07498273931666069,
+            -0.9988238928508775,
+            0.6998468737495543
+          ],
+          "front_uv": [
+            322.0084266476879,
+            182.9305352172015
+          ],
+          "cut_site_offset": 0.23778943659499371,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016474826262190545,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.047609670277933835
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456373987178311,
+          -0.9988618005166938,
+          0.6994204129194476
+        ],
+        "direction": [
+          -0.29096220908089904,
+          0.9075378105911461,
+          -0.302846686021479
+        ],
+        "tcp": [
+          -0.06978863875914974,
+          -1.0139526825632976,
+          0.7049681170614774
+        ],
+        "jaw_axis": [
+          -0.28860162327832123,
+          0.8999824817563318,
+          -0.32671185404394504
+        ],
+        "tension": 0.026316491845416623
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0011867655162927854,
+        "jaw_axis_err_rad": 0.03250238778473061,
+        "front_pos_err_m": 0.0005990545597445436,
+        "direction_err_rad": 0.05278737949394824
+      }
+    },
+    {
+      "tick": 21,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.0768990915595239,
+            -0.993966444874606,
+            0.6981290864893851
+          ],
+          "normal": [
+            -0.30097688526624616,
+            -0.416989789197978,
+            -0.8576318733816125
+          ],
+          "e1": [
+            0.9083197557197383,
+            0.1485699042342656,
+            -0.39100154082184346
+          ],
+          "e2": [
+            0.2904619353799452,
+            -0.8966863996183096,
+            0.33404395644119883
+          ],
+          "n_points": 929
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.0708213362475712,
+            -1.0140997718902713,
+            0.7053148152646551
+          ],
+          "axis": [
+            -0.31524654948162867,
+            0.8929778122319398,
+            -0.321263505399206
+          ],
+          "tip_uv": [
+            328.98068400594923,
+            157.99367060255884
+          ],
+          "distal_uv": [
+            326.42857142857144,
+            92.48571428571428
+          ],
+          "proximal_uv": [
+            334.3233082706767,
+            52.92481203007519
+          ],
+          "third_uv": [
+            320.5,
+            89.5
+          ],
+          "fit_rms_m": 5.7732985059060534e-05,
+          "jaw_axis": [
+            -0.3152465494816324,
+            0.892977812231934,
+            -0.32126350539921794
+          ],
+          "opening_axis": [
+            -0.9093132356373476,
+            -0.1873404309332408,
+            0.3715548444476064
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2627970939924526,
+            0.90077759618408,
+            -0.34574182506886864
+          ],
+          "start": [
+            -0.07479917558362006,
+            -0.9994682419338488,
+            0.7000671756367035
+          ],
+          "front_valid": true,
+          "front": [
+            -0.07494158060939451,
+            -0.9989801267311542,
+            0.6998798243507276
+          ],
+          "front_uv": [
+            322.06123882116583,
+            182.7853892358006
+          ],
+          "cut_site_offset": 0.23839421151749746,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.01674392395121735,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.06472119162495393
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456373987178311,
+          -0.9988618005166938,
+          0.6994204129194476
+        ],
+        "direction": [
+          -0.29096220908089904,
+          0.9075378105911461,
+          -0.302846686021479
+        ],
+        "tcp": [
+          -0.06978863875914974,
+          -1.0139526825632976,
+          0.7049681170614774
+        ],
+        "jaw_axis": [
+          -0.28860162327832123,
+          0.8999824817563318,
+          -0.32671185404394504
+        ],
+        "tension": 0.026316491845416623
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0010992265538951424,
+        "jaw_axis_err_rad": 0.028084761588831678,
+        "front_pos_err_m": 0.0006064846075689204,
+        "direction_err_rad": 0.05176451918522991
+      }
+    },
+    {
+      "tick": 22,
+      "estimate": {
+        "tissue": {
+          "valid": true,
+          "reason": "",
+          "centroid": [
+            -0.07693271434918214,
+            -0.9939455014437063,
+            0.698138029901762
+          ],
+          "normal": [
+            -0.3018122344496674,
+            -0.4190392763386454,
+            -0.8563384027486349
+          ],
+          "e1": [
+            0.9081113794921161,
+            0.1470987189802943,
+            -0.3920404179562122
+          ],
+          "e2": [
+            0.2902466150938268,
+            -0.8959732427700845,
+            0.3361381422371391
+          ],
+          "n_points": 929
+        },
+        "scissors": {
+          "valid": true,
+          "reason": "",
+          "tip": [
+            -0.07109461700809241,
+            -1.0141603705557674,
+            0.7053923984294073
+          ],
+          "axis": [
+            -0.322799115758388,
+            0.8919822404703243,
+            -0.3164939392012785
+          ],
+          "tip_uv": [
+            327.9077040124671,
+            157.6104968858851
+          ],
+          "distal_uv": [
+            326.42857142857144,
+            92.48571428571428
+          ],
+          "proximal_uv": [
+            334.3233082706767,
+            52.92481203007519
+          ],
+          "third_uv": [
+            320.5,
+            89.5
+          ],
+          "fit_rms_m": 0.00014056604983803938,
+          "jaw_axis": [
+            -0.322799115758392,
+            0.8919822404703189,
+            -0.31649393920129054
+          ],
+          "opening_axis": [
+            -0.903670096383499,
+            -0.19104254444028926,
+            0.38325331455320394
+          ]
+        },
+        "cut": {
+          "valid": true,
+          "reason": "",
+          "direction": [
+            -0.2634236169936336,
+            0.8999105155484617,
+            -0.3475184340654364
+          ],
+          "start": [
+            -0.07482594888959918,
+            -0.9993242708571454,
+            0.7000275493330853
+          ],
+          "material_start": [
+            -0.07483964776181602,
+            -0.9992774726266003,
+            0.7000094772609013
+          ],
+          "material_scale": 1.1688029918886367,
+          "front_valid": true,
+          "front": [
+            -0.07496027044908947,
+            -0.9988654001407316,
+            0.699850347233486
+          ],
+          "front_uv": [
+            322.06029639534654,
+            182.91239547490193
+          ],
+          "cut_site_offset": 0.2378650188545753,
+          "mode": "pre_cut",
+          "slit_opening_m": 0.0,
+          "slit_px": 0,
+          "progress_m": 0.000535199384868579
+        },
+        "tension_proxy": {
+          "valid": true,
+          "reason": "",
+          "width_m": 0.016387606231126534,
+          "slit_opening_m": 0.0,
+          "strain_proxy": 0.04206347837700308
+        }
+      },
+      "truth": {
+        "cut_front": [
+          -0.07456373987178311,
+          -0.9988618005166938,
+          0.6994204129194476
+        ],
+        "direction": [
+          -0.29096220908089904,
+          0.9075378105911461,
+          -0.302846686021479
+        ],
+        "tcp": [
+          -0.06978863875914974,
+          -1.0139526825632976,
+          0.7049681170614774
+        ],
+        "jaw_axis": [
+          -0.28860162327832123,
+          0.8999824817563318,
+          -0.32671185404394504
+        ],
+        "tension": 0.026316491845416623
+      },
+      "errors": {
+        "tip_pos_err_m": 0.0013887865811923281,
+        "jaw_axis_err_rad": 0.03657905579329944,
+        "front_pos_err_m": 0.0005848871433190081,
+        "direction_err_rad": 0.053035591855278265
+      }
+    }
+  ],
+  "protected_min_mm": {
+    "bladder": 0.030762273881493277,
+    "rectum": 0.053463033845740124,
+    "prostate": 0.025707777220679393,
+    "leftureter": 0.06911705992782213,
+    "rightureter": 0.05127913253313582,
+    "lefthipbone": 0.013463544748122775,
+    "righthipbone": 0.010595541137043023,
+    "sacrum": 0.08390891243552828
+  },
+  "final_state": "FAILED",
+  "final_label": "失败停止",
+  "reason": "clear-and-look exhausted",
+  "ticks": 21,
+  "visited": [
+    "CLEAR_VIEW",
+    "EXPOSE",
+    "FAILED",
+    "GRASP",
+    "INIT",
+    "LOCALIZE",
+    "RESUME"
+  ],
+  "transitions": [
+    "CLEAR_VIEW->FAILED",
+    "CLEAR_VIEW->RESUME",
+    "EXPOSE->CLEAR_VIEW",
+    "GRASP->CLEAR_VIEW",
+    "GRASP->EXPOSE",
+    "INIT->LOCALIZE",
+    "LOCALIZE->GRASP",
+    "RESUME->EXPOSE",
+    "RESUME->GRASP"
+  ],
+  "retractors": [
+    "psm1",
+    "psm3"
+  ],
+  "handover": null,
+  "log": [
+    {
+      "tick": 1,
+      "world_tick": 1,
+      "frm": "INIT",
+      "to": "LOCALIZE",
+      "label": "视觉定位",
+      "reason": "roles satisfied, arms at home",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {},
+        "tension": 0.0,
+        "max_strain": 0.0,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": false
+      }
+    },
+    {
+      "tick": 2,
+      "world_tick": 2,
+      "frm": "LOCALIZE",
+      "to": "GRASP",
+      "label": "建立抓持",
+      "reason": "cut site and grasp points localized",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {},
+        "tension": 0.0107,
+        "max_strain": 0.1171,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 3,
+      "world_tick": 3,
+      "frm": "GRASP",
+      "to": "CLEAR_VIEW",
+      "label": "让开观察",
+      "reason": "front unknown; clearing the view",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {},
+        "tension": 0.0107,
+        "max_strain": 0.1171,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 4,
+      "world_tick": 4,
+      "frm": "CLEAR_VIEW",
+      "to": "RESUME",
+      "label": "恢复执行",
+      "reason": "view restored",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.24026983192247647,
+        "grasped": {},
+        "tension": 0.0107,
+        "max_strain": 0.1171,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.0004,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 5,
+      "world_tick": 5,
+      "frm": "RESUME",
+      "to": "GRASP",
+      "label": "建立抓持",
+      "reason": "preconditions met, resuming",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.2413446936648582,
+        "grasped": {},
+        "tension": 0.0107,
+        "max_strain": 0.1171,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.00024,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 6,
+      "world_tick": 6,
+      "frm": "GRASP",
+      "to": "EXPOSE",
+      "label": "组织暴露",
+      "reason": "grasped by ['psm1', 'psm3']",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.24111173179009396,
+        "grasped": {},
+        "tension": 0.0107,
+        "max_strain": 0.1171,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 5e-05,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 7,
+      "world_tick": 7,
+      "frm": "EXPOSE",
+      "to": "CLEAR_VIEW",
+      "label": "让开观察",
+      "reason": "front unknown; clearing the view",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0008,
+        "max_strain": 0.1285,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 8,
+      "world_tick": 8,
+      "frm": "CLEAR_VIEW",
+      "to": "RESUME",
+      "label": "恢复执行",
+      "reason": "view restored",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.23809945044645342,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0008,
+        "max_strain": 0.1285,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.00064,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 9,
+      "world_tick": 9,
+      "frm": "RESUME",
+      "to": "EXPOSE",
+      "label": "组织暴露",
+      "reason": "preconditions met, resuming",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.23854258593853714,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0008,
+        "max_strain": 0.1285,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.00085,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 11,
+      "world_tick": 11,
+      "frm": "EXPOSE",
+      "to": "CLEAR_VIEW",
+      "label": "让开观察",
+      "reason": "front unknown; clearing the view",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0037,
+        "max_strain": 0.1209,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 14,
+      "world_tick": 14,
+      "frm": "CLEAR_VIEW",
+      "to": "RESUME",
+      "label": "恢复执行",
+      "reason": "view restored",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.237756621878606,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0042,
+        "max_strain": 0.1208,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.00023,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 15,
+      "world_tick": 15,
+      "frm": "RESUME",
+      "to": "EXPOSE",
+      "label": "组织暴露",
+      "reason": "preconditions met, resuming",
+      "obs": {
+        "cut_site_visible": true,
+        "scissors_visible": true,
+        "cut_site_offset": 0.237756621878606,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0042,
+        "max_strain": 0.1208,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "cut_progress_m": 0.00023,
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 17,
+      "world_tick": 17,
+      "frm": "EXPOSE",
+      "to": "CLEAR_VIEW",
+      "label": "让开观察",
+      "reason": "front unknown; clearing the view",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0269,
+        "max_strain": 0.1106,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    },
+    {
+      "tick": 21,
+      "world_tick": 21,
+      "frm": "CLEAR_VIEW",
+      "to": "FAILED",
+      "label": "失败停止",
+      "reason": "clear-and-look exhausted",
+      "obs": {
+        "cut_site_visible": false,
+        "scissors_visible": true,
+        "cut_site_offset": null,
+        "grasped": {
+          "psm1": 18,
+          "psm3": 22
+        },
+        "tension": 0.0263,
+        "max_strain": 0.1124,
+        "torn": 0,
+        "cut_length_m": 0.0,
+        "faults": [],
+        "tissue_visible": true
+      }
+    }
+  ]
+}
