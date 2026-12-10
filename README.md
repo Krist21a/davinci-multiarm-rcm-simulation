@@ -44,6 +44,8 @@
 
 **查结论。** Git 内的协议、判定 JSON 和核验报告足以查阅注册工况、分母和失败原因。重新计算逐帧光学判定则需要对应版本的原始 RGB-D、评分侧文件及所需模型；哈希清单不是这些数据的副本。参见 [M7 回放文件清单](validation/task/m7_marked_hinge_v1/replay_files.json) 和 [Q1–Q3 归档索引](validation/task/markerless_stage2_v1/markerless_q1_q3_archive_v1.json)。不要在原有输出目录上重跑，也不要把噪声重采样计作新机械回合。
 
+**第 2 阶段统一入口（离线）。** `.\.venv\Scripts\python.exe -B scripts/bench.py report` 从 Git 中 52 份经 SHA-256 绑定的封存回执重新汇总 M7 表，不读取原始图像。`score --block 11` 则用冻结评分器从该区块的原始帧和独立边表重算四种策略，保留失败。[命令、外部路径映射与 Zenodo 重放包说明](docs/MARKED_BENCH_V1.md)。当前不启动仿真器，也不开放新研究回合。
+
 **跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；精确依赖见 [requirements-lock.txt](requirements-lock.txt)。Lua 相关测试需要 Lua 5.4：本机可用 CoppeliaSim 的 `lua.dll`，否则用 `LUA_LIBRARY` 指向任一 Lua 5.4 动态库。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。缺少原始数据包或外部构建产物的测试会注明原因并跳过，不计为通过；加 `--require-data` 则缺少数据包文件即失败，加 `--require-external` 则缺少外部构建产物即失败。[GitHub Actions](.github/workflows/offline-suite.yml) 在每次推送时运行同一套件。
 
 ```powershell
