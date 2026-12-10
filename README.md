@@ -44,7 +44,7 @@
 
 **查结论。** Git 内的协议、判定 JSON 和核验报告足以查阅注册工况、分母和失败原因。重新计算逐帧光学判定则需要对应版本的原始 RGB-D、评分侧文件及所需模型；哈希清单不是这些数据的副本。参见 [M7 回放文件清单](validation/task/m7_marked_hinge_v1/replay_files.json) 和 [Q1–Q3 归档索引](validation/task/markerless_stage2_v1/markerless_q1_q3_archive_v1.json)。不要在原有输出目录上重跑，也不要把噪声重采样计作新机械回合。
 
-**跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；基础依赖见 [requirements-build.txt](requirements-build.txt)。部分测试需要 CoppeliaSim 的 `lua.dll` 或本地回放资产。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。 全新克隆会将 2 个依赖原始数据包的测试报告为缺少原始数据而跳过；使用本地原始数据包时添加 `--require-data` 可使缺失文件成为失败。
+**跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；基础依赖见 [requirements-build.txt](requirements-build.txt)。部分测试需要 CoppeliaSim 的 `lua.dll` 或本地回放资产。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。全新克隆会将 2 个依赖原始数据包的测试报告为缺少原始数据而跳过；使用本地原始数据包时添加 `--require-data` 可使缺失文件成为失败。
 
 ```powershell
 $id = [guid]::NewGuid().ToString('N')
