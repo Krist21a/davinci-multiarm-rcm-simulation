@@ -1,0 +1,44 @@
+{
+  "id": "markerless_stage2_s2a_v1",
+  "scope": "Signed Q1-Q4; offline feasibility only. No controller, command, training, calibration, blind test, stage advance or commit.",
+  "baseline_commit": "1c65d8274c5710d7da00807ec0bf53dabcdfeafa",
+  "draft_sha256": "55388b276bdebac782b772d5565181d53c463f1399654c30e4af489e1b1e9189",
+  "closeout_sha256": "7e24c31c15666c191badc31b80c56758949faca4c11211ba580cb7ce65052d20",
+  "Q1": "PSM2 420179 only. RGB-D primary; RGB+FK shadow cannot override any primary veto. No clean TCP or jaw label as prior.",
+  "Q2": {"envelope_mm": 9, "rows": [6,8,10], "diagnostic_rows": [0,2,4,6,8,10], "deadband_mm": 0.12, "max_MAD_mm": 0.15, "gain": 1.5, "max_step_mm": 0.60, "microstep_mm": 0.15, "travel_per_arm_mm": 1.5, "max_updates": 4},
+  "Q3": "Target requires aperture and interval contained in [9,10] mm, full width <=1.00 mm (symmetric radius <=0.50 mm), G3=0. This study issues no TARGET and fits no radius. Do not adopt 0.50 mm full-width as a gate. S2-C final width and any v5 need separate approval.",
+  "Q4": "Measure 200 and 400 ms against single-decision wall p95. Closed holds, no simulation or actuators; no S2-B/C/D.",
+  "inputs": {
+    "D_train_capture_sha256": "fb949d7784f6ad429f22e2ebab910c73a39d974cb3650227fe9dda8d07a3cbee",
+    "heldout_ids": [0,1,2,3,4,5,6,7,8,10,12,13,14,15,16,18],
+    "D_train_selection": "Union of heldout and, per band, first four nominal and first two ordinary relax episodes by numeric id. All loaded exposures. Report heldout vs supplementary explicitly; not a fresh validation set. Read the 320 hash-checked D_train manifest headers to count availability, never enumerate storage.",
+    "M6": {
+      "archive": "validation/task/m6_hinge_support_v3",
+      "registration_sha256": "45de2265931ffe45bde4c9ebc0b85c0163fcba17ce67d1b1918d7c1cceb52326",
+      "nominal_run_sha256": "e065a9eddf9c9e921e613e0cf5b1169d8fe9632700b91883c9b7fd649a4bec80",
+      "relax_large_run_sha256": "b8d7f80ebbcbcfa31b6739ee7ab9b28f6f0928f437721188402a259b15f5796c",
+      "selection": "Loaded first work and all closed load samples, plus primary narrow reviews at the same closure count. Bind original image and scoring sidecar to run manifest before reading. Injection fixed at tick 11 in relax_large. No motion replay. One trajectory per condition, original guided specimen only."
+    },
+    "G6": "Only the six original archive inputs in the frozen G6_PINS; regenerate and compare the native 7/8/10 RGB and depth byte digests and v4.1 estimates; no D_val read.",
+    "frozen_S1C_Dtrain_score_sha256": "a2db23ed4c10a10029b750d8bec552ed0c797692768bf8fbe1e3e8745f676dd0",
+    "frozen_S1B_Dtrain_score_sha256": "11eaa8bf61d13b69d60493da07ad5948083a317fc6375535d10f4720304bfdfb",
+    "isolation": "Python audit hook forbids all H1, D_cal and D_val paths, exact whitelist for raw train files, external CAD/DLL and M6/G6 archive files, no raw writes. Offline geometry is confined to appearance fixture and separate scorer. Reports exclusive-create."
+  },
+  "latency": {
+    "cohort": "Four domains x observable (pose accepted AND finite aperture-supported length) / otherwise abstain. From the pinned heldout loaded results, take first eight per cell by sha256('s2a/episode/frame'), round-robin. Record actual IDs, both reasons and repetition counts; do not call 200 repeats 200 independent exposures.",
+    "runs": "For EACH domain, outcome and schedule: 20 warm-ups then 200 timed decisions, with real calls on raw in-memory sensor arrays and cached loaded reference. Compare every disposition to frozen expectations. No early exit/cached predictions. Per-cell quantiles linear p50/p95/p99, raw rows, deadline exceedance.",
+    "schedules": "Serial: preprocess shared native sensor, detector + observations, pose CPU CAD/TRF, tracker + plane reader, freshness and observation disposition. Pipeline: same frame/data, overlap pose CPU solve with tracker GPU and CPU reader, wait for both before disposition. Threads share no mutable model update. Not cross-frame throughput. Same inputs in both schedules.",
+    "clock": "perf_counter_ns end to end including preparation (including replay RGB-D noise/dropout), H2D, GPU, D2H, CPU and offline disposition; CUDA events isolate each synchronous GPU forward. Separately report observed branch wall durations. Excludes disk/decompression, one-time model/reference setup, capture/IPC/actuator readback; no simulated control frequency inferred."
+  },
+  "chords": {
+    "measurement": "Six signed reference-minus-current virtual chords per frame, mm, null on missing. Screen uses exactly all 6,8,10; missing/MAD>0.15 abstains; e>+0.12 would request, e<-0.12 veto. No votes from other rows. Nominal control counts only post-reference closed frames, publish evaluated/eligible, missing and would-pull, never count abstention as in band.",
+    "scorer": "For each physical row report exact node distances of inner columns 9/14 and full outboard columns 0/23, and their signed changes. Full-edge span is not historical green-contact-to-opposite-print optical measurement or grasp force.",
+    "M6_fidelity": "Native M6 had printed sheet and physical marker shapes. Offline work tissue twin uses actual per-exposure nodes and review edge table for identical closure count (conditional reconstruction, not a fresh unmarked sensor). For narrow views no co-timed nodes: do NOT borrow nodes. As secondary sensitivity only, erase remaining archived ink and marker colors conservatively from both RGB and depth (missing observations, not invented background). Report counts. No retroactive claim of true marker-free control. Compare tick 11 vs reference and nominal holds. If missing or non-native, gate not demonstrated."
+  },
+  "temporal": {
+    "method": "Descriptive only. Compare signed and absolute residuals of last single frame vs equally weighted median of last 2 and 3 contiguous finite aperture-supported estimates within an episode/domain. Publish all cut/closed samples, paired denominators, and episode-max distributions. Score same-structure closed windows using label only after prediction; also separate stationary TCP subgroup and same-ray vs changed camera extrinsics. Never smooth across a cut, fill an abstention, combine different episodes or claim this is a theoretical lower bound.",
+    "views": "Record Main/HD extrinsics equivalence; report simultaneous two-resolution median separately, never call it parallax. In M6 apply same frozen HD reader to work and narrow exposures with separate intact references; select last load before same-closure primary review, compare pair median against structural edges. Narrow views have only masked-print surrogate; label non-native or unobservable samples and denominators. Do not present as genuine unprinted active-view validation. No width/radius fit or selection."
+  },
+  "output": "validation/task/markerless_stage2_v1/s2a_offline_v1",
+  "stop": "Record qualification, non-demonstration and measurement limitations separately. No structural truths in inference, untouched historical evidence. Run versioned main regression plus S2-A tests, hash delivery and stop."
+}

@@ -1,0 +1,108 @@
+{
+ "version": "S2-U3b v1",
+ "scope": "Offline non-anatomical PBD sheet; reused development validation. No motion, no H1/H2. HD RGB-D primary, Main RGB-D independent. No FK shadow.",
+ "parents": {
+  "validation/task/markerless_stage2_v1/d2_v3/delivery_manifest.json": "a094da4f27376cd1be765561d32375a3386629299a57524d78c72977e873c6ac",
+  "validation/task/markerless_stage2_v1/s2u3a_1_v1/delivery_manifest.json": "5f6d5b456e1f826552267a673dce4b4deb5500aaeac1963d24643b6c7c461ea8",
+  "validation/task/markerless_stage1_v1/stage1_closeout_v1.json": "7e24c31c15666c191badc31b80c56758949faca4c11211ba580cb7ce65052d20",
+  "validation/task/markerless_stage1_v1/s1b_dev_v4/s1b_tracker_v4_main.pt": "763796f499a71ed27612b6932475d8f189cc4abda5886a4782029eda69db687c",
+  "validation/task/markerless_stage1_v1/s1b_dev_v4/s1b_tracker_v4_hd.pt": "712239ba2f029ffc6b6b45da65399e178f49283487a1161a81a867513666470e",
+  "validation/perception/frames/m5b_v1_9_1_marked_truth/tick_007.npz": "5d799987968b7317566d46b0abfc52fc72bcb5c21b5df5e1851ba6afa91f831b",
+  "validation/perception/frames/m5b_v1_9_1_marked_truth/tick_016.npz": "7f4b5c27f92dfac906e1dff7b0362865b6b73a6c54a7d9d056a2edd59bd96e15",
+  "validation/perception/frames/m5b_v1_9_1_marked_truth/meta.json": "f5087158bfb5ad02ae4bbb348ee7fc8a52015122c20ed6c4d0fa04da87c432ec",
+  "validation/perception/frames/m5b_v1_9_1_marked_truth/capture.json": "f982942fb68bd0cafa5585ba2eaf7dcbf783871351e411af429ae1c5673c8eaa",
+  "validation/task/m5b_v19_frozen_label_ambiguity.json": "5859098ee96b22c00fa3d3600c4467d5981e4df3ec6f1cdcdacb16ac40f3c798",
+  "validation/task/m5b_v1_9_1_marked_truth.json": "5c61f19cab5160d4c2fa02c17ac7dcdf32c14a8eaa2ed01ba642c13b80ba13f8"
+ },
+ "train": {
+  "splits": {
+   "D2_train": 160,
+   "D2_cal": 80,
+   "D2_val": 60
+  },
+  "frames": {
+   "D2_train": 2797,
+   "D2_cal": 1405,
+   "D2_val": 1057
+  },
+  "folds": 4,
+  "allocation": "Sort by index within each (band,scenario), round-robin across four folds; 10/band/fold. Exclude entire fold from every parameter update in its auxiliary model. Both cameras start independently from frozen Stage 1 V4 train weights.",
+  "epochs": 6,
+  "batch": 8,
+  "seed": 5303,
+  "lr": 0.0003,
+  "eta_min": 1.5e-05,
+  "optimizer": "AdamW, cosine, clip2, bf16, fixed last epoch. Identical recipe for full and fold models.",
+  "stations": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10
+  ],
+  "columns": [
+   9,
+   14
+  ],
+  "roles": "All D2_train exposures, including review reference self-pairs. Each current frame paired only with own same-family optical reference. Native RGB-D via per-frame registered sigma_m and rgbd_seed; no resampling or alternate seed.",
+  "semantics": [
+   "background/intact",
+   "aperture",
+   "left bank",
+   "right bank",
+   "scissors",
+   "foreground/occlusion"
+  ],
+  "unknown_label": 255
+ },
+ "reader": {
+  "cycle_max_px": 1.5,
+  "row10_required_at_mm": 8,
+  "require_continuous_aperture": true,
+  "require_flush_veto": true,
+  "uncut": "No aperture and intact bilateral support from entry through middle, positive depth evidence across intact centre; categorical only, never an accepted length interval.",
+  "review": "Use every review_closed_ref and review_closed for classification. Pair latter with immediately preceding work_closed_entrance, never match by true prefix. Reference pairs may use loaded_ref. No interval for invalid optical reading.",
+  "dual": "When both valid reject disagreement >0.80mm, including valid categorical uncut at zero. Do not average views; secondary agreement is a scale feature.",
+  "cert": "Raw symmetric interval in mm, no clipping/snapping. TARGET when full width <=0.50 and low>8.5 and high<10.5 with aperture and bilateral row10. BELOW when verified and high<9, TARGET takes precedence. Else UNKNOWN. Nonfinite always UNKNOWN.",
+  "work": "Optical current camera metres; front interpolated bilateral centre at measured material prefix, directed entry-to-distal axis, opening col9 to col14 orthogonalized, aim C9 and limit C10. No unsupported extrapolation. Compare against true centreline Ck/C9/C10 and directed axes C10-C0 and bank chord at front. Both angles directed. Clean = work_open or work_closed_entrance with no active obstacle."
+ },
+ "scale": {
+  "form": "0.05mm+softplus(linear standardized optical features); OOF-only fit per camera. Gaussian NLL plus 0.001 L2 on slopes; no metadata. Both views OOF predictions from same held-out trajectory.",
+  "optical_features": "Three heat peaks + three 5x5 entropies, median/max valid cycle, plane residual/inlier fraction, aperture pixel area, bank depth contrast, apex lateral distance, valid station count, directly measured row10, valid consistent secondary flag and absolute discrepancy. Missing secondary zero-filled.",
+  "folds_required": 4,
+  "pooled": "Per camera: max normalized error of all optically accepted numeric review windows per trajectory BEFORE interval/cert selection. n=0 windows excluded, never count categorical UNCut. ceil(0.95*(n+1)) without clipping. Tabulate 4 Mondrian & constant-u baselines. Only pooled q used online; no band input.",
+  "freeze": "Both backbone/head pairs frozen before cal. Require all four n_g>=19/camera and finite order stats before unlocking D2_val. Inadequate support => blocked downstream, no fallback quantile."
+ },
+ "gates": {
+  "G3_false_TARGET_outside_9_10": 0,
+  "expected_0_8_9_10": [
+   60,
+   29,
+   28,
+   18
+  ],
+  "HD_target_recall": 0.7,
+  "main_target_recall": "report",
+  "cal_effective_per_band": 19,
+  "val_effective": 51,
+  "val_simultaneous_coverage": 0.9,
+  "median_abs_mm": {
+   "main": 0.25,
+   "hd": 0.15
+  },
+  "widths": "p50/p90/p95 all finite accepted intervals and max TARGET width <=0.50; no emitted TARGET is not a positive recall pass.",
+  "G6": "Same archived actual 10 and restored 7/8 optical frames, compare RGB and decoded z fingerprints, use same real Main pipeline. No TARGET and either UNKNOWN or interval spans 7 and 10.",
+  "HD_work": {
+   "availability": 0.85,
+   "direction_p95_lt_deg": 5,
+   "opening_p95_lt_deg": 5,
+   "front_p50_lt_mm": 0.3,
+   "limit_abs_signed_median_lt_mm": 0.25,
+   "limit_signed_p95_lt_mm": 0.6,
+   "report_abs_p95": true
+  },
+  "FSM": "Per camera HOLD optical usable, READ single and dual valid numeric review, WORK detector accepted AND optical chart. Real single-frame wall and CUDA events. Rerun both exposures together for dual timing, never add marginal quantiles. 20 valid warmups then >=200 distinct valid exposures/state; shortage fails. p95<=200ms. Noise synthesis, file I/O and scorer excluded. Report nominal same-posture independently from historical decision."
+ },
+ "stop": "Write-once; no post-val changes or re-evaluation, commits, pushes, holdouts, online control or clinical claims."
+}
