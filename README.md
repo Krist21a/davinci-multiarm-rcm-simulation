@@ -8,6 +8,8 @@
 
 **3.1 主动调镜（仅有标记）：** [旧失败证据与研究草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。V1 两步提议器的[离线预检](validation/task/phase31_v1_optical_screen/decision.json)为 `V1_NOT_QUALIFIED`：七个登记输入均未产生过门提议，未启动现场轨迹。 [为何不启动 V2/V3](docs/TECHNICAL_REPORT_V0_zh.md#phase31-offline-closeout)。
 
+**3.2 大幅松弛（封存数据核查）：** [牵拉后何时越带，何时还能读终点](docs/PHASE32_RELAX_EVIDENCE_zh.md)。三个主动牵拉区块的结构终点分别为 9、7、5 mm，均未取得目标回执；不是三次终点读错。
+
 ![三条 PSM 器械臂和一条 ECM 内窥镜臂的场景总览](docs/overview_si_instruments.png)
 
 ## 有标记基线：停刀与协同是两个结果
