@@ -6,6 +6,8 @@
 
 **技术报告 v0：** [冻结基线、逐项证据与最短复现路径](docs/TECHNICAL_REPORT_V0_zh.md)。报告分别给出有标记任务完成率、策略接口的轨迹一致性，以及无标记检测未过门的原因。
 
+**3.2 技术报告补遗：** [为什么首槽到达 9 mm 并撤回，却不算核实完成](docs/TECHNICAL_REPORT_PHASE32_ADDENDUM_zh.md)。附从 Git 内回执复核结果的命令，不需要原始帧或模拟器。
+
 **3.1 主动调镜（仅有标记）：** [旧失败证据与研究草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。V1 两步提议器的[离线预检](validation/task/phase31_v1_optical_screen/decision.json)为 `V1_NOT_QUALIFIED`：七个登记输入均未产生过门提议，未启动现场轨迹。 [为何不启动 V2/V3](docs/TECHNICAL_REPORT_V0_zh.md#phase31-offline-closeout)。
 
 **3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)与[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)均保留。[新开发批](docs/PHASE32_TRACTION_DEV_V1_zh.md)首槽实际执行了较小的第三次牵拉，读到 `TARGET(9)` 并闭钳撤回，但后段工作视角误差超过冻结上限，未获核实完成。汇总器报错后封停为 `INCOMPLETE`；余五槽未启动。
