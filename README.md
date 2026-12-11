@@ -8,6 +8,8 @@
 
 **3.2 技术报告补遗：** [为什么首槽到达 9 mm 并撤回，却不算核实完成](docs/TECHNICAL_REPORT_PHASE32_ADDENDUM_zh.md)。附从 Git 内回执复核结果的命令。另见[七帧误差分解：为什么只有 `024_work` 超限](docs/PHASE32_LATE_ERROR_AUDIT_zh.md)。
 
+**3.2 原始帧重放：** [七帧最小包的使用说明](docs/PHASE32_LATE_ERROR_REPLAY_zh.md)与[14 个 NPZ 的 SHA-256 清单](config/data/phase32_late_error_replay_v1.json)。[干净检出核验](validation/task/phase32_late_error_replay_check_v1.json)从这 14 个文件逐字节重现了七帧分量表。这是本地包，尚无公开下载地址，不属于旧 Zenodo v1。
+
 **3.1 主动调镜（仅有标记）：** [旧失败证据与研究草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。V1 两步提议器的[离线预检](validation/task/phase31_v1_optical_screen/decision.json)为 `V1_NOT_QUALIFIED`：七个登记输入均未产生过门提议，未启动现场轨迹。 [为何不启动 V2/V3](docs/TECHNICAL_REPORT_V0_zh.md#phase31-offline-closeout)。
 
 **3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)与[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)均保留。[新开发批](docs/PHASE32_TRACTION_DEV_V1_zh.md)首槽实际执行了较小的第三次牵拉，读到 `TARGET(9)` 并闭钳撤回，但后段工作视角误差超过冻结上限，未获核实完成。汇总器报错后封停为 `INCOMPLETE`；余五槽未启动。
