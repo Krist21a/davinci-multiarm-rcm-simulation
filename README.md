@@ -60,7 +60,9 @@ $id = [guid]::NewGuid().ToString('N')
 .\.venv\Scripts\python.exe -B scripts/tests/run_offline_suite.py --require-data --out "validation/safety/regressions_$id.json"
 ```
 
-全部 9,609 个 Git 外原始文件的逐文件哈希见 [raw_data_manifest_v1.json](config/data/raw_data_manifest_v1.json)；M7、M5-v4/M6 重放包尚未发布。另有 4 项测试读取冻结路径 `F:/davinci_m5_learn` 下的外部构建产物，不在数据包内，其他机器上仍会跳过。
+全部 9,609 个 Git 外原始文件的逐文件哈希见 [raw_data_manifest_v1.json](config/data/raw_data_manifest_v1.json)；有标记 M7 和 M5-v4/M6 的重放包已作为 [Zenodo 数据集 v1（DOI: 10.5281/zenodo.25055325）](https://doi.org/10.5281/zenodo.25055325) 公开发布，作者 Krist Abra，数据许可 CC BY 4.0；不含无标记模型或模拟器日志。另有 4 项测试读取冻结路径 `F:/davinci_m5_learn` 下的外部构建产物，不在数据包内，其他机器上仍会跳过。
+
+**公开下载实测：** 匿名下载 M7 包后，整包 SHA-256 和 1,694 个成员的哈希全部匹配。在干净的 `ba90bf1` 检出中只恢复第 11 区块的 146 个文件，重评分得到全固定、仅牵拉完成，仅调镜、联合策略未完成，与四份封存回执一致。[公开重放核验记录](validation/task/marked_bench_zenodo_public_replay_v1.json)。这不是重新运行全部 52 条轨迹，也未测试 M5-v4/M6 包的公开下载。
 
 [工程与场景搭建笔记](docs/DETAILS_zh.md) · [M5 光学终点演进](docs/M5_ENDPOINT.md) · [RGB-D 切缝分割实验](docs/VISIBLE_SLIT_TRAINING_zh.md)
 

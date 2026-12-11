@@ -39,6 +39,14 @@ $py = '.\.venv\Scripts\python.exe'
   clean checkout of `82be90c` with the two entry-point files added. All four
   scores matched. This did not test downloading the archives from Zenodo.
 
+  [Post-publication check](../validation/task/marked_bench_zenodo_public_replay_v1.json):
+  an anonymous download of the M7 ZIP (4,780,017,589 bytes, resumed using HTTP
+  ranges) matched its published SHA-256. All 1,694 members matched the manifest
+  derived from Git. With only block 11 restored onto a clean `ba90bf1` checkout,
+  the frozen scorer reproduced all four receipts, including the two failures.
+  No new trajectories were collected; the other 12 blocks and the M5-v4/M6
+  public download were not tested in this check.
+
 ## External artifacts on Windows
 
 The marked `list`, `report` and block replay do not need the markerless `F:` data
@@ -64,23 +72,22 @@ wrapper is forcibly killed, inspect `subst` before doing anything to `F:`.
 missing data. Without an alternate root the underlying offline runner keeps its
 ordinary fresh-clone skip behavior.
 
-## Zenodo handoff (not a published DOI)
+## Published replay dataset
 
-Deposit type: **Dataset**. Suggested title: *Marked hinge RGB-D and scorer
-sidecars for the da Vinci-style multi-arm simulation benchmark*. Version: `v1`.
-Use a single record with both archives, their `.sha256` files, the public
-`replay_npz_v1.json` and a dataset README. Link to the
-[frozen code/data inventory](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/82be90cdd8accf9ab358d6e52291da6e0bc5cb1e)
-and separately identify the code version containing the offline entry point
-when that version is public. Confirm dataset authorship, attribution and the
-data license before publishing; a source code license is not deposit metadata.
+Krist Abra (2026). *Marked hinge RGB-D and scorer sidecars for the da Vinci-style multi-arm simulation benchmark* (v1) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25055325
+
+Published 2026-12-11 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Use the version DOI above to cite these exact archive bytes. The [public record](https://zenodo.org/records/25055325)
+contains the two ZIP archives, their SHA-256 companions, `replay_npz_v1.json` and `DATASET_README.md`.
+Use [the pinned CLI revision](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/ba90bf177584477c6fe72f4d5d07d75176fe416e)
+for the replay commands. The data license does not relicense code or third-party assets.
 
 | Public archive | Members | What it adds to Git |
 | --- | ---: | --- |
 | `m7-marked-replay-public-v1.zip` | 1,694 | Raw M7 captures and scoring/review sidecars for 52 paired slots |
 | `marked-m5v4-m6-public-v1.zip` | 699 | Marked M5-v4/M6 archived arrays in the corresponding manifest group |
 
-These staged ZIP files were independently checked member by member against
+Before publication, these ZIP files were checked member by member against
 the derived manifest by the packer. Expected SHA-256 of the archive bytes
 (the identity of these particular packages, not a guarantee of bit-identical
 recompression):
