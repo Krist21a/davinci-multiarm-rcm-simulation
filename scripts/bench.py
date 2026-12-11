@@ -91,6 +91,11 @@ def command_fixed_identity(args):
     return subprocess.run([sys.executable, '-B', str(runner), '--run-registered-batch'], cwd=ROOT).returncode
 
 
+def command_fixed_identity_v2(args):
+    runner = SCRIPTS / 'task' / 'launch_marked_fixed_identity_v2.py'
+    return subprocess.run([sys.executable, '-B', str(runner), '--run-registered-batch'], cwd=ROOT).returncode
+
+
 def external_root_help():
     return ('directory corresponding to F:/davinci_m5_learn, not the F:/ drive root; '
             'defaults to the DAVINCI_M5_LEARN environment variable when the option is omitted')
@@ -139,6 +144,10 @@ def build_parser():
     identity.add_argument('--run-registered-batch', action='store_true', required=True,
                           help='debit the engineering budget and launch fresh dedicated simulations')
     identity.set_defaults(func=command_fixed_identity)
+    identity_v2 = run_subcommands.add_parser('fixed-identity-v2', help='launch the one-shot v2 engineering confirmation; up to 13 fresh simulations')
+    identity_v2.add_argument('--run-registered-batch', action='store_true', required=True,
+                             help='debit the engineering budget and launch fresh dedicated simulations')
+    identity_v2.set_defaults(func=command_fixed_identity_v2)
     return parser
 
 
