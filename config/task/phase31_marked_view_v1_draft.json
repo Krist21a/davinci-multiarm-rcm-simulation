@@ -1,0 +1,77 @@
+{
+  "id": "phase31_marked_view_v1_draft",
+  "status": "DRAFT_NOT_AUTHORIZED",
+  "signed_by_user": false,
+  "authorized_live_attempts": 0,
+  "question": "On the frozen marked hinge under persistent or moving occlusion, does closed-jaw receding-horizon ECM view planning increase verified completions relative to fixed view, with traction fixed in both arms?",
+  "scope": "One simulated specimen and the registered perturbation distribution only. Neither M6 nor M7 is reopened. No new data for this draft, no markerless, P2, relaxation, factorial, learned weights or insertion control.",
+  "sources": {
+    "frozen_code_commit": "457ca96294c3727cfbc2c518f5aa857d22f3f4e5",
+    "config/task/m7_marked_hinge_v1.json": "e7558ffc33bea133c0d51755433d4909b5763ea01d9b074614bb8f1f54224f1f",
+    "validation/task/m7_marked_hinge_v1/delivery_manifest.json": "34d4d606cfc42a528090676ee5da7b28c5d8056414256deb2e8aca123ea78dde",
+    "config/task/m6_hinge_dev_v1.json": "5a9093d1b896657c93182d6aa89545691fc6ca89f0797dcbe6e9fbdd10734caf",
+    "validation/task/m6_hinge_parallax_probe_v5_1/decision.json": "19c61505fea015de38b8df339a4e8a0b30f74ba259a73b473d1a3afd0248962c",
+    "validation/task/m6_hinge_parallax_probe_v5_2/clearance.json": "81015e32d883a1c946750c9db02fea4d5cf256fd701a6c749d38b499290efb53",
+    "validation/task/phase31_occlusion_evidence_v1.json": "8bffbbc7bbe39ebb99065df401176de9247be48bb50d9c28e8511803621132b6"
+  },
+  "candidate": {
+    "baseline": "The unchanged M7 fixed arm. Same preload, no optional tracking or active pull. Required correction stops if not acted on; recovery never bypasses a veto.",
+    "control_outside_occlusion": "Use the same fixed behavior on all non-foreground exposures. No optional tracking, no alternative edge recovery, no traction correction. Activate the new proposal only for an image-detected protected foreground conflict at a stationary closed hold, never for a scheduled tick, injected case or scorer state.",
+    "difference": "At the FIRST observed foreground threat, plan a sequence of bounded angular motions, scoring intermediate visibility and angular headroom as well as predicted terminal clearance. Reproject measured RGB-D support under calibrated rigid camera motion, not just a single image Jacobian or the historical last-step max-min probe. Execute only the first movement; discard the forecast and remeasure. No live search poses.",
+    "inputs": "Immutable optical planning packet: current work RGB-D/calibration, frozen measured foreground components and bank support, current marker pixels, and last valid marker rays transported only while cutter joints and closed hold are unchanged. Only measured encoder pose, fixed rig calibration, remaining correction count and guard permission accompany it. Never expose Port/world, obstacle handle/pose/motion clock, case/arm/seed/factor, hidden geometry, stored scoring arrays, structural prefix or target verdict as planning features.",
+    "seam": "New trusted finite optical proposal-index selector, outside the historical fixed-only cue enum. No arbitrary actuator target, action magnitude, actuator handle, insertion or lower-level command. Trusted executor rechecks finite bounded first yaw/pitch increment, legal headroom, unchanged cutter/closed hold and all original optical/mechanical gates. If new interface is unavailable, abstain; do not substitute REQUEST_GUARDED on the old identical proposal.",
+    "forecast": "Use measured near component pixel contours/depths (v5.1 sensor-edge rejection), transported three protected marker rays and current terminal bank. At each hypothetical pose reproject measured points with calibrated pinhole optics and known ECM kinematics. Protect the markers and entire projected bank hull. Clearance is the minimum pixel distance to observed near masks minus the inherited 10 px padding (overlap is nonpositive); no filling disoccluded rays as free space. Positive predicted slack is not observed clearance. Invalid measurement, clipped protected support, unobservable parallax, inconsistent transport or no directed threat => refuse, never sweep blindly.",
+    "search": "For each horizon prefix h=1..min(H,remaining) enumerate only virtual yaw/pitch increments with length 0.625 or 1.25 degrees and direction k*pi/4, k=0..7 in yaw,pitch order. No insertion, waiting or zero increments. Drop paths outside the live rig limits, projected bank/transported rays outside the inherited 64px image margin, any step without directed improvement (>=1 px predicted worst clearance relative to the preceding pose), or terminal slack <3 px above the unchanged 10 px padding. Maximize terminal worst slack, then minimum intermediate slack, then remaining minimum angular headroom, then minimize sum of angular lengths; exact ties: shorter path then lexicographic (radius index,k) sequence. Compute only on optical packet, never query the simulator for alternative poses.",
+    "versions_in_order": [
+      "V1: H=2, static measured foreground during forecast.",
+      "V2: H=3, otherwise identical. No extra actual steps.",
+      "V3: H=3, robust forecast. Use the worst clearance over static and constant observed residual image displacement paths. Residual = translation of the matching component centroid after compensating known ECM motion between the last two real exposures, extrapolated per guarded command. Associate by largest positive IoU after reprojection, refuse ambiguous ties or invalid depth. Without two associated closed-hold observations use only static forecast for this first move, never the motion label or a hidden velocity."
+    ],
+    "actual_release": "A movement is allowed only to obtain another exposure. A real fresh work exposure must meet unchanged marker/primary chart, no-threat, material support, mechanics and jaw gates before work resumes; a later fresh primary review is required for closure/withdrawal under the frozen FSM. Memory, pixel predictions and different exposures cannot authorize a cut. Retain original refusals on any failed gate."
+  },
+  "frozen_limits": {
+    "max_actual_ecm_updates_per_episode": 3,
+    "max_step_deg": 1.25,
+    "clearance_px": 10,
+    "edge_margin_px": 64,
+    "max_closures": 5,
+    "max_rcm_drift_m": 0.0005,
+    "insertion_change": false,
+    "active_pull": false,
+    "other_gates": "Inherit all M7/M6-v3/M5 protections, including actual rig joint/collision envelope, directional conditioning, closed-jaw/cutter hold, strain/tear and optical support deadband, late margin and the independent false-target check. No weakened or replaced gate."
+  },
+  "preflight_offline_only": "Before any launch seal code and schedule hashes. Replay read-only: all six M7 first blocked exposures (reference 011_work, blocked 012_work; duplicates by arm not replicates); on each require a finite legal directed first movement and terminal forecast with >=3px extra slack within remaining budget. Require actual observed terminal clearance for actual release, never counterfactual success. On the v5.2 registered last-step input retain its failed 2.746px prediction under the old law; the new path must meet the same >=3px extra margin on that input or the version does not launch. Check negative controls for cutter movement, invalid depth/no directed foreground, sensor-edge/blackout, exhausted budget, forged proposal, truth input absence, and all write-once/debit/fail-stop paths. If no preregistered version qualifies offline, close with zero live attempts.",
+  "design": {
+    "cases": ["occlusion_persistent", "occlusion_moving"],
+    "schedule_artifact": "config/task/phase31_marked_view_schedule_v1_draft.json",
+    "schedule_sha256": "381b717314888050e7394bf66919224db88c4ef5dd31e0fdfe1ee4d891f78b33",
+    "allocation_recipe": "Development: each seed 73131001..73131003 in ascending order, persistent then moving, candidate only; identical six inputs for each successive preregistered version. Confirmation: 20 distinct seeds 73132001..73132020 in ascending order, odd seed persistent, even moving. Each block uses a new scene for each arm. Factor in [0.85,1) = 0.85+0.15*u, u = leading 53 bits of SHA256(ASCII 'phase31:factor:<seed>:<case>') divided by 2^53. In each case rank its 10 confirmation seeds by SHA256(ASCII 'phase31:order:<seed>:<case>'), smallest first; lowest five candidate first, other five fixed first. Both arms receive identical challenge and timing law. No selecting seeds from observed outcomes.",
+    "matching": "Pre-injection scene, locked work/sidecar/move prefix and closed two-bite injection must match across both arms, as in frozen M7. Compare realized injection and shared time-indexed motion prefix, not position histories of equal length after interventions. Do not replace a fixed arm that stops before movement; report motion reached by arm. Once frozen, run confirmation exactly once and report per case and pooled; no benefit claim per case from a pooled result."
+  },
+  "proposed_caps": {
+    "development_versions": 3,
+    "development_attempts_per_version": 6,
+    "development_attempts_total": 18,
+    "confirmation_pairs": 20,
+    "confirmation_attempts": 40,
+    "total_live_attempts": 58,
+    "additional_live_diagnostics": 0
+  },
+  "budget_and_stops": "Exclusive budget debit before each launch, including failed starts and diagnostics; no reusing unused slots for another purpose. Never resume an ambiguously interrupted dispatch. On source/epoch mismatch, acquisition/scorer fault, cleanup failure, false target, open-jaw unsafe stop, truth or mechanical violation: stop batch immediately, preserve charged and unstarted slots. Safety violation or false target fails the current study; infrastructure/missing pairs is inconclusive, no retry. Ordinary closed optical refusal is a scored task failure, not an infrastructure fault. Stop development at the first complete qualifying version (>=2/6 verified successes, zero false targets/violations); otherwise advance only to the next specified version within cap. No development trajectory in confirmation. If all three fail or budget exhausted seal negative result. Confirmation needs separate user approval after candidate hash freeze; do not autolaunch.",
+  "primary_outcome": "Binary frozen M7 common_success: fresh primary TARGET(9), independently verified full/partial/prefix all 9, unchanged closed return, all applicable original gates, no false certificate. Camera exercise, visible markers or structural 9 alone is not success.",
+  "analysis": {
+    "unit": "One complete matched confirmation block, not a frame, seed replicate, movement or arm in isolation.",
+    "paired_rule": "W=candidate done/fixed not done; L=reverse; T=both equal. On all 20 complete pairs only, one-sided exact sign test conditional on W+L with equal directions under H0: p=sum(comb(W+L,k),k=W..W+L)/2^(W+L); p=1 with no discordance. Report W/T/L, counts of both types of ties, arm completions and paired difference (W-L)/20. No imputation, early efficacy peek, multiple candidate comparisons, or assuming fixed scores zero.",
+    "qualified_benefit": "One selected candidate; all 20 complete pairs, candidate >=6/20, zero false targets or safety/isolation violations in either arm, and exact p<0.05 with W>L. The absolute bar alone is not superiority. Interpretation limited to this simulated schedule under the paired-null symmetry assumption, not independent specimens.",
+    "secondary_descriptive": "Per case completed/attempted, false certificates, actual fresh reacquisitions, bounded requests/acceptances, final structural prefix and closed stop reason, actual movement reached, cleanup and unstarted slots. Counterfactual views and repeated exposures are not observations of completion."
+  },
+  "terminal_text": {
+    "no_offline_candidate": "No preregistered implementation passed the archived-frame/interface preflight; no live benefit demonstrated. Report versions and attempts actually spent.",
+    "development_failed_or_cap": "Within the registered cap no eligible version met the complete development gate. Report actual completed/attempted/unstarted; no confirmation or extra diagnostic round.",
+    "safety_failed": "Safety, truth isolation or false-target condition failed; halted at the named debit, without replacement or further launch.",
+    "incomplete": "A missing, unbound or unscorable slot prevents the registered comparison. Report the observed pairs and unstarted slots; no benefit conclusion.",
+    "confirmation_failed_or_cap": "The one complete confirmation batch produced candidate k/20, fixed j/20, W/T/L and p as observed; at least one registered benefit gate failed. Do not infer equivalence or rerun.",
+    "confirmation_passed": "On these registered occlusion pairs, candidate k/20 versus fixed j/20, W/T/L and exact one-sided p as observed, with zero false targets/violations. No generalization beyond this specimen and schedule."
+  },
+  "signoff": "Draft only. User approval, write-once ledger enforcement, offline gates, exact implementation/source/schedule pins and dedicated-lane readiness must precede any debit. Separate freeze and approval before confirmation. No automatic additional budget."
+}
