@@ -173,14 +173,17 @@ exception and are unknown. This does **not** verify any disturbed trajectory,
 nor replace the `INCOMPLETE` decision.
 [Nominal audit](../validation/task/marked_fixed_identity_v1/nominal_offline_audit.json)
 
+### Final fixed-arm confirmation (v2)
+
+[Registered at `9ccbf92`](../config/task/marked_fixed_identity_v2.json), before acquisition. The separate `fixed-identity-v2` dispatcher imported the runner outside `__main__` and wrote each adapter counter receipt before comparison. It reused the exact v1 fixed policy, adapter and identity comparator. The [decision](../validation/task/marked_fixed_identity_v2/decision.json) is `IDENTICAL`: all 13 recorded trajectories and normalized independent scorer receipts matched in schedule order, without retries. The nominal and three view-bias slots reached 9 mm; the six occlusion and three large-relaxation slots retained their respective closed refusals at 5 mm. This is completion in 4/13 tasks, not 13/13.
+
+There was one recorded adapter binding per slot. It held 30 optional tracking requests, refused six required view corrections and three support recoveries; no corrective camera or traction motions were issued. The runner verified 197 captures, 159 work sidecars and 38 review sidecars. The [evidence manifest](../validation/task/marked_fixed_identity_v2/evidence_manifest.json) binds the committed JSON; fresh NPZ files remain local. This is fixed-policy identity on one fixture, not an active-policy test, an efficacy result, or authorization for another batch.
+
 ## Research budget and next gate
 
 The public offline replay slice used **zero new simulations**. The separate
 identity v1 batch had a ceiling of 13 and hard-stopped after one. Unstarted
-slots are not a budget to spend after that stop. Another engineering version
-requires separate registration; none is authorized by this document. If two
-interface implementations fail to reproduce the frozen trace, retain the frozen
-runner as official. No `v1.0-rc` follows from the nominal evidence alone.
+slots are not a budget to spend after that stop. The separately registered v2 used exactly 13 additional attempts and is also sealed (14 total across v1 and v2); no third engineering batch is planned. The frozen M7 runner remains the reference. This result does not release a general-purpose plugin interface or a v1.0-rc.
 
 Before enabling **any** new research run, register the question, exact schedule,
 development/confirmation splits, scoring rule, attempt cap and terminal

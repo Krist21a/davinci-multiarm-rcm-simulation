@@ -46,7 +46,9 @@
 
 **第 2 阶段统一入口（离线）。** `.\.venv\Scripts\python.exe -B scripts/bench.py report` 从 Git 中 52 份经 SHA-256 绑定的封存回执重新汇总 M7 表，不读取原始图像。`score --block 11` 则用冻结评分器从该区块的原始帧和独立边表重算四种策略，保留失败。这两个命令都不启动仿真器。[命令、外部路径映射与 Zenodo 重放包说明](docs/MARKED_BENCH_V1.md)。
 
-**全固定策略接口（现场工程验证）。** 13 个登记区块中只启动了标称区块。现场闭环完成 9 mm 后，比较器报错，批次按规则封停为 `INCOMPLETE`。事后核验确认标称轨迹和评分回执与冻结记录一致；其余 12 个扰动区块未运行，不据此判定全固定接口通过。[批次判定](validation/task/marked_fixed_identity_v1/decision.json) · [标称轨迹核验](validation/task/marked_fixed_identity_v1/nominal_offline_audit.json)
+**全固定策略接口 v1（已封停）。** 13 个登记区块中只启动了标称区块。现场闭环完成 9 mm 后，比较器报错，批次按规则封停为 `INCOMPLETE`。事后核验确认标称轨迹和评分回执与冻结记录一致；其余 12 个扰动区块未运行，不据此判定全固定接口通过。[批次判定](validation/task/marked_fixed_identity_v1/decision.json) · [标称轨迹核验](validation/task/marked_fixed_identity_v1/nominal_offline_audit.json)
+
+**全固定策略接口 v2（独立工程确认）。** 不改策略、评分器或停机门槛，按原顺序新运行 13 条全固定轨迹。13/13 的记录轨迹和独立评分回执均与冻结基线一致；这不是 13 次任务成功。标称及三条视角偏置在 9 mm 完成（4/13）；六条遮挡和三条大幅松弛在 5 mm 闭钳拒绝（9/13）。[v2 判定](validation/task/marked_fixed_identity_v2/decision.json) · [证据清单](validation/task/marked_fixed_identity_v2/evidence_manifest.json)。这不改变历史 M7 的四策略对照结果。
 
 **跑离线回归。** 已配置的 Windows 环境使用 Python 3.13；精确依赖见 [requirements-lock.txt](requirements-lock.txt)。Lua 相关测试需要 Lua 5.4：本机可用 CoppeliaSim 的 `lua.dll`，否则用 `LUA_LIBRARY` 指向任一 Lua 5.4 动态库。以下 PowerShell 命令使用新文件名，避免覆盖封存报告；离线回归不等于重新运行 M7。缺少原始数据包或外部构建产物的测试会注明原因并跳过，不计为通过；加 `--require-data` 则缺少数据包文件即失败，加 `--require-external` 则缺少外部构建产物即失败。[GitHub Actions](.github/workflows/offline-suite.yml) 在每次推送时运行同一套件。
 
