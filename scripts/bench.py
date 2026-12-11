@@ -87,7 +87,7 @@ def command_run_offline(args):
 
 
 def command_fixed_identity(args):
-    runner = SCRIPTS / 'task' / 'marked_fixed_identity_v1.py'
+    runner = SCRIPTS / 'task' / 'launch_marked_fixed_identity.py'
     return subprocess.run([sys.executable, '-B', str(runner), '--run-registered-batch'], cwd=ROOT).returncode
 
 

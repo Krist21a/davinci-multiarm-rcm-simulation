@@ -1,7 +1,8 @@
 # Marked benchmark: offline entry point
 
-This first Phase 2 slice exposes **archived** results, not a new controller. It does
-not launch a simulator, accept a plugin policy, or authorize new data collection.
+The default commands expose **archived** results without launching a simulator.
+A separate, opt-in [fixed-policy engineering batch](#fixed-policy-interface) is sealed;
+it is not an open dispatcher for new policies, seeds or experiments.
 The specimen is a non-anatomical PBD sheet. A successful replay verifies a
 simulation record, not clinical safety and not M6/M7 acceptance.
 
@@ -131,21 +132,63 @@ manifest and verifies every member again after compression. The original
 [raw inventory](../config/data/raw_data_manifest_v1.json) remains authoritative
 for local archives including logs.
 
+## Fixed-policy interface
+
+The trusted Python [policy](../scripts/task/marked_policy_v1.py) implements
+`decide(cue: Cue) -> Action`. The adapter passes just one optical request category:
+`TRACKING`, `REQUIRED_VIEW` or `SUPPORT_DEFICIT`. It never passes the Port, scene,
+block, seed, structural score or a mutable observation dictionary. This is an API
+boundary for trusted code, not process isolation for untrusted plugins. There is
+no generic plugin loader or direct motion command. The cutter, closed review
+and guarded withdrawal remain with the frozen FSM. `HOLD` declines an optional
+tracking correction; it cannot turn a mandatory view/support correction into
+permission to continue. `REQUEST_GUARDED` can only request the existing control
+path; the fixed baseline always returns `HOLD`.
+
+The [protocol](../config/task/marked_fixed_identity_v1.json) was committed at
+`f0a4867` before launching the batch via `bench.py run fixed-identity
+--run-registered-batch`. The primary comparison hashes the entire recorded run
+after excluding its execution UUID, not just the final cut or the sequence of
+FSM states. The independently rescored receipts are also compared after checking
+their respective run-file hashes and excluding process-specific bookkeeping.
+
+**Registered result: INCOMPLETE.** One nominal slot was debited; 12 challenge
+slots were not started. After the fresh simulation and independent scoring
+succeeded, the installed ZMQ client had rebound `__main__.require` to its
+one-argument RPC helper. The comparison called it as a two-argument invariant
+check and stopped. No registered comparison completed; no slot was repeated.
+The [batch decision](../validation/task/marked_fixed_identity_v1/decision.json)
+counts only fully compared slots, not the nominal scorer's successful endpoint.
+The batch root is write-once. Do not move/delete it or resume v1. The CLI
+launcher now imports the frozen runner as a module, avoiding that name clash;
+this entry-point repair is not a new live verification.
+
+**Post-stop nominal check, no new acquisition.** Reading the retained run in
+a separate process found exactly one differing top-level field: `run_id`.
+The registered trajectory and normalized receipt hashes both matched. Each
+run's 23 raw frames, 23 scorer sidecars and both edge tables were rehashed.
+Both had four closures, 9 mm, closed return, and zero corrective camera/traction
+motions. Runtime adapter binding/cue counts were not persisted before the
+exception and are unknown. This does **not** verify any disturbed trajectory,
+nor replace the `INCOMPLETE` decision.
+[Nominal audit](../validation/task/marked_fixed_identity_v1/nominal_offline_audit.json)
+
 ## Research budget and next gate
 
-**New simulations in this slice: budget 0.** Reading captures is not a new
-trial. A live trace-identity check and a policy adapter are separate engineering
-deliverables; this read-only entry does not establish live identity or release
-a `v1.0-rc`. If two interface implementations fail to reproduce the frozen
-trace, retain the frozen runner as official and record the limitation.
+The public offline replay slice used **zero new simulations**. The separate
+identity v1 batch had a ceiling of 13 and hard-stopped after one. Unstarted
+slots are not a budget to spend after that stop. Another engineering version
+requires separate registration; none is authorized by this document. If two
+interface implementations fail to reproduce the frozen trace, retain the frozen
+runner as official. No `v1.0-rc` follows from the nominal evidence alone.
 
 Before enabling **any** new research run, register the question, exact schedule,
 development/confirmation splits, scoring rule, attempt cap and terminal
 conclusions. Debit a slot *before* launch; failed starts and diagnostics consume
 slots. At a cap or early-stop, seal the result including missing slots; no new
 diagnostic batch, replacement seed, relaxed threshold, or automatic extension.
-Future live dispatch must enforce the ledger; no such live dispatcher is
-exposed here. Neither Zenodo publication nor offline replay opens Phase 3,
+The fixed-only runner uses write-once pre-launch debits; future research
+dispatch must enforce its own ledger. Neither Zenodo publication nor the engineering batch opens Phase 3,
 markerless P2/Q4, or a signed acceptance gate.
 
 Working caps for the subsequent questions are recorded here so that a packaging
