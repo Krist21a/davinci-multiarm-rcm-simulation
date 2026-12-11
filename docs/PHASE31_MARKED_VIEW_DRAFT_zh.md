@@ -60,3 +60,5 @@ $out = Join-Path $env:TEMP ("phase31-evidence-" + [guid]::NewGuid() + ".json")
 | v5.2 原末步输入，同一参考帧、仅余一次修正 | 原算法的额外净空复算为 2.746 px；V1 最佳合规方向预测为 2.115 px，均低于必须额外保留的 3.0 px。两者都是预测值。 | 0/1，均未通过 |
 
 [封存回执](../validation/task/phase31_v1_optical_screen/decision.json)记录了七行，无缺失或运行错误；[登记记录](../validation/task/phase31_v1_optical_screen/registration.json)绑定源文件和判据。**V1 的结论是 `V1_NOT_QUALIFIED`，不是七条新轨迹失败。** 误签率、重获率与任务完成率均未测量。保持这一版第一步规则不变，单把静态预测从两步延长为三步也不会在这六帧生成可扩展的第一步；这是由搜索规则得出的推论，不是一次 V2 评估。不补跑 V1，不据此宣布所有主动调镜都不可行，也不自动进入 V2/V3 或现场。
+
+**后续处置：** [技术报告后记](TECHNICAL_REPORT_V0_zh.md#phase31-offline-closeout)给出 V2、V3 必要条件的推导。按当前草案停在离线筛查；两版未实现、未运行，不另计失败轨迹。
