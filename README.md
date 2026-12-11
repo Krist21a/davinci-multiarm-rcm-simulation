@@ -6,7 +6,7 @@
 
 **技术报告 v0：** [冻结基线、逐项证据与最短复现路径](docs/TECHNICAL_REPORT_V0_zh.md)。报告分别给出有标记任务完成率、策略接口的轨迹一致性，以及无标记检测未过门的原因。
 
-**下一项待签署的问题（3.1，仅有标记）：** [两类遮挡的失败证据与主动调镜协议草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。本次只核对历史数据，未批准新的仿真轨迹。
+**3.1 主动调镜（仅有标记）：** [旧失败证据与研究草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。V1 两步提议器的[离线预检](validation/task/phase31_v1_optical_screen/decision.json)为 `V1_NOT_QUALIFIED`：七个登记输入均未产生过门提议，未启动现场轨迹。
 
 ![三条 PSM 器械臂和一条 ECM 内窥镜臂的场景总览](docs/overview_si_instruments.png)
 
