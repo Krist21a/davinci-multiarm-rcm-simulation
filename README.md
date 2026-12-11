@@ -8,7 +8,7 @@
 
 **3.1 主动调镜（仅有标记）：** [旧失败证据与研究草案](docs/PHASE31_MARKED_VIEW_DRAFT_zh.md)。V1 两步提议器的[离线预检](validation/task/phase31_v1_optical_screen/decision.json)为 `V1_NOT_QUALIFIED`：七个登记输入均未产生过门提议，未启动现场轨迹。 [为何不启动 V2/V3](docs/TECHNICAL_REPORT_V0_zh.md#phase31-offline-closeout)。
 
-**3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)分别停于 9、7、5 mm，均未取得目标回执。[第三次牵拉候选](docs/PHASE32_TRACTION_DRAFT_zh.md)的[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)通过：三个 M7 输入上的第三步均减小，单列的 M6 成功参照指令不变。没有实际发出新动作或测量完成率。
+**3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)与[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)均保留。[新开发批](docs/PHASE32_TRACTION_DEV_V1_zh.md)首槽实际执行了较小的第三次牵拉，读到 `TARGET(9)` 并闭钳撤回，但后段工作视角误差超过冻结上限，未获核实完成。汇总器报错后封停为 `INCOMPLETE`；余五槽未启动。
 
 ![三条 PSM 器械臂和一条 ECM 内窥镜臂的场景总览](docs/overview_si_instruments.png)
 
