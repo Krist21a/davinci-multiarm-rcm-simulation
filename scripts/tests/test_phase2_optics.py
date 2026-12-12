@@ -2,7 +2,9 @@
 from dataclasses import replace
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -42,6 +44,51 @@ class PixelFootprint(unittest.TestCase):
         for f in (0., np.inf, -1.):
             with self.assertRaises(ValueError):
                 run.optics.candidate(g, f)
+
+
+class OpticalInterlock(unittest.TestCase):
+    def setUp(self):
+        self.io = Mock()
+        self.io.report = dict(mode='control', captures=dict(frame={}), clearances=[], input=dict(first_mm=3))
+        self.io.optics.phase = 'frame'
+        self.io.safe.return_value = True
+        self.io.closed.return_value = False
+        self.world = run.World(self.io, 9, audit.model())
+        v, h = np.eye(3)[1], np.eye(3)[0]
+        r = np.column_stack((h, np.cross(v, h), v))
+        bounds = [run.parent.v7.sweep_projection(r@p, run.parent.v7.unit(r@a), np.zeros(3), v)
+                  for p, a in self.world.model.blade_local()]
+        tip = np.array([0., 0., .06])
+        # Construct a 15 micrometre positive margin before the 30 micrometre image correction.
+        limit = tip+(max(bounds)+.0003+.000070+.000015)*v
+        self.chart = run.parent.v7.perception.WorkChart(7, tip, v, h, tip, limit)
+        self.io.capture.return_value = SimpleNamespace(rgb=None, depth=None, far=1., focal=1000.,
+                                                       tip=tip, jaw=v, hinge=h, tick=3, R=np.eye(3), t=np.zeros(3))
+
+    def test_sweep_interlock_refuses_before_sending_closure(self):
+        with patch.object(run.parent, 'observe', return_value=(self.chart, 'primary')):
+            p = self.world.work(False, 7)
+        self.assertAlmostEqual(self.io.report['captures']['frame']['pixel_m'], .000030)
+        with self.assertRaisesRegex(run.parent.v7.Refused, 'sweep envelope'):
+            self.world.close(p)
+        self.io.cut.assert_not_called()
+        self.assertAlmostEqual(self.io.report['clearances'][0]['room_m'], -.000015)
+
+    def test_observation_mode_keeps_the_unmodified_limit(self):
+        self.io.report['mode'] = 'observe'
+        with patch.object(run.parent, 'observe', return_value=(self.chart, 'primary')):
+            p = self.world.work(False, 7)
+        self.assertAlmostEqual(self.world.sweep_room(p), .000015)
+        self.assertFalse(self.io.report['captures']['frame']['applied'])
+
+    def test_marker_loss_does_not_fall_back_to_geometric_scoring(self):
+        self.io.capture.return_value.tip = None
+        with patch.object(run.parent, 'observe', return_value=(self.chart, 'primary')):
+            with self.assertRaisesRegex(run.parent.v7.Refused, 'missing chart or optical marker'):
+                self.world.current(self.world.work(False, 7))
+        self.io.work_estimate.assert_called_once_with(None)
+        self.io.move.assert_not_called()
+        self.io.cut.assert_not_called()
 
 
 class Evidence(unittest.TestCase):
