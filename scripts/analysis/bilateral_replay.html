@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>双钳牵拉与三臂剪切 · 关键帧回放</title>
+<style>
+:root{font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color-scheme:dark;--ink:#edf3f1;--quiet:#a5b5bc;--accent:#77e3c0;--edge:#30414b;--panel:#141f26;--bg:#0c1318}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink)}
+main{width:min(1210px,95%);margin:0 auto;padding:26px 0 34px}
+header,.top,.nav,.views,.controls,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.top,.row{justify-content:space-between}
+header{margin-bottom:22px}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(1.22rem,3vw,1.8rem);font-weight:600;letter-spacing:.02em}
+h2{font-size:1.15rem;font-weight:600}
+small,footer,.muted,label{color:var(--quiet);font-size:.85rem}
+.kicker{color:var(--accent);font-size:.74rem;font-weight:600;letter-spacing:.16em;margin-bottom:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 303px;gap:20px}
+figure,aside{min-width:0}
+figure{border-radius:14px;background:#141414;overflow:hidden;display:grid;align-content:start}
+img{display:block;width:100%;aspect-ratio:10/7;object-fit:contain;background:#141414}
+.controls,.nav{padding:12px 15px}
+.controls{border-top:1px solid #313131;background:#182329;flex-wrap:nowrap}
+button,select{font:inherit;font-size:.88rem;min-height:40px;padding:7px 13px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true],#toggle{color:#0c2723;background:var(--accent);border-color:var(--accent);font-weight:600}
+button:hover:not(:disabled),select:hover{border-color:var(--accent)}
+input{accent-color:var(--accent);min-width:30px;width:100%;flex:1}
+strong,time,output{font-variant-numeric:tabular-nums}
+time,output{font: .86rem Consolas,monospace;color:var(--accent)}
+aside{display:grid;gap:16px;align-content:start}
+section{padding:17px;background:var(--panel);border:1px solid var(--edge);border-radius:14px}
+.row{padding:8px 0;gap:6px}
+.row+.row{border-top:1px solid var(--edge)}
+.top{margin-bottom:12px}
+#title{margin-bottom:10px}
+#stage{font-size:.76rem;color:var(--accent)}
+#stageSelect{width:100%;margin-top:12px}
+#mode{max-width:100%}
+#position{white-space:nowrap}
+#views{min-height:40px}
+.note{font-size:.83rem;color:var(--quiet);margin-top:12px}
+footer{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-top:18px}
+code{overflow-wrap:anywhere;font-size:.78rem}
+@media(max-width:920px){.grid{grid-template-columns:1fr}aside{grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr))}main{max-width:740px}}
+@media(max-width:490px){.controls{flex-wrap:wrap;padding:10px 9px;gap:7px}.controls input{order:-1;flex-basis:100%;height:24px}button{min-height:44px;padding:7px 10px}.nav{padding:10px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><p class="kicker" lang="en">MULTI-ARM RCM &nbsp; / &nbsp; SIMULATION</p><h1>双钳牵拉与三臂剪切</h1></div>
+<label>工况　<select id="mode"></select></label>
+</header>
+<div class="grid">
+<figure>
+<img id="scene" alt="仿真画面">
+<div class="controls">
+<button id="toggle" type="button">播放</button>
+<button id="prev" type="button">上一步</button>
+<button id="next" type="button">下一步</button>
+<input id="scrub" type="range" min="0" aria-label="关键帧">
+<output id="position" for="scrub"></output>
+</div>
+<nav class="nav" id="views" aria-label="仿真相机"></nav>
+</figure>
+<aside>
+<section>
+<div class="top"><span id="stage"></span><time id="time"></time></div>
+<h2 id="title" aria-live="polite"></h2>
+<div class="row"><span class="muted">已完成剪切</span><strong id="cuts"></strong></div>
+<div class="row"><span class="muted">PSM1 双面接触点</span><strong id="left"></strong></div>
+<div class="row"><span class="muted">PSM3 双面接触点</span><strong id="right"></strong></div>
+<select id="stageSelect" aria-label="跳转到关键帧"></select>
+</section>
+<section>
+<h2>全程复核</h2>
+<p class="note">牵拉钳按 PSM1 / PSM3 排列</p>
+<div class="row"><span class="muted">预载跟随</span><strong id="pull"></strong></div>
+<div class="row"><span class="muted">稳定夹持最少深点</span><strong id="deep"></strong></div>
+<div class="row"><span class="muted">第四剪对准峰值</span><strong id="peak"></strong></div>
+<div class="row"><span class="muted">第四剪尖端误差</span><strong id="tip"></strong></div>
+<p class="note">深点需同时受上下钳面压缩，咬入至少 2.50 mm。统计初始稳定段与重抓后的保持段，松钳时请看上方实时接触点。预载跟随要求每侧至少 0.160 mm。第四剪偏移与尖端误差须分别小于 0.050 mm。</p>
+</section>
+</aside>
+</div>
+<footer>
+<span>合成试片 · 仿真坐标控制 · CoppeliaSim 原始关键帧，非等时播放</span>
+<code id="hash"></code>
+</footer>
+</main>
+<script type="application/json" id="records"><!--RUN_DATA--></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), records=JSON.parse($("records").textContent);
+let test, step=0, angle=0, timer=null;
+const aliases={
+  nominal:"正常牵拉",fresh_h_plus:"H · 正向试拉纠偏",fresh_h_minus:"H · 反向试拉纠偏",
+  trial_e_minus:"E · 反向滑移",near_e_minus:"E 邻域 · 反向滑移",near_f_plus:"F 邻域 · 空钳居中",
+  fresh_i_minus:"I · 第四剪修正",trial_f_plus:"F · 正向滑移"
+};
+const set=(id,value)=>{$(id).textContent=value};
+const pad=n=>String(n).padStart(2,"0");
+records.forEach((r,k)=>$("mode").add(new Option((aliases[r.name]||r.name)+(r.offset===null?"":"  "+(r.offset>0?"+":"")+r.offset+" mm"),k)));
+function view(k){
+  const f=test.frames[step], p=f.photos[k];
+  angle=k;
+  $("scene").alt=f.label+" · "+p.label;
+  $("scene").src=p.src;
+  for(const [i,b] of Array.from($("views").children).entries()) b.setAttribute("aria-pressed",String(i===k));
+}
+function stop(){clearInterval(timer);timer=null;set("toggle","播放")}
+function show(k){
+  const last=test.frames.length-1, previous=test.frames[step];
+  step=Math.max(0,Math.min(last,k));
+  const f=test.frames[step];
+  if(!previous||previous.photos[angle]?.label!==f.photos[angle]?.label)angle=0;
+  $("scrub").value=String(step);
+  $("stageSelect").value=String(step);
+  set("stage",f.section);set("title",f.label);set("time",f.seconds.toFixed(2)+" s");
+  set("position",pad(step+1)+" / "+pad(last+1));
+  set("cuts",f.cuts+" / 4");set("left",f.contacts[0]);set("right",f.contacts[1]);
+  $("views").replaceChildren();
+  f.photos.forEach((p,j)=>{
+    const b=document.createElement("button");
+    b.type="button";b.textContent=p.label;b.onclick=()=>view(j);
+    $("views").append(b);
+  });
+  view(angle);
+  $("prev").disabled=step===0;$("next").disabled=step===last;
+  if(step===last)stop();
+}
+function select(k){
+  stop();test=records[k];angle=0;step=0;
+  $("stageSelect").replaceChildren();
+  test.frames.forEach((f,j)=>$("stageSelect").add(new Option(pad(j+1)+"　"+f.label,j)));
+  $("scrub").max=test.frames.length-1;
+  set("pull",test.transport.map(x=>x.toFixed(4)).join(" / ")+" mm");
+  set("deep",test.deep.join(" / "));set("peak",test.peak.toFixed(5)+" mm");set("tip",test.tip.toFixed(5)+" mm");
+  set("hash","SHA-256  "+test.source.slice(0,16)+"…");show(0);
+}
+$("toggle").onclick=()=>{
+  if(timer!==null){stop();return}
+  if(step===test.frames.length-1)show(0);
+  set("toggle","暂停");timer=setInterval(()=>show(step+1),1450);
+};
+$("mode").onchange=e=>select(Number(e.target.value));
+$("stageSelect").onchange=e=>{stop();show(Number(e.target.value))};
+$("scrub").oninput=e=>{stop();show(Number(e.target.value))};
+$("prev").onclick=()=>{stop();show(step-1)};
+$("next").onclick=()=>{stop();show(step+1)};
+select(0);
+</script>
+</body>
+</html>

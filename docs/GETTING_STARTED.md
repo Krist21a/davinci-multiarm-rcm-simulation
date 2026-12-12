@@ -4,7 +4,7 @@
 
 在含有 `scripts/project.py` 的源码根目录运行 PowerShell。以下示例使用 Windows x64、Python 3.13，参考版本为 3.13.5。若系统里有多个 Python，先用 `python --version` 检查，或将命令中的 `python` 换为解释器的完整路径。
 
-Run PowerShell at the source root. Use Windows x64 and Python 3.13, preferably 3.13.5. The commands below do not start CoppeliaSim. Only an explicit `sim-python` command can run a simulator script through this launcher.
+Run PowerShell at the source root. Use Windows x64 and Python 3.13, preferably 3.13.5. Sections 1–5 cover offline work and configuration. The separate [three-arm demo](BILATERAL_DEMO_V2_zh.md) opens its own CoppeliaSim instances unless you pass `--verify-only`.
 
 ## 1. 只看记录 · Git-only checks
 
@@ -72,7 +72,7 @@ if (-not (Test-Path -LiteralPath project.local.toml)) {
 
 | Local key | Environment override | Scope |
 | --- | --- | --- |
-| `simulator_appdata` | `DAVINCI_SIM_APPDATA` | Sets `APPDATA` for the `sim-python` child process tree only |
+| `simulator_appdata` | `DAVINCI_SIM_APPDATA` | Sets `APPDATA` for the `sim-python` or live `demo` child process tree only |
 | `lua_library` | `LUA_LIBRARY` | Offline Lua tests |
 | `external_root` | `DAVINCI_M5_LEARN` | `test` and `check-external` |
 
@@ -124,3 +124,71 @@ flowchart TD
 | Historical evidence | [Protocols](../config), [receipts and decisions](../validation), [research reports](../docs) |
 
 Older study versions remain at their original paths because import locations and SHA-256 pins are part of their evidence. Add new experiments alongside the archives. Never rerun a collector in a sealed output directory.
+
+## 独立仿真演示 · Bilateral grasp
+
+完整演示请从 [Phase 2.15](BILATERAL_DEMO_V2_zh.md) 开始。以下命令在独立仿真器中运行正常牵拉和滑移重抓两组，生成带侧面近景的离线回放。最后一条命令从原始记录重新核验，不启动模拟器。
+
+Run the nominal and recovery cases in separate instances. Open `replay.html` in the new folder to inspect both jaws. The final command checks the full evidence and viewer offline. Use `milestone` in both commands for the eight-case repeat.
+
+```powershell
+$dir = Join-Path $env:TEMP ('three-arm-' + [guid]::NewGuid().ToString('N'))
+& .\.venv\Scripts\python.exe -B scripts/project.py demo --profile recovery --out $dir
+if ($LASTEXITCODE) { throw 'Inspect the trial evidence' }
+& .\.venv\Scripts\python.exe -B scripts/project.py demo --profile recovery --out $dir --verify-only
+if ($LASTEXITCODE) { throw 'Inspect the replay and raw files' }
+```
+
+### 分项检查 · Component studies
+
+[双钳抓持与牵拉](BILATERAL_GRIP_V1_zh.md)展示两把钳如何夹紧测试片、带动片边并松开。该入口单独启动 CoppeliaSim，输出钳口侧视图和逐步接触记录。
+
+The [bilateral grasp demo](BILATERAL_GRIP_V1_zh.md) runs in a separate CoppeliaSim instance. It uses opposing jaw meshes and a compressible contact layer on the uncut sheet. Archived tasks retain their original grasp model.
+
+继续运行 [Phase 2.2 三臂剪切](BILATERAL_CUT_V1_zh.md)可查看双钳牵拉、四次剪切、剪刀退回和双钳释放。该页附有独立的离线复核命令。
+
+The [three-arm cutting demo](BILATERAL_CUT_V1_zh.md) uses simulation coordinates to plan four strokes under bilateral traction. It includes an offline check of contact, seam damage and release.
+
+[Phase 2.3 双臂应变反馈](BILATERAL_TENSION_V1_zh.md)对比固定牵拉和剪刀退回后的动态牵拉，提供两组运行命令、逐步数据和离线复核方法。
+
+The [strain feedback comparison](BILATERAL_TENSION_V1_zh.md) contrasts fixed retraction with paired adjustments between cutting strokes. The report includes a reproducible two-run protocol and a per-step CSV.
+
+[Phase 2.4 滑移、脱落与重抓](BILATERAL_REGRASP_V1_zh.md)演示如何识别仍有接触的滑移、重新夹紧测试片并验证牵拉。另有一组在剪刀张开时触发脱落，检查系统能否停止。
+
+The [regrasp trials](BILATERAL_REGRASP_V1_zh.md) cover a nominal run, two single-arm disturbances at the entrance and a separate stop check with open blades.
+
+[Phase 2.5 抓持鲁棒性](BILATERAL_ROBUSTNESS_V1_zh.md)比较 12 组夹持与扰动工况，区分初次抓持失败、实际重抓表现和全程剪切结果。
+
+The [robustness screen](BILATERAL_ROBUSTNESS_V1_zh.md) varies entry depth, contact thickness, friction, slip direction and loss timing. The report distinguishes initial grip, recovery after each applied disturbance and completion across all twelve cases.
+
+[Phase 2.6 自适应抓持](BILATERAL_ADAPTIVE_V1_zh.md)用实测咬入深度和小幅试牵拉校正夹持，并分别复核重抓、剪切目标偏移和全程释放。
+
+The [adaptive grip study](BILATERAL_ADAPTIVE_V1_zh.md) checks measured bite depth and material motion before cutting. It reports regrasp, target drift and completion separately.
+
+[Phase 2.7 组合扰动](BILATERAL_COMBINED_V1_zh.md)固定上一版策略，交叉验证厚度、摩擦、进钳深度和滑移方向，并区分报警类别、重抓恢复与全程释放。
+
+The [combined disturbance study](BILATERAL_COMBINED_V1_zh.md) tests the fixed adaptive policy on 16 new combinations. It reports the four historical controls separately.
+
+[Phase 2.8 多点重抓](BILATERAL_MULTIPOINT_V1_zh.md)在相同组合上复核重抓落点、复合报警和剪切前定位，并逐帧统计两把钳的深处受压点。
+
+The [multipoint regrasp study](BILATERAL_MULTIPOINT_V1_zh.md) repeats the same combinations with geometry-guided re-entry and a pre-advance target check. It tracks deep contacts on both jaws through the final hold.
+
+[Phase 2.9 双钳持续抓持](BILATERAL_CONTINUOUS_V1_zh.md)分别核查扰动前与重抓后的深处受压点，记录两次第四剪停机，并单列未参与选参的工况。
+
+The [continuous grasp study](BILATERAL_CONTINUOUS_V1_zh.md) separates initial support from sustained contact after regrasp. It includes the two fourth-cut stops, held-out trials and a matched unloading experiment.
+
+[Phase 2.10 初始落点与双钳抓持](BILATERAL_INITIAL_V1_zh.md)从闭钳开始复核双面受压、预载跟随和滑移后的重新抓持，并分别报告第四剪定位、停机和释放。
+
+The [initial grasp study](BILATERAL_INITIAL_V1_zh.md) checks opposed contacts from closure through preload and again after regrasp. It separates fourth-cut targeting, stops and release from support quality.
+
+[Phase 2.11 牵拉前主动纠偏](BILATERAL_RESEAT_V1_zh.md)检查双钳闭合时的深处受压点，在原有预算内松钳重定位，并复核第四剪的目标回移和实测尖端误差。
+
+The [preload correction study](BILATERAL_RESEAT_V1_zh.md) checks both graspers before traction, tests one open-jaw reposition within the original budget and audits fourth-cut target motion and measured tip error.
+
+[Phase 2.12 双钳夹持余量与第四剪定位](BILATERAL_RESERVE_V1_zh.md)分别验证提前重抓、放慢减载及两者合用的效果。提前重抓增加了双面压缩余量，三种候选策略均未通过全部四组定位和释放检查。
+
+The [compression and fourth-cut study](BILATERAL_RESERVE_V1_zh.md) tests early repositioning and slower unloading separately and together. Repositioning increased compression at two deep contacts. No candidate met all four development cases.
+
+[Phase 2.13 试拉与支撑位置](BILATERAL_TRANSFER_V1_zh.md)对 8 种不同准备条件分别检查初始闭合、128 步预载和释放。[Phase 2.14 动态牵拉](BILATERAL_MOTION_V1_zh.md)保留第一轮的第四剪停机，第二轮复核推进方向和尖端误差。
+
+The [transfer study](BILATERAL_TRANSFER_V1_zh.md) checks eight preload conditions. The [motion study](BILATERAL_MOTION_V1_zh.md) retains the fourth-cut refusal and reports the subsequent paired trials.

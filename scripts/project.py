@@ -173,6 +173,13 @@ def main(argv=None):
     test.add_argument("--require-external", action="store_true")
     test.add_argument("--external-root", type=Path)
     test.add_argument("--out", type=Path)
+    demo = commands.add_parser("demo", help="run or audit the bilateral three-arm demonstration")
+    demo.add_argument("--profile", choices=("nominal", "recovery", "milestone"), default="nominal")
+    demo.add_argument("--out", type=Path, required=True, help="fresh output directory, or existing with --verify-only")
+    demo.add_argument("--workers", type=int, choices=range(1, 5), default=1)
+    demo.add_argument("--launch-simulator", type=Path)
+    demo.add_argument("--stage-dir", type=Path)
+    demo.add_argument("--verify-only", action="store_true", help="recheck saved evidence without a simulator")
     sim = commands.add_parser("sim-python", help="run an explicit Python command with local APPDATA")
     sim.add_argument("args", nargs=argparse.REMAINDER, help="-- SCRIPT [ARGS...] (uses the caller's Python)")
     args = parser.parse_args(argv)
@@ -184,6 +191,18 @@ def main(argv=None):
             return check_replay()
         if command == "restore":
             return restore_block(args.archive, args.block)
+        if command == "demo":
+            script = ROOT / "scripts/task/run_bilateral_demo_v2.py"
+            params = [sys.executable, "-B", str(script), "--profile", args.profile, "--out", str(args.out),
+                      "--workers", str(args.workers)]
+            if args.verify_only:
+                params.append("--verify-only")
+            else:
+                for flag, value in (("--launch-simulator", args.launch_simulator), ("--stage-dir", args.stage_dir)):
+                    if value is not None:
+                        params.extend([flag, str(value)])
+            env = child_environment("demo" if args.verify_only else "sim-python")
+            return subprocess.run(params, env=env).returncode
         env = child_environment(command)
         if command == "sim-python":
             tail = args.args[1:] if args.args[:1] == ["--"] else args.args
