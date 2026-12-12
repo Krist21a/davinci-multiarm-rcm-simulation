@@ -1,8 +1,37 @@
 # 达芬奇式多臂机器人：视觉停刀与协同切割仿真基准
 
+[English](README.en.md) · [34 秒双语演示](docs/media/marked-four-arm-replay.mp4) · [安装与架构](docs/GETTING_STARTED.md) · [研究预览说明](docs/RELEASE_0_9_0.md) · [技术报告](docs/TECHNICAL_REPORT_V0_zh.md) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
+
 在非解剖 PBD 测试片上，剪刀能否仅凭内窥镜图像判断切到了哪里？另外两条机械臂调节牵拉、内窥镜主动改变视角，能否让更多回合完成？本项目用 **CoppeliaSim Edu 4.10** 将这两个问题分开检验：控制器用当前光学证据决定是否继续，独立评分器再用测试片的结构边表核实切割终点。
 
 **目前结论：有标记方案已在指定试件上完成视觉停刀；主动调镜与牵拉的组合没有提高本轮配对完成率。无标记方案停在 Q3 开发评估，尚不能进入 Q4。** 这里的通过与失败只针对注册的仿真工况，不是临床安全或有效性结论。
+
+![三条 PSM 器械臂和一条 ECM 内窥镜臂的场景总览](docs/overview_si_instruments.png)
+
+## 第一次使用
+
+复现本版请使用 [v0.9.0 研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.9.0)。原始重放数据单独下载，查阅评分记录无需下载数据包。
+
+在包含 `scripts/project.py` 的版本根目录打开 PowerShell。以下示例假定 `python` 指向 Python 3.13。若已有项目虚拟环境，可将 `python` 换成 `.\.venv\Scripts\python.exe`。
+
+```powershell
+python -B scripts/project.py check-replay
+python -B scripts/project.py report
+```
+
+这两条命令仅使用标准库和仓库文件。第一条核对评分器依赖及回执，第二条重建 52 条记录的结果表。两者均不启动模拟器。预期联合策略相对全固定为 0 胜、11 平、1 负。
+
+| 目的 | 入口 | 所需环境 |
+| --- | --- | --- |
+| 查看场景 | 打开 [主场景](scenes/davinci_si_articulated_verified.ttt) | CoppeliaSim Edu 4.10 |
+| 安装或检查离线依赖 | `python -B scripts/project.py setup` | Python 3.13，新环境需联网或有缓存 |
+| 运行离线回归 | `python -B scripts/project.py test` | 锁定依赖和 Lua 5.4，缺失数据会单独标明 |
+| 从图像和结构记录复核第 11 组 | `python -B scripts/project.py score --block 11` | [M7 数据包及恢复步骤](docs/GETTING_STARTED.md#replay) |
+
+若本机需要独立的模拟器设置目录，使用 [本机配置模板](project.example.toml) 和 `sim-python` 入口。直接修改旧脚本会使冻结的 SHA-256 校验失败。研究进展以本页及[路线图](docs/DEVELOPMENT_ROADMAP_zh.md)为准。
+
+<details>
+<summary>近期实验记录与重放范围</summary>
 
 **技术报告 v0：** [冻结基线、逐项证据与最短复现路径](docs/TECHNICAL_REPORT_V0_zh.md)。报告分别给出有标记任务完成率、策略接口的轨迹一致性，以及无标记检测未过门的原因。
 
@@ -14,7 +43,7 @@
 
 **3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)与[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)均保留。[新开发批](docs/PHASE32_TRACTION_DEV_V1_zh.md)首槽实际执行了较小的第三次牵拉，读到 `TARGET(9)` 并闭钳撤回，但后段工作视角误差超过冻结上限，未获核实完成。汇总器报错后封停为 `INCOMPLETE`；余五槽未启动。
 
-![三条 PSM 器械臂和一条 ECM 内窥镜臂的场景总览](docs/overview_si_instruments.png)
+</details>
 
 ## 有标记基线：停刀与协同是两个结果
 

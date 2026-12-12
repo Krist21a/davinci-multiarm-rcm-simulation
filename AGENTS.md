@@ -4,11 +4,29 @@ CoppeliaSim da Vinci-style multi-arm simulation (3 PSM + ECM, software RCM, Endo
 PBD tissue cutting, task FSM). Research simulation, not a clinical system. Never claim clinical safety,
 fascia/NVB preservation, or measured tissue force (PBD strain is a model quantity).
 
+## Current entry points (2026-12-12)
+
+Use [the launcher guide](docs/GETTING_STARTED.md) and [release notes](docs/RELEASE_0_9_0.md).
+Read the historical development log below in date order. The marked hinge, the earlier
+M5b sheet and the markerless track have different protocols and acceptance criteria.
+
+- M5-v4 passed five registered marked cases. M6 v2 and v3 have different schedules.
+  M7 scored 52 trajectories, with 14 verified completions. In the 12 disturbed pairs,
+  both vs fixed yielded 0 wins, 11 ties and 1 loss. See [report v0](docs/TECHNICAL_REPORT_V0_zh.md).
+- The marked 3.1 screen closed without live trials. The 3.2 batch remains incomplete,
+  with one scored slot and zero verified completions. Do not resume sealed runs.
+- Markerless Q3 failed its development criteria. P2 is a candidate for screening only.
+  M3 remains blocked. Keep user-signed gates unchanged.
+
 ## Environment (Windows)
 
 - Bash/WSL is broken: use PowerShell. `rg` is not installed.
-- Python: `.venv\Scripts\python.exe` (Python 3.13.5, built with `C:\Users\Kuo\.local\bin\uv.exe` from
-  `requirements-build.txt`). The default system Python has no numpy/pip.
+- Use Python 3.13.5 and `scripts/project.py setup` for the locked offline environment.
+  Prefer `.venv\Scripts\python.exe` when present. Keep training in its separate environment.
+- Keep local paths in the ignored `project.local.toml` or the documented environment variables.
+  For a separately authorized simulator script, use the appropriate interpreter with
+  `-B scripts/project.py sim-python -- SCRIPT ARGS` to pass APPDATA to its process tree.
+  Never patch the environment into frozen scripts or regenerate pins merely to match local paths.
 - CoppeliaSim Edu 4.10.0: `C:\Program Files\CoppeliaRobotics\CoppeliaSimEdu`. If a headless RPC
   connection times out with the default profile, the dedicated settings profile and piped stdin in
   `scripts/tests/live_cut_safety_check.py --launch-simulator` worked for the review. Shut down the
@@ -18,9 +36,10 @@ fascia/NVB preservation, or measured tissue force (PBD strain is a model quantit
 
 ## Verification
 
-- Offline suite: `.venv\Scripts\python.exe scripts\tests\run_regressions.py` (241 tests at f21e865;
-  rewrites `validation/safety/regressions.json`). PowerShell may print exit code 1 because of stderr
-  wrapping; trust the `OK` / `regressions: True` line.
+- First run `.venv\Scripts\python.exe -B scripts/project.py check-replay` and `report`.
+  For offline regression use `scripts/project.py test` with the same interpreter. It generates
+  a fresh report path unless `--out` is given. Check exit status, failures, errors and skips.
+  The historical `run_regressions.py` can overwrite archived evidence when used without a path.
 - Fresh-clone offline suite: `.venv\Scripts\python.exe -B scripts\tests\run_offline_suite.py --out <fresh-report-path>`
   (`--out` is required). Missing repo-relative raw-bundle files and missing frozen external artifacts produce explicit
   skips. Use `--require-data` on a machine with the published offline-regression bundle; on the main machine also add
@@ -54,7 +73,7 @@ multi-arm coordination (M6) and a paired evaluation (M7). The tissue is a non-an
 Current S2-C development entry: [Q0 and Q1-Q7 plan](docs/S2C_Q_PLAN.md).
 P1a-P1e are sealed development studies; no endpoint certificate, D3 qualification, or M7 release follows from them.
 
-## Status (2026-11-20)
+## Historical development log starting 2026-11-20
 
 Done and committed: M1 foundation hardening, M2a 6-DOF tool-pose control (default
 `cut.align_mode = tool_pose`), M2b wrist-aware reachability, M4 shadow perception.
@@ -91,7 +110,7 @@ M5b cutter-arm visual servo (`cut.control_source = vision`; protocol `config/tas
 - v1.1 (`config/task/m5b_protocol_v1_1.json`): vision-mode RESUME/OCCLUDED -> CLEAR_VIEW when scissors and
   tissue are visible but the front is not (code `f21e865`, 241 regression tests green). Live runs NOT done.
 
-## Next work
+## Historical experiments and superseded proposals
 
 Indexed optical reference development now uses the retained row/column stations
 at columns 9 and 14 (`config/task/m5_indexed_reference_v1.json`), not an inferred

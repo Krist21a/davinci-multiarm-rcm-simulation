@@ -4,6 +4,14 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      replay_block_11:
+        type: boolean
+        description: "Download the 4.78 GB public M7 ZIP and rescore block 11"
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   offline-suite:
@@ -17,6 +25,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.13.5'
+
+      - name: Check M7 source hashes and archived receipts
+        run: python -B scripts/project.py check-replay
 
       - name: Install Python dependencies
         shell: pwsh
@@ -38,7 +49,7 @@ jobs:
       - name: Run offline suite
         shell: pwsh
         run: |
-          python -B scripts/tests/run_offline_suite.py --out "$env:RUNNER_TEMP/offline_suite.json"
+          python -B scripts/project.py test --out "$env:RUNNER_TEMP/offline_suite.json"
           exit $LASTEXITCODE
 
       - name: Publish failure annotations
@@ -73,3 +84,16 @@ jobs:
           name: offline-suite-report
           path: ${{ runner.temp }}/offline_suite.json
           if-no-files-found: warn
+
+      - name: Optional public M7 replay on a fresh Windows runner
+        if: github.event_name == 'workflow_dispatch' && inputs.replay_block_11
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'm7-marked-replay-public-v1.zip'
+          $url = 'https://zenodo.org/api/records/25055325/files/m7-marked-replay-public-v1.zip/content'
+          curl.exe --fail --location --retry 3 --silent --show-error --output $zip $url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/project.py restore --archive $zip --block 11
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/project.py score --block 11
+          exit $LASTEXITCODE
