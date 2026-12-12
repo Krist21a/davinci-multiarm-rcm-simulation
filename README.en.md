@@ -1,6 +1,6 @@
 # Visual stopping and coordinated cutting in a four-arm robot simulation
 
-[中文](README.md) · [34-second demo](docs/media/marked-four-arm-replay.mp4) · [Setup and architecture](docs/GETTING_STARTED.md) · [Preview notes](docs/RELEASE_0_9_0.md) · [Zenodo dataset](https://doi.org/10.5281/zenodo.25055325)
+[中文](README.md) · [Three-arm replay](docs/BILATERAL_DEMO_V2_zh.md) · [34-second demo](docs/media/marked-four-arm-replay.mp4) · [Setup and architecture](docs/GETTING_STARTED.md) · [Preview notes](docs/RELEASE_0_10_0.md) · [Zenodo dataset](https://doi.org/10.5281/zenodo.25055325)
 
 Can an endoscopic image establish that a deformable sheet has been cut far enough? When the view is obstructed or the sheet slackens, does active camera motion or bilateral retraction help the robot finish? This repository provides a CoppeliaSim Edu 4.10 scene, archived observations and a scorer for those questions.
 
@@ -12,7 +12,10 @@ Two patient-side manipulators (PSM1 and PSM3) retract a synthetic sheet. PSM2 ca
 
 ## Reproduce the comparison
 
-Start with [v0.9.0](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.9.0) to reproduce this release. The receipt report works without downloading the raw replay archives.
+Start with [v0.10.0](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0). Open the standalone `three-arm-replay.html` asset in a browser to inspect jaw contact and regrasp from several angles. The viewer uses Chinese labels.
+
+- The [mechanical replay](docs/BILATERAL_DEMO_V2_zh.md) reproduced all eight known cases. In [four new trials](docs/BILATERAL_HOLDOUT_V1_zh.md), two stopped at preload because the sheet did not follow PSM3 far enough.
+- The [marked visual controller](docs/PHASE2_VISUAL_zh.md) used a separate printed hinge fixture and passed six development runs with late views at 6, 7 and 8 mm. Integration with the opposed-jaw contact model remains open.
 
 Use PowerShell in a checkout containing `scripts/project.py`. The examples assume `python` selects Python 3.13. If you already have the project environment, you can use `.\.venv\Scripts\python.exe` instead.
 

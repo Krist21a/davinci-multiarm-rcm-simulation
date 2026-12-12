@@ -1,6 +1,6 @@
 # 上手与复现 · Setup and reproduction
 
-[中文首页](../README.md) · [English overview](../README.en.md) · [Release checklist](RELEASE_0_9_0.md)
+[中文首页](../README.md) · [English overview](../README.en.md) · [Release checklist](RELEASE_0_10_0.md)
 
 在含有 `scripts/project.py` 的源码根目录运行 PowerShell。以下示例使用 Windows x64、Python 3.13，参考版本为 3.13.5。若系统里有多个 Python，先用 `python --version` 检查，或将命令中的 `python` 换为解释器的完整路径。
 
@@ -138,6 +138,12 @@ if ($LASTEXITCODE) { throw 'Inspect the trial evidence' }
 & .\.venv\Scripts\python.exe -B scripts/project.py demo --profile recovery --out $dir --verify-only
 if ($LASTEXITCODE) { throw 'Inspect the replay and raw files' }
 ```
+
+### 图像闭环与独立工况 · Vision and new settings
+
+查看[有标记视觉批次](PHASE2_VISUAL_zh.md)的原图恢复、逐帧重算和实时运行命令。双钳另有[独立预载与滑移记录](BILATERAL_HOLDOUT_V1_zh.md)，其中 J 两组未通过。该机械试验保留了 0.160 mm 跟随门槛。
+
+The [marked camera trials](PHASE2_VISUAL_zh.md) use the printed hinge benchmark. The [separate mechanical trials](BILATERAL_HOLDOUT_V1_zh.md) use the unmarked sheet and opposed jaw contacts. Both J trials stopped at preload. Check the two sets of results separately.
 
 ### 分项检查 · Component studies
 

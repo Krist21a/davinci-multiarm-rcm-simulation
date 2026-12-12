@@ -1,6 +1,6 @@
 # 达芬奇式多臂机器人：视觉停刀与协同切割仿真基准
 
-[English](README.en.md) · [34 秒双语演示](docs/media/marked-four-arm-replay.mp4) · [安装与架构](docs/GETTING_STARTED.md) · [研究预览说明](docs/RELEASE_0_9_0.md) · [技术报告](docs/TECHNICAL_REPORT_V0_zh.md) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
+[English](README.en.md) · [三臂回放](docs/BILATERAL_DEMO_V2_zh.md) · [34 秒双语演示](docs/media/marked-four-arm-replay.mp4) · [安装与架构](docs/GETTING_STARTED.md) · [研究预览说明](docs/RELEASE_0_10_0.md) · [技术报告](docs/TECHNICAL_REPORT_V0_zh.md) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
 
 在非解剖 PBD 测试片上，剪刀能否仅凭内窥镜图像判断切到了哪里？另外两条机械臂调节牵拉、内窥镜主动改变视角，能否让更多回合完成？本项目用 **CoppeliaSim Edu 4.10** 将这两个问题分开检验：控制器用当前光学证据决定是否继续，独立评分器再用测试片的结构边表核实切割终点。
 
@@ -10,7 +10,10 @@
 
 ## 第一次使用
 
-复现本版请使用 [v0.9.0 研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.9.0)。原始重放数据单独下载，查阅评分记录无需下载数据包。
+复现本版请使用 [v0.10.0 研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0)。下载其中的 `three-arm-replay.html`，用浏览器打开即可从侧面和片边检查双钳，不需要安装仿真器。
+
+- [双钳牵拉和三臂剪切](docs/BILATERAL_DEMO_V2_zh.md)在 8 个已知工况全部复现。[4 个新工况](docs/BILATERAL_HOLDOUT_V1_zh.md)中有 2 个因 PSM3 跟随不足在预载阶段停止。
+- [有标记视觉闭环](docs/PHASE2_VISUAL_zh.md)另用印刷试片，覆盖 6、7、8 mm 后段观测。接入限位修正后，6 个开发工况全部通过。两项仿真分别验证，当前没有在双面接触模型中实现同一套视觉闭环。
 
 在包含 `scripts/project.py` 的版本根目录打开 PowerShell。以下示例假定 `python` 指向 Python 3.13。若已有项目虚拟环境，可将 `python` 换成 `.\.venv\Scripts\python.exe`。
 
