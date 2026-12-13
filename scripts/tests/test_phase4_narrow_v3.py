@@ -9,6 +9,34 @@ import phase4_narrow_v3 as timed
 
 
 class Schedule(unittest.TestCase):
+    def test_selection_before_development_evaluation(self):
+        home = timed.HOME
+        self.assertEqual(timed.sha(home/'calibration-receipt.json'),
+                         '86422c49f33517ad451ae6f7d545ec3f2c25c0c37526d2f13689a7126e6774e5')
+        doc = timed.read(home/'calibration-receipt.json')
+        self.assertEqual(doc['result'],timed.sha(home/'calibration.json'))
+        self.assertEqual(doc['parent'],timed.sha(home/'train.json'))
+        self.assertEqual(doc['mechanical']['episodes'],128)
+        self.assertTrue(doc['physical_coverage'] and doc['ready'])
+        with timed.revision(timed.sha(timed.PLAN)):
+            selected = timed.models.bundle(home/'calibration.json','selected')
+        self.assertEqual(selected['models'],timed.read(home/'train.json')['models'])
+        self.assertEqual(selected['selection'],doc['selection'])
+        self.assertEqual(doc['selection']['variant'],'previous_current')
+        self.assertEqual(doc['selection']['limits'],dict(approach=.321,distal=.145))
+        self.assertEqual(doc['selection']['line'],timed.read(home/'train.json')['line'])
+        for name,alternative in doc['alternatives'].items():
+            candidate = selected['candidates'][name]
+            self.assertEqual(alternative['settings'],candidate['selection'])
+            self.assertEqual(alternative['bands'],candidate['summary']['bands'])
+            self.assertEqual(len(candidate['summary']['cases']),128)
+            for item in alternative['bands']:
+                self.assertTrue(item['passed'])
+                self.assertEqual(item['all']['confusion']['PARTIAL']['head']['partial'],16)
+                self.assertEqual(item['all']['confusion']['FULL']['target'],16)
+        self.assertGreater(doc['alternatives']['previous_current']['margin'],
+                           doc['alternatives']['current']['margin'])
+
     def test_frozen_training_receipt(self):
         home = timed.HOME
         pin = 'a84bd184f5813a261fab46a837c41bf7e78dc5e275a50b21e88390225b59aab4'
