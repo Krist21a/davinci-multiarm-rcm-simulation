@@ -9,6 +9,20 @@ import phase4_narrow_v3 as timed
 
 
 class Schedule(unittest.TestCase):
+    def test_incomplete_evaluation_stays_unscored(self):
+        file = timed.HOME/'stop.json'
+        self.assertEqual(timed.sha(file),'4e1a7e120dc32d6d04ff7ebd3bcd95c67d1be40b9effd6aaaf1ab85d8ec4adb7')
+        data = timed.read(file)
+        self.assertEqual(data['schedule'],timed.sha(timed.PLAN))
+        self.assertEqual(data['predecessor'],timed.sha(timed.HOME/'calibration.json'))
+        self.assertEqual(data['source'],timed.sha(ROOT/'scripts/analysis/phase4_narrow_eval_stop.py'))
+        self.assertFalse(any(data[k] for k in ('complete','predictions','scoring','qualified','online')))
+        ids = timed.acquisition.cohort(timed.read(timed.PLAN),'evaluation')
+        self.assertEqual(list(data['files']),[f'family_{i:03d}' for i in ids[:17]])
+        self.assertEqual(sum(len(d['outcomes']) for d in data['files'].values()),136)
+        self.assertEqual(sum(sum(x['shutters'].values()) for x in data['files'].values()),1344)
+        self.assertEqual(data['never_started'],120)
+
     def test_selection_before_development_evaluation(self):
         home = timed.HOME
         self.assertEqual(timed.sha(home/'calibration-receipt.json'),
