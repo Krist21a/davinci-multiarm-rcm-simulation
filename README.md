@@ -74,7 +74,7 @@ python -B scripts/project.py report
 
 现有证据也不支持放宽入口门限。在 11 对已释放的训练／标定参考中，没有一对在距入口中心 2 像素以内同时具备足够的留出深度观测，无法据此判断中心平面预测是否准确。[入口留出验证](validation/task/markerless_stage2_v1/s2q3_entry_near_v1/decision.json) 的结论是 `NEAR_COVERAGE_LIMITED`，不是修订版通过。
 
-**[Phase 4 已启动](docs/PHASE4_MARKERLESS_zh.md)**。已复核 256 个无标记开发回合的存档。下一步先筛查 P2 备选试片的未切加载、抓持和进退可达性，再检查末端连接是否能在复核视角分辨。P2 尚未替代原试片，Q4 尚未启动。[阶段一封存](docs/MARKERLESS_STAGE1_CLOSEOUT_zh.md) · [Q 路线与备选条件](docs/S2C_Q_PLAN.md)
+**[Phase 4 进行中](docs/PHASE4_MARKERLESS_zh.md)**。已复核 256 个无标记开发回合的存档。两组未切对照均通过机械筛查，各组原片与 P2 的 278 步加载和运动记录一致。下一步优先检查无孔素面试片的刀尖定位和残留连接。Q4 尚未启动。[阶段一封存](docs/MARKERLESS_STAGE1_CLOSEOUT_zh.md) · [Q 路线与备选条件](docs/S2C_Q_PLAN.md)
 
 ## 系统和研究边界
 

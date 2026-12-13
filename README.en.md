@@ -55,7 +55,7 @@ The table counts verified completions per scored slot. The nominal block is excl
 
 **Markerless development remains at Q3.** The combined rule issued no targets on 128 partially cut endpoints. At the 0.5 mm guide setting, the detector alone called 2/32 partial endpoints complete and recognized only 23/32 complete endpoints, below the required 26/32. A separate optical check blocked both incorrect calls. Q4 remains pending. [Q3 decision](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json) · [Qualification criteria](docs/S2C_Q_PLAN.md)
 
-The [Phase 4 plan](docs/PHASE4_MARKERLESS_zh.md) starts with a check of 256 archived development episodes. The next step is to screen the P2 candidate for load response, grasp retention and reachability before testing its visibility.
+The [Phase 4 plan](docs/PHASE4_MARKERLESS_zh.md) covers 256 archived development episodes and two matched uncut comparisons. Stock and P2 surfaces retained identical motion and support histories over 278 steps per trial. Markerless optical development prioritizes the plain, unperforated stock sheet.
 
 **Subsequent marked studies.** No proposed camera action qualified on the [seven archived inputs](validation/task/phase31_v1_optical_screen/decision.json). In the [incomplete traction batch](validation/task/phase32_receipt_summary_v2.json), one trial reached 9 mm and returned, but exceeded the registered late error limit. Five slots were never run. These studies leave M7 unchanged.
 
