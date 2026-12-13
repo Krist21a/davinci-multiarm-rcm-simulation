@@ -53,7 +53,9 @@ For optical and structural rescoring, [restore one block](docs/GETTING_STARTED.m
 
 The table counts verified completions per scored slot. The nominal block is excluded from paired comparisons. All 14 issued targets agreed with the independent structure check. The three seeds varied disturbances on one specimen. This comparison found no completion advantage for the combined rule and does not establish general reliability. In a separate engineering check the [fixed interface](validation/task/marked_fixed_identity_v2/decision.json) matched 13/13 trajectories, including nine refusals.
 
-**Markerless development remains at Q3.** The combined rule issued no targets on 128 partially cut endpoints. At the 0.5 mm guide setting, the detector alone called 2/32 partial endpoints complete and recognized only 23/32 complete endpoints, below the required 26/32. A separate optical check blocked both incorrect calls. Q4 remains pending. [Q3 decision](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json) · [Next steps](docs/S2C_Q_PLAN.md)
+**Markerless development remains at Q3.** The combined rule issued no targets on 128 partially cut endpoints. At the 0.5 mm guide setting, the detector alone called 2/32 partial endpoints complete and recognized only 23/32 complete endpoints, below the required 26/32. A separate optical check blocked both incorrect calls. Q4 remains pending. [Q3 decision](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json) · [Qualification criteria](docs/S2C_Q_PLAN.md)
+
+The [Phase 4 plan](docs/PHASE4_MARKERLESS_zh.md) starts with a check of 256 archived development episodes. The next step is to screen the P2 candidate for load response, grasp retention and reachability before testing its visibility.
 
 **Subsequent marked studies.** No proposed camera action qualified on the [seven archived inputs](validation/task/phase31_v1_optical_screen/decision.json). In the [incomplete traction batch](validation/task/phase32_receipt_summary_v2.json), one trial reached 9 mm and returned, but exceeded the registered late error limit. Five slots were never run. These studies leave M7 unchanged.
 
