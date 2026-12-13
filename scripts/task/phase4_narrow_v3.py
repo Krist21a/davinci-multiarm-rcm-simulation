@@ -15,6 +15,7 @@ import phase4_stroke_check as physical
 SPEC = ROOT/'config/learn/phase4_narrow_development_v3.json'
 HOME = ROOT/'validation/task/phase4_narrow_development_v3'
 PROOF = ROOT/'validation/task/phase4_stroke_clock_v1'
+DRY = ROOT/'validation/task/phase4_narrow_v3_prelaunch/schedule.json'
 PLAN = HOME/'schedule.json'
 FIT = HOME/'fit.json'
 BASE = 4170000
@@ -51,7 +52,9 @@ def roster():
           and all(lo>=BASE+768 or hi<=BASE for lo,hi in spans),'insufficient data or seed overlap')
     check({k:len(acquisition.cohort(dict(jobs=jobs),k)) for k in models.GROUP}
           ==config['families']==old['families'],'cohort changed')
-    return dict(status='REGISTERED_TIMED_NARROW_DEVELOPMENT_ONLY',protocol=config,
+    check(sha(DRY)=='d6dfdf32dbc348850ad94951c258d6a5e4ac9bc02e7bba2bea2c25263d08d193' and jobs==read(DRY)['jobs'],
+          'dry-run inventory changed')
+    return dict(status='REGISTERED_TIMED_NARROW_DEVELOPMENT_ONLY',protocol=config,preview=sha(DRY),
                 inherited=old['inherited'],families=config['families'],sources=files,jobs=jobs,
                 old_loads_excluded=len(prior),seed_conflicts=0)
 
@@ -69,7 +72,7 @@ def template(build,height):
     for part,field in (('source','acquisition_sources'),('mechanical','mechanical_sources')):
         check(all(batch[field][k]==h==sha(ROOT/k) for k,h in plan[part].items()),'changed fixture')
     check([batch[k]['dll_sha256'] for k in ('build','height')]==plan['kernels'],'kernel mismatch')
-    src = [SPEC,second.PLAN,second.PARENT,second.INHERITED,PROOF/'summary.json',PROOF/'plan.json',
+    src = [SPEC,DRY,second.PLAN,second.PARENT,second.INHERITED,PROOF/'summary.json',PROOF/'plan.json',
            PROOF/'lock.json',*EXTRA,Path(dev.__file__),Path(stream.__file__)]
     pins = models.sources()
     pins.pop(FIT.relative_to(ROOT).as_posix(),None)
@@ -151,6 +154,16 @@ def revision(pin):
 def run(a):
     if a.action=='register':
         return register(a.build,a.height)
+    if a.action=='verify':
+        with revision(a.pin):
+            reg = checked(a.build,a.height)
+            ids = acquisition.cohort(reg,a.split)
+            batch = family_plan(a.build,a.height,reg,ids[0])
+            check(acquisition.REGISTER==audit.PLAN==blind.PLAN==PLAN and models.SPEC==FIT
+                  and batch['schedule_sha256']==sha(PLAN)==a.pin==models.PIN==blind.PIN
+                  ==audit.PIN==release.PIN==cohort.PIN==stream.PIN,'inconsistent launch bindings')
+            print('verified',sha(PLAN),a.split,len(ids),batch['probes']['probe_0_0'])
+        return
     if a.action=='receipt':
         import phase4_narrow_receipt as evidence
         with revision(a.pin),patch.object(evidence,'live',sys.modules[__name__]):
