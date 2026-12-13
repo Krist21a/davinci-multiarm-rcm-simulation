@@ -9,6 +9,27 @@ import phase4_narrow_v2 as second
 
 
 class Revision(unittest.TestCase):
+    def test_training_stop_retains_entire_incomplete_family(self):
+        path = second.HOME/'stop.json'
+        self.assertEqual(second.sha(path),'6da2cb20a7d530910503141e0c59655ffcdd52dfe346c7e64e8d36e39ddb23c3')
+        doc = second.read(path)
+        self.assertEqual(doc['schedule'],second.sha(second.PLAN))
+        for field,name in [('source','phase4_narrow_v2_stop.py'),('verifier','phase4_narrow_receipt.py')]:
+            self.assertEqual(doc[field],second.sha(ROOT/'scripts/analysis'/name))
+        self.assertFalse(any(doc[k] for k in ('complete','fit','calibration','evaluation','qualified','online')))
+        self.assertEqual(list(doc['earlier']),[f'family_{i:03d}' for i in range(0,18,2)])
+        self.assertEqual(doc['interrupted'],18)
+        self.assertEqual(doc['mechanical']['episodes'],72)
+        self.assertEqual(list(doc['cases']),second.blind.NAMES)
+        self.assertFalse(any(c['eligible'] for c in doc['cases'].values()))
+        issues = [c['motion'] for c in doc['cases'].values() if c['status']=='rejected']
+        self.assertEqual(len(issues),4)
+        for m in issues:
+            self.assertLess(m['opening_um'],50.)
+            self.assertLessEqual(m['adjust_um'],12.5+1e-6)
+            self.assertGreaterEqual(m['residual_um'],50.)
+            self.assertEqual(len(m['displacement_uvn_um']),16)
+
     def test_measured_fixture_evidence(self):
         proof = second.PROOF
         self.assertEqual(second.sha(proof/'refresh.json'),second.read(second.SPEC)['preflight'])
