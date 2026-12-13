@@ -9,6 +9,40 @@ import phase4_narrow_evaluation as run
 
 
 class Evaluation(unittest.TestCase):
+    def test_terminal_evidence_from_the_reserved_fixture(self):
+        root = run.HOME
+        self.assertEqual(run.sha(root/'summary.json'),'815ec984645ba2a057924598b73f4d118141edd39e81be34cbb4da74b8076204')
+        doc = run.read(root/'summary.json')
+        self.assertEqual(doc['model'],run.sha(run.MODEL))
+        self.assertEqual(doc['selection'],run.read(run.MODEL)['selection'])
+        self.assertEqual(doc['source'],run.sha(Path(run.__file__)))
+        self.assertEqual(doc['schedule'],run.sha(run.PLAN))
+        self.assertEqual(doc['scoring'],run.sha(root/'audit.json'))
+        self.assertEqual(doc['predictions'],run.sha(root/'lock.json'))
+        self.assertEqual(run.read(root/'audit.json')['lock'],doc['predictions'])
+        self.assertEqual(run.read(root/'finish.json'),dict(start=run.sha(root/'start.json'),chain=doc['acquisition']))
+        self.assertEqual(run.read(root/'start.json')['model'],doc['model'])
+        self.assertTrue(doc['passed'] and doc['physical_coverage'] and doc['optical_criteria'])
+        self.assertFalse(doc['qualification'] or doc['online'])
+        self.assertEqual(doc['mechanical']['support_steps'],256*672)
+        self.assertEqual(len(doc['cases']),256)
+        self.assertEqual(len({r['key'] for r in doc['cases']}),256)
+        for j,band in enumerate(doc['bands']):
+            cases = [r for r in doc['cases'] if r['band']==j]
+            self.assertEqual(band['all'],run.models.totals(cases))
+            self.assertEqual(band['matched'],run.models.totals([r for r in cases if r['matched']]))
+            self.assertEqual(len(cases),64)
+            self.assertEqual(band['all']['worst_ms'],max(r['worst_ms'] for r in cases))
+            self.assertLessEqual(band['all']['worst_ms'],200)
+            self.assertEqual(band['all']['confusion']['PARTIAL']['head']['partial'],32)
+            self.assertEqual(band['all']['confusion']['PARTIAL']['target'],0)
+            self.assertEqual(band['all']['confusion']['FULL']['target'],32)
+            self.assertTrue(all(t['matched'] and t['history'] for t in cases))
+            for row in cases:
+                if row['candidate']:
+                    lo,hi = row['bounds_mm']
+                    self.assertTrue(8.5<lo<=9<=hi<10.5 and hi-lo<=.50)
+
     def test_sealed_model_and_new_cases(self):
         self.assertEqual(run.sha(run.PLAN),'68e196e49ce27a19db0b6166e8bfd486f8d5c1bf1fd3b1d3679c8b9501463bb9')
         run.proof()
