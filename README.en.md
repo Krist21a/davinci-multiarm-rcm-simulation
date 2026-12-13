@@ -4,6 +4,8 @@
 
 Can an endoscopic image establish that a deformable sheet has been cut far enough? When the view is obstructed or the sheet slackens, does active camera motion or bilateral retraction help the robot finish? This repository provides a CoppeliaSim Edu 4.10 scene, archived observations and a scorer for those questions.
 
+**Development branch.** The [Phase 3 nine-row trial](docs/PHASE3_CLOSED_LOOP_zh.md) passed in all four runs across two marked coupon preparations. Both graspers held the sheet during four visually guided cuts. A fresh optical decision authorized closed withdrawal before both graspers released. Fixed and feedback retraction each completed two of two runs.
+
 ![Three instrument arms and one endoscope arm in the simulation](docs/overview_si_instruments.png)
 
 Two patient-side manipulators (PSM1 and PSM3) retract a synthetic sheet. PSM2 carries the scissors. The endoscopic camera manipulator (ECM) provides working and review views. Software remote-center-of-motion constraints, articulated wrists, collision checks and a task state machine govern motion.
