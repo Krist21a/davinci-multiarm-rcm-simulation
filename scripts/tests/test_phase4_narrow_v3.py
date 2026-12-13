@@ -9,6 +9,28 @@ import phase4_narrow_v3 as timed
 
 
 class Schedule(unittest.TestCase):
+    def test_frozen_training_receipt(self):
+        home = timed.HOME
+        pin = 'a84bd184f5813a261fab46a837c41bf7e78dc5e275a50b21e88390225b59aab4'
+        self.assertEqual(timed.sha(home/'train-receipt.json'),pin)
+        result = timed.read(home/'train-receipt.json')
+        self.assertEqual(result['source'],timed.sha(ROOT/'scripts/analysis/phase4_narrow_receipt.py'))
+        self.assertEqual(result['result'],timed.sha(home/'train.json'))
+        self.assertEqual(result['fit_spec'],timed.sha(timed.FIT))
+        self.assertTrue(result['ready'] and result['physical_coverage'])
+        self.assertFalse(result['qualification'] or result['online'])
+        with timed.revision(timed.sha(timed.PLAN)):
+            model = timed.models.bundle(home/'train.json','fit')
+        for k in ('predictions','audits','physical','eligible_pairs','line','chord_observations'):
+            self.assertEqual(result[k],model[k])
+        self.assertEqual(result['eligible_pairs'],[48]*4)
+        self.assertEqual(result['chord_observations'],1344)
+        self.assertGreaterEqual(min(result['min_node_separation_mm']),.001)
+        self.assertEqual(result['mechanical']['wall_correct'],1920)
+        self.assertEqual(result['mechanical']['support_steps'],384*672)
+        self.assertLess(result['mechanical']['peak']['pre_um'],50.)
+        self.assertEqual(set(model['models']),set(timed.models.optics.NAMES))
+
     def test_no_preview_substitutions_or_reuse(self):
         plan = timed.read(timed.PLAN)
         self.assertEqual(timed.sha(timed.PLAN),'5ff58c6123ed7f4d3cbf4f6bbe6a235f4dc386dae3aa292aac33ab8ee4eeb558')
