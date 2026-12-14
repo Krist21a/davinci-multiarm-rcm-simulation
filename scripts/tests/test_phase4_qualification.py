@@ -18,6 +18,26 @@ def cases():
 
 
 class Qualification(unittest.TestCase):
+    def test_failed_qualification_is_retained(self):
+        d = q.HOME
+        s = q.read(d/'summary.json')
+        self.assertEqual(q.sha(d/'summary.json'),'4f11f4727b64ef307bbb4c7babfc9d2b673c6b91fe3563d05318d12f6da70c86')
+        self.assertEqual(s['status'],'FAIL')
+        self.assertTrue(s['physical_coverage'] and not s['qualification'] and not s['online'])
+        self.assertEqual(s['schedule'],q.sha(d/'schedule.json'))
+        self.assertEqual(s['scoring'],q.sha(d/'audit.json'))
+        self.assertEqual(s['predictions'],q.sha(d/'lock.json'))
+        self.assertEqual(q.read(d/'finish.json')['start'],q.sha(d/'start.json'))
+        self.assertEqual(s['bands'],[q.scoring.band_result(s['cases'],j) for j in range(4)])
+        self.assertEqual([b['misses'] for b in s['bands']],[1,2,3,0])
+        self.assertEqual(s['mechanical']['support_steps'],1075200)
+        self.assertEqual(q.sha(d/'refusals.json'),'d0bdb6acb7b369185d6150fce73e84e2c66dd5ec5588fa83e39941bbc6ea35a1')
+        report = q.read(d/'refusals.json')
+        self.assertEqual(report['source'],q.sha(ROOT/'scripts/analysis/phase4_qualification_refusals.py'))
+        self.assertEqual(report['summary'],q.sha(d/'summary.json'))
+        self.assertEqual(sum(x.get('difference_mm',0)>.45 for x in report['rows']),6)
+        self.assertEqual(sum(x.get('bounds_mm',[0,10])[1]<9 for x in report['rows']),2)
+
     def test_registered_run(self):
         self.assertEqual(q.sha(q.PLAN),'74cad9c834751e9c26a72470a11104ddcb1b724d366547edc8f8a6c7fb11ca65')
         reg = q.read(q.PLAN)
