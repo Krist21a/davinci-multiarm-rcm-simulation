@@ -23,10 +23,10 @@ def bank(axis,u,d,ends,good,depth):
     # A low-order fit for longitudinal curvature and lateral tilt.
     h = t-1.
     a = (u[keep]+6.5)/8
-    design = np.column_stack([np.ones(len(h)),h,h*h,h**3,a])
+    design = np.column_stack([np.ones(len(h)),h,h*h,a])
     fit,_,rank,_ = np.linalg.lstsq(design,z,rcond=None)
     sigma = np.std(z-design@fit)
-    require(rank==5 and .25<=sigma<=.85 and abs(fit[1]/lip[1])<.12 and abs(fit[4]/8)<.09)
+    require(rank==4 and .25<=sigma<=.85 and abs(fit[1]/lip[1])<.12 and abs(fit[3]/8)<.09)
     c,s = math.cos(axis.angle),math.sin(axis.angle)
     x = axis.x-6.5*c
     y = axis.y-6.5*s
