@@ -15,6 +15,30 @@ surface = m.sensor.surface
 
 
 class Medial(unittest.TestCase):
+    def test_development_evidence(self):
+        models = []
+        for stage,pin,total in zip(development.PARTS,[
+                '669bf21d788b26e06aa650d139c015c22f0649c803ec81115f5e830bb78b46a7',
+                'a91a15a3ce898aa4816ab220e30034526ec44a3eeae38f0e084e4c3314fce92c',
+                '120b71114d1de63cfe1a67603dfec8f0b029e645c06cc3b08401864b6f517131'],[48,16,32],strict=True):
+            def doc(kind):
+                return development.HOME/(stage+'-'+kind+'.json')
+            self.assertEqual(m.sha(doc('summary')),pin)
+            report = m.read(doc('summary'))
+            self.assertTrue(report['passed'] and report['physical_coverage'] and not report['qualification'])
+            self.assertEqual(report['predictions'],m.sha(doc('lock')))
+            self.assertEqual(report['scoring'],m.sha(doc('audit')))
+            self.assertEqual(report['acquisition'],m.sha(doc('finish')))
+            self.assertEqual(m.read(doc('finish'))['start'],m.sha(doc('start')))
+            self.assertEqual(report['counts'],dict(PARTIAL=[total]*4,FULL=[total]*4))
+            self.assertEqual(report['model'],models[-1] if models else None)
+            self.assertEqual(report['mechanical']['pairs'],4*total)
+            models.append(pin)
+        self.assertEqual(report['selection'],m.read(development.HOME/'calibration-summary.json')['selection'])
+        self.assertEqual([r['all']['confusion']['FULL']['target'] for r in report['bands']],[31,30,31,32])
+        self.assertTrue(all(c['head']=='partial' and not c['candidate']
+                            for c in report['cases'] if c['actual']=='PARTIAL'))
+
     def test_live_pilot_and_development_roster(self):
         self.assertEqual(m.sha(m.HOME/'summary.json'),'2bd3bfab193613f997307c2ba988043cd5557dab48dec433d7d2cc3f4c50ea9b')
         pilot = m.read(m.HOME/'summary.json')
