@@ -16,6 +16,38 @@ surface = m.sensor.surface
 
 
 class Medial(unittest.TestCase):
+    def test_qualification_refusal_and_stop(self):
+        home = qualification.HOME
+        summary = m.read(home/'summary.json')
+        self.assertEqual(m.sha(home/'summary.json'),'02ac06c4f86701a3aa60ff9b7738da87e6b555124594bf42e3953d927c292942')
+        self.assertEqual(summary['status'],'FAIL')
+        self.assertTrue(summary['physical_coverage'] and not summary['passed'])
+        self.assertFalse(summary['qualification'] or summary['online'])
+        self.assertEqual(summary['schedule'],m.sha(qualification.PLAN))
+        self.assertEqual(summary['scoring'],m.sha(home/'audit.json'))
+        self.assertEqual(summary['predictions'],m.sha(home/'lock.json'))
+        self.assertEqual(summary['model'],m.sha(qualification.MODEL))
+        self.assertEqual(summary['acquisition'],m.sha(home/'finish.json'))
+        self.assertEqual(m.read(home/'finish.json')['start'],m.sha(home/'start.json'))
+        self.assertEqual(len(summary['cases']),1600)
+        self.assertEqual(summary['mechanical']['support_steps'],1075200)
+        self.assertEqual(summary['mechanical']['pairs'],400)
+        self.assertEqual(summary['bands'],[m.previous.scoring.band_result(summary['cases'],j)
+                                          for j in range(4)])
+        self.assertEqual([r['misses'] for r in summary['bands']],[0,1,0,0])
+        self.assertEqual([r['passed'] for r in summary['bands']],[True,False,True,True])
+        self.assertEqual([r['all']['confusion']['FULL']['target'] for r in summary['bands']],[98,100,99,98])
+        self.assertFalse(any(r['candidate'] for r in summary['cases'] if r['actual']=='PARTIAL'))
+        self.assertEqual(m.sha(home/'refusals.json'),'03b8e437874d0c4bebb95378a8982529548e8c6f78a432fa759af9aada467b96')
+        report = m.read(home/'refusals.json')
+        self.assertEqual(report['summary'],m.sha(home/'summary.json'))
+        self.assertEqual(report['source'],m.sha(ROOT/'scripts/analysis/phase4_medial_refusals.py'))
+        self.assertAlmostEqual(report['one_miss_in_300_upper_95_if_iid'],.01571455489158)
+        miss, = [r for r in report['cases'] if r['actual']=='PARTIAL']
+        self.assertEqual(miss['structural']['farthest_partial_row_end'],9)
+        self.assertEqual(miss['structural']['prefix_rows'],8)
+        self.assertAlmostEqual(miss['difference_mm'],.4870819853434)
+
     def test_qualification_is_disjoint(self):
         reg = m.read(qualification.PLAN)
         self.assertEqual(m.sha(qualification.PLAN),'f252e13356bbf0e230f140daedce9c335ca9056dc3df41106958d62468775fa0')
