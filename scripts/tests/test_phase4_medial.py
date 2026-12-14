@@ -9,12 +9,27 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts/task'))
 import phase4_medial_pilot as m
 import phase4_medial_study as development
+import phase4_medial_qualification as qualification
 from phase4_plain_read import Datum
 
 surface = m.sensor.surface
 
 
 class Medial(unittest.TestCase):
+    def test_qualification_is_disjoint(self):
+        reg = m.read(qualification.PLAN)
+        self.assertEqual(m.sha(qualification.PLAN),'f252e13356bbf0e230f140daedce9c335ca9056dc3df41106958d62468775fa0')
+        for name,h in reg['sources'].items():
+            self.assertEqual(h,m.sha(ROOT/name),name)
+        groups = m.read(development.PLAN)['groups']
+        rows = qualification.design(m.read(qualification.SPEC),groups)
+        self.assertEqual(reg['groups'],dict(qualification=rows))
+        self.assertEqual(len(rows),300)
+        self.assertEqual(sum(len(row['jobs'])==8 for row in rows),100)
+        for band in m.BANDS:
+            offsets = [t['offset_mm'] for r in rows for t in r['jobs'].values() if t['band']==band]
+            self.assertEqual(sorted(offsets),[.36]*100+[.50]*300)
+
     def test_development_evidence(self):
         models = []
         for stage,pin,total in zip(development.PARTS,[
