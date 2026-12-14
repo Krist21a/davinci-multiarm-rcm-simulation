@@ -1,0 +1,83 @@
+"""Independent surface and full lateral-load measurements."""
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'scripts/task'))
+import phase4_medial_pilot as m
+import phase4_medial_study as development
+from phase4_plain_read import Datum
+
+surface = m.sensor.surface
+
+
+class Medial(unittest.TestCase):
+    def test_live_pilot_and_development_roster(self):
+        self.assertEqual(m.sha(m.HOME/'summary.json'),'2bd3bfab193613f997307c2ba988043cd5557dab48dec433d7d2cc3f4c50ea9b')
+        pilot = m.read(m.HOME/'summary.json')
+        self.assertEqual(pilot['scoring'],m.sha(m.HOME/'audit.json'))
+        self.assertEqual(pilot['predictions'],m.sha(m.HOME/'lock.json'))
+        self.assertTrue(pilot['passed'] and pilot['all_bound'] and not pilot['qualification'])
+        self.assertEqual(pilot['mechanical']['support_steps'],21504)
+        self.assertEqual(pilot['mechanical']['pairs'],16)
+        self.assertEqual(pilot['mechanical']['wall_correct'],160)
+        self.assertLess(max(pilot['group_bytes']),136*1024**2)
+        self.assertEqual(m.sha(development.PLAN),'0793041aeab885a9fc6916b06ea41aede328e95577b69588c89c9aa73689ccbe')
+        reg = m.read(development.PLAN)
+        for name,h in reg['sources'].items():
+            self.assertEqual(h,m.sha(ROOT/name),name)
+        groups = development.design(m.read(development.SPEC))
+        self.assertEqual(groups,reg['groups'])
+        self.assertEqual([len(g) for g in groups.values()],[48,16,32])
+        cases = [r for group in groups.values() for r in group]
+        self.assertFalse(m.validate(cases,4201000,768)&development.pilot_points())
+
+    def test_reference_and_coverage(self):
+        self.assertEqual(m.sha(m.PLAN),'cfe5cdd1ec323a491166bf5bf0c5e697b9e407558b8cffddbb5019cf2c0486ec')
+        reg = m.read(m.PLAN)
+        self.assertEqual(m.read(m.SPEC),reg['protocol'])
+        for name,h in reg['sources'].items():
+            self.assertEqual(h,m.sha(ROOT/name),name)
+        rows = reg['groups']['pilot']
+        self.assertEqual(len(m.validate(rows,4200000,32)),4)
+        self.assertEqual({tuple(r['jobs']['probe_0_0']['along_um'].values()) for r in rows},
+                         {(x,y) for x in (-12,12) for y in (-12,12)})
+
+    def test_guard_rejects_old_loading_and_drift(self):
+        job = m.read(m.PLAN)['groups']['pilot'][0]['jobs']['probe_0_0']
+        u,v = np.eye(3)[:2]
+        tcp = np.zeros((672,2,3,4))
+        for i,(arm,sign) in enumerate(m.audit.audit.score.cut.SIDES.items()):
+            d = -(job['actual_um'][arm]-50)*sign*u+job['along_um'][arm]*v
+            tcp[:,i,:,3] = np.minimum(3,np.arange(672)//2)[:,None]*1e-6*d/3.
+        def valid(t):
+            return all(r['passed'] for r in m.measured(t,u,v,job).values())
+        self.assertTrue(valid(tcp))
+        for k in [3,5,7,10,671]:
+            bad = tcp.copy()
+            bad[k,0,2,3] = .00000201
+            self.assertFalse(valid(bad))
+        tcp[:,:,1,3] *= .5
+        self.assertFalse(valid(tcp))
+
+    def test_bank_with_missing_interior_or_lip_is_not_a_measurement(self):
+        axis = Datum(1147,1124,.504,54.,.133)
+        u,d = np.meshgrid(np.arange(-22,-6),np.arange(360,-1,-1))
+        ends = np.full(16,85)
+        rng = np.random.default_rng(3912)
+        z = .133-.000051*d+rng.normal(0,.0005,d.shape)
+        good = np.ones_like(z,bool)
+        observation = surface.bank(axis,u,d,ends,good,z)
+        self.assertGreater(observation['length_mm'],4.)
+        for missing in [(d>=80), (d>=32)&(d<=47), u<-12]:
+            with self.assertRaises(surface.Unreadable):
+                surface.bank(axis,u,d,ends,~missing,z)
+        with self.assertRaises(surface.Unreadable):
+            surface.bank(axis,u,d,ends,good,np.full_like(z,.133))
+
+
+if __name__=='__main__':
+    unittest.main()
