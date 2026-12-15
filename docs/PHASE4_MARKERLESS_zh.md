@@ -902,6 +902,17 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [逐步结果](../validation/task/phase4_sag_delay_v1/timing.json)显示第一组在第 9 步即 0.45 秒时首次超出 0.05 mm。第二组保留缺失结果。[两组均未通过](../validation/task/phase4_sag_delay_v1/summary.json)。[测试](../scripts/tests/test_phase4_sag_delay.py)同时检查支持钳位移、时间连续性和中间时刻的最大误差。后续要在变形持续恢复时检验重测和等待条件。单凭拍摄时定位准确，无法确认到达起点时仍然准确。
 
+### 加密近边取样并复查时效
+
+[加密方案](../config/learn/phase4_lip_sampling_v1.json)针对已知的近边支持不足问题，在原来最后四个表面点之间各增加一处取样。[读图程序](../scripts/vision/phase4_lip_sampling.py)对 19 处位置都从原始画面重新拟合局部深度。相邻窗口有重叠，不增加独立样本数。原有的取样质量、曲线插值、刀尖轮廓、方向和误差要求均保留。每张图只使用此前同一曝光的独立方向结果。[回放](../scripts/analysis/phase4_lip_sampling_replay.py)分两次锁定[光学结果](../validation/task/phase4_lip_sampling_v1/optical/lock.json)与[关节辅助结果](../validation/task/phase4_lip_sampling_v1/estimates/lock.json)。
+
+| 工作位 | 原始视觉定位达标 | 关节辅助定位达标 | 辅助起点最大误差 | 回程末次图像 0.75 秒后误差 |
+|---|---:|---:|---:|---:|
+| 3.1° | 8/9 | 9/9 | 0.03307 mm | 0.06129 mm |
+| 2.9° | 9/9 | 9/9 | 0.03409 mm | 0.05967 mm |
+
+[事后回放](../validation/task/phase4_lip_sampling_v1/estimates/summary.json)中，两组拍照时的关节辅助定位均达标。2.9° 最后一张图的倒数第二处表面采样已超过目标弧长约 0.507 mm。最慢一次曲面读图 141.23 ms 以内。3.1° 仍有一次单独视觉定位超差。两组最后一次拍照后，均在第 9 步即 0.45 秒首次超差，[逐帧记录](../validation/task/phase4_lip_sampling_v1/estimates/scores.json)和[测试](../scripts/tests/test_phase4_lip_sampling.py)分别保留空间与时间结果。整体未通过。下一项检验是在不同保持时长后重新观察材料，再核对随后完整 15 步的误差。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
