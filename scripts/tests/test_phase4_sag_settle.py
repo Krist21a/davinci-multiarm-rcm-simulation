@@ -140,5 +140,87 @@ class Timing(unittest.TestCase):
             audit.trajectory(log,track,tcp,np.eye(3))
 
 
+class Receipts(unittest.TestCase):
+    home = audit.HOME
+    folder = home/'audit'
+
+    def test_binding(self):
+        plan = read(self.home/'start.json')
+        lock = read(self.home/'shadow-lock.json')
+        done = read(self.home/'finish.json')
+        start = read(self.folder/'start.json')
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(sha(self.folder/'summary.json'),'57662ce84c6138cff4a4276b48be1482596c91a9cd9d739c29b38bccaef54fc3')
+        self.assertEqual(sha(self.folder/'scores.json'),report['scores'])
+        self.assertEqual(sha(self.folder/'start.json'),report['start'])
+        self.assertEqual(start['lock'],sha(self.home/'shadow-lock.json'))
+        self.assertEqual(start['capture'],lock['capture'])
+        self.assertEqual(lock['capture'],sha(self.home/'finish.json'))
+        self.assertEqual(lock['start'],done['start'])
+        self.assertEqual(done['start'],sha(self.home/'start.json'))
+        self.assertEqual(start['analysis'],sha(Path(audit.__file__)))
+        self.assertEqual(start['replay'],sha(Path(audit.previous.__file__)))
+        self.assertEqual(start['plan'],sha(live.SPEC))
+        self.assertEqual(plan['protocol'],read(live.SPEC))
+        self.assertEqual(start['previous'],plan['protocol']['previous'])
+        for file,pin in plan['sources'].items():
+            self.assertEqual(sha(ROOT/file),pin,file)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            receipt = done['slots'][slot]
+            self.assertEqual(receipt['uncut'],receipt['final'])
+            self.assertEqual(receipt['preload'],plan['preloads'][slot])
+            self.assertEqual(list(lock['files'][slot]),audit.KEYS)
+            for record in data[slot]['measurements']:
+                self.assertEqual(lock['files'][slot][record['key']],record['shadow'])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['live_observations'])
+        for k in ('new_families','online_control','motion_authority','qualification','proposed_stage_executed'):
+            self.assertFalse(report[k],k)
+
+    def test_changed_record_or_missing_clock_is_rejected(self):
+        for field in ('stamp','image','cost','delay','missing'):
+            group = read(self.folder/'scores.json')
+            case = group[audit.SLOTS[0]]
+            measures = case['measurements']
+            if field=='stamp':
+                measures[1]['finished_stamp'] += .05
+            elif field=='image':
+                measures[2]['image'] = measures[1]['image']
+            elif field=='cost':
+                measures[3]['host_ns']['total'] -= 1
+            elif field=='delay':
+                case['rows'][1]['horizons']['lag'] += 1
+            else:
+                measures.pop()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.summarize(group)
+
+    def test_latency_and_late_drift_still_fail(self):
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertFalse(report['settled'] or report['passed'])
+        self.assertEqual(report['status'],'FAIL')
+        self.assertEqual([report[k] for k in ('spatial','incorrect','matched','stable')],[18,0,18,6])
+        self.assertEqual([report[k] for k in ('within_100ms','within_200ms','memory_100ms')],[0,0,18])
+        self.assertLess(report['max_change_mm'],.05)
+        for tick,a,b in [('38',2,2),('144',6,6),('160',6,5)]:
+            group = report['windows'][tick]
+            self.assertEqual((group['paused']['held'],group['continuous']['held']),(a,b))
+        miss = data['view_5']['rows'][8]
+        self.assertEqual(miss['horizons']['lag'],9)
+        self.assertLess(max(miss['errors_mm'][:22]),.05)
+        self.assertGreaterEqual(miss['errors_mm'][22],.05)
+        for slot in live.SLOTS:
+            self.assertTrue(all(report['coverage'][slot].values()))
+            for change in data[slot]['changes']:
+                self.assertTrue(change['stable'])
+        data['view_7']['changes'][1]['stable'] = False
+        with self.assertRaises(ValueError):
+            audit.summarize(data)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -61,5 +61,34 @@ class Transport(unittest.TestCase):
             bench.summarize(rows)
 
 
+class SealedComparison(unittest.TestCase):
+    def test_provenance_and_results_in_both_clock_modes(self):
+        import run_phase4_pixel_pipe_v2 as stepped
+        for study,pin,expected in [(bench,'7278d78029235d6bc6a5a72e6b7dd909a02e1c87a2c18684511bc8920643dffa',False),
+                                   (stepped,'5d162bbabd444cf04504cc9070a78b3ea3250b4eb356e5f42b7ad5b213f03d4c',True)]:
+            home = study.HOME
+            self.assertEqual(sha(home/'summary.json'),pin)
+            summary = read(home/'summary.json')
+            self.assertEqual(sha(home/'start.json'),summary['start'])
+            self.assertEqual(read(home/'start.json'),study.registration())
+            self.assertEqual(sha(home/'pairs.json'),summary['pairs'])
+            self.assertEqual(summary['passed'],expected)
+            self.assertTrue(summary['instance']['exited'] and summary['instance']['ports_free'])
+            self.assertTrue(summary['transport_only'])
+            self.assertFalse(summary['real_time_claim'] or summary['online_control'] or summary['qualification'])
+            self.assertEqual(summary['matched'],20)
+            self.assertEqual(summary['roles']['work']['faster'],10)
+            self.assertEqual(summary['roles']['review']['faster'],10 if expected else 6)
+            for k,v in study.summarize(read(home/'pairs.json')).items():
+                self.assertEqual(summary[k],v,k)
+
+    def test_stepped_comparison_rejects_an_earlier_stamp(self):
+        import run_phase4_pixel_pipe_v2 as stepped
+        rows = read(stepped.HOME/'pairs.json')
+        rows[7]['stamp'] = rows[6]['stamp']
+        with self.assertRaises(ValueError):
+            stepped.summarize(rows)
+
+
 if __name__ == '__main__':
     unittest.main()
