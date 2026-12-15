@@ -10,6 +10,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'/p) for p in ('task','analysis','tests')]
 import run_phase4_mapped_work as live
+import phase4_mapped_work as audit
 from run_phase4_mapped_work import read,sha,camera
 from test_phase4_work_exposure import Sim
 
@@ -80,7 +81,6 @@ class Combined(unittest.TestCase):
 class Comparison(unittest.TestCase):
     @staticmethod
     def sample():
-        import phase4_mapped_work as audit
         data = read(audit.BASELINE/'scores.json')
         for slot in audit.SLOTS:
             group = data[slot]
@@ -91,7 +91,6 @@ class Comparison(unittest.TestCase):
         return data,read(audit.BASELINE/'scores.json')
 
     def test_required_sensor_saving_counts_real_combined_time(self):
-        import phase4_mapped_work as audit
         data,old = self.sample()
         self.assertTrue(audit.compare(data,old)['passed'])
         for i,m in enumerate(data['view_5']['measurements'][:4]):
@@ -103,7 +102,6 @@ class Comparison(unittest.TestCase):
         self.assertFalse(audit.compare(data,old)['camera_passed'])
 
     def test_changed_sensing_or_mechanics_denies_equivalence(self):
-        import phase4_mapped_work as audit
         data,old = self.sample()
         for field in ('same_usage','same_script'):
             data['view_7'][field] = False
@@ -115,7 +113,6 @@ class Comparison(unittest.TestCase):
             audit.compare(data,old)
 
     def test_speed_alone_cannot_pass_elapsed_time_or_drift(self):
-        import phase4_mapped_work as audit
         data,old = self.sample()
         for slot,group in data.items():
             for m,ref in zip(group['measurements'],old[slot]['measurements'],strict=True):
@@ -125,6 +122,119 @@ class Comparison(unittest.TestCase):
         self.assertTrue(result['comparison']['passed'])
         self.assertEqual(result['within_100ms'],0)
         self.assertFalse(result['passed'])
+
+
+class Receipts(unittest.TestCase):
+    home = live.HOME
+    folder = home/'audit'
+
+    def test_binding(self):
+        plan = read(self.home/'start.json')
+        lock = read(self.home/'shadow-lock.json')
+        done = read(self.home/'finish.json')
+        start = read(self.folder/'start.json')
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(sha(self.folder/'summary.json'),'c209034d98517a40acc73ccd98e34ac4ffa482d13fe1cfebbc786705a05d5510')
+        self.assertEqual(sha(self.folder/'scores.json'),report['scores'])
+        self.assertEqual(sha(self.folder/'start.json'),report['start'])
+        self.assertEqual(start['lock'],sha(self.home/'shadow-lock.json'))
+        self.assertEqual(start['capture'],lock['capture'])
+        self.assertEqual(lock['capture'],sha(self.home/'finish.json'))
+        self.assertEqual(lock['start'],done['start'])
+        self.assertEqual(done['start'],sha(self.home/'start.json'))
+        self.assertEqual(start['source'],sha(live.PROOF))
+        self.assertEqual(start['pairing'],sha(Path(audit.paired.__file__)))
+        self.assertEqual(start['settling'],sha(Path(audit.reference.__file__)))
+        self.assertEqual(start['guard'],sha(Path(audit.guard_audit.__file__)))
+        self.assertEqual(start['build'],live.bench.BINARY)
+        self.assertEqual(start['sensor'],sha(live.bench.HOME/'summary.json'))
+        self.assertEqual(plan['module'],read(live.bench.HOME/'start.json')['module'])
+        self.assertEqual(start['analysis'],sha(Path(audit.__file__)))
+        self.assertEqual(start['replay'],sha(Path(audit.previous.__file__)))
+        self.assertEqual(start['plan'],sha(live.SPEC))
+        self.assertEqual(plan['protocol'],read(live.SPEC))
+        self.assertEqual(start['previous'],plan['protocol']['previous'])
+        for file,pin in plan['sources'].items():
+            self.assertEqual(sha(ROOT/file),pin,file)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            receipt = done['slots'][slot]
+            self.assertEqual(receipt['uncut'],receipt['final'])
+            self.assertEqual(receipt['preload'],plan['preloads'][slot])
+            self.assertEqual(list(lock['files'][slot]),audit.KEYS)
+            for record in data[slot]['measurements']:
+                self.assertEqual(lock['files'][slot][record['key']],record['shadow'])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['live_observations'])
+        for k in ('new_families','online_control','motion_authority','qualification','proposed_stage_executed'):
+            self.assertFalse(report[k],k)
+
+    def test_changed_record_or_missing_clock_is_rejected(self):
+        for field in ('stamp','image','cost','delay','missing'):
+            group = read(self.folder/'scores.json')
+            case = group[audit.SLOTS[0]]
+            measures = case['measurements']
+            if field=='stamp':
+                measures[1]['finished_stamp'] += .05
+            elif field=='image':
+                measures[2]['image'] = measures[1]['image']
+            elif field=='cost':
+                measures[3]['host_ns']['total'] -= 1
+            elif field=='delay':
+                case['rows'][1]['horizons']['lag'] += 1
+            else:
+                measures.pop()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.summarize(group)
+
+    def test_full_sensor_comparison(self):
+        from statistics import median
+        results = read(self.folder/'summary.json')
+        baseline = read(live.CONTROL/'scores.json')
+        data = read(self.folder/'scores.json')
+        checks = results['comparison']
+        for field in ('identical_records','identical_motion'):
+            self.assertEqual(checks[field],2)
+        self.assertEqual((checks['same_outputs'],checks['same_pixels']),(18,18))
+        self.assertTrue(checks['equivalent'])
+        for part,fields in [('buffers',('rgb','depth')),('combined',('render','rgb','depth')),
+                            ('host',('total',)),('render',('render',))]:
+            def intervals(source):
+                return [sum(m['host_ns'][k] for k in fields) for s in live.SLOTS
+                        for m in source[s]['measurements']]
+            a,b = intervals(baseline),intervals(data)
+            self.assertEqual(checks[part]['previous_ms'],median(a)/1.e6)
+            self.assertEqual(checks[part]['packed_ms'],median(b)/1.e6)
+            self.assertEqual(checks[part]['faster'],sum(x>y for x,y in zip(a,b,strict=True)))
+        for slot in live.SLOTS:
+            group = data[slot]
+            self.assertTrue(group['same_usage'] and group['same_script'])
+            self.assertEqual(group['steps_packed'],763)
+            live.validate_settings(group['settings'])
+        self.assertEqual(results['passed'],checks['passed'] and results['settled']
+                         and results['within_100ms']==results['memory_100ms']==18)
+
+    def test_no_motion_permission_from_single_tick_margin(self):
+        summary = read(self.folder/'summary.json')
+        comparison = summary['comparison']
+        self.assertTrue(comparison['guard_passed'] and comparison['camera_passed'])
+        self.assertEqual(comparison['settings_changed'],18)
+        self.assertEqual(comparison['buffers']['faster'],18)
+        self.assertEqual(comparison['combined']['faster'],16)
+        self.assertEqual(comparison['host']['faster'],15)
+        self.assertEqual((summary['within_100ms'],summary['within_200ms']),(0,2))
+        self.assertTrue(summary['settled'])
+        self.assertFalse(summary['passed'] or summary['motion_authority'] or summary['online_control'])
+        self.assertEqual(summary['status'],'FAIL')
+        self.assertEqual(summary['windows']['160']['continuous']['held'],6)
+        case = read(self.folder/'scores.json')['view_5']['rows'][-1]
+        self.assertEqual((case['index'],case['tick'],case['horizons']['lag']),(2,160,6))
+        self.assertTrue(case['horizons']['continuous'])
+        self.assertAlmostEqual(case['horizons']['continuous_mm'],.049467294178,places=11)
+        self.assertLess(max(case['errors_mm'][:22]),.05)
+        self.assertGreaterEqual(case['errors_mm'][22],.05)
 
 
 if __name__ == '__main__':
