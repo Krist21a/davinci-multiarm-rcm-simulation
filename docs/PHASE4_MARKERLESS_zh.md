@@ -883,6 +883,25 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [逐张对照](../validation/task/phase4_entry_range_v1/scores.json)中，原先失败的第 6 张下垂图首刀起点误差由 0.05800 mm 降至 0.02089 mm，目标点未变。[41 次事后复核](../validation/task/phase4_entry_range_v1/summary.json)符合预期。[测试](../scripts/tests/test_phase4_entry_range.py)保留原失败，并检查图像关联、光学射线、留组标定和拦截条件。原失败结论与原始视觉读数均保留。工作位、相机支架和关节标定与本仿真配置绑定，仍需用新曝光验证迁移。
 
+### 换到另一个工作位重新拍摄下垂试片
+
+12 月 15 日 16:11 完成[新的一次升降](../validation/task/phase4_sag_transfer_v1/finish.json)。[预登记方案](../config/task/phase4_sag_transfer_v1.json)采用另一种无导轨加载条件和 2.9° 工作位。与此前相同，试片上无图案，剪刀无定位球。两钳沿试片法向同步下降 1 mm 后再返回，每档只拍一张。两组的预加载记录不同。[采集](../scripts/task/run_phase4_sag_transfer.py)覆盖 390 个连续夹持时刻，两侧保留接触点最少分别为 9 和 15 个，其中至少 2 和 5 个深入 2.5 mm。两钳实际位移与指令的最大差小于 0.00018 mm。未切开试片，松钳后接触归零。
+
+[光学输出封存](../validation/task/phase4_sag_transfer_v1/optical/lock.json)后加入同一帧的关节读数。[两组估计锁定](../validation/task/phase4_sag_transfer_v1/estimates/lock.json)后才[核对机械记录](../scripts/analysis/phase4_sag_transfer.py)。实际中点下垂从 0.147 mm 增至 0.782 mm，双钳返回后仍为 0.502 mm。九帧方向均相符，两路读图最长分别为 65.55 ms 和 105.38 ms 以内。
+
+[迁移验证未通过](../validation/task/phase4_sag_transfer_v1/estimates/summary.json)。原弧长法和关节辅助法均为 8/9 达标，大变形图中 5/6 达标。前八张辅助定位的起点误差最大为 0.03410 mm 以内。最后一张图因表面支持不足而拒读，两路都没有提供起点。事后检查发现，靠近试片近边的倒数第二个表面取样点处，累计弧长为 9.10944 mm，尚未到达标定的 9.11031 mm。原判据要求目标外侧保留两个表面取样点。应增加近边附近的实际像素取样，保持原有插值条件。[逐张记录](../validation/task/phase4_sag_transfer_v1/estimates/scores.json)与[测试](../scripts/tests/test_phase4_sag_transfer.py)保留这次拒读。
+
+### 双钳停止移动后起点能保持多久
+
+[时效检查](../config/learn/phase4_sag_delay_v1.json)使用上述两条轨迹的最后一张图和之后连续 15 个仿真步。此时双钳位置不变，剪刀实际在闭合回位。[计算](../scripts/analysis/phase4_sag_delay.py)保持拍照时的首刀求解位置不变，每 0.05 秒重新取材料目标，计算两者距离。这里评估的是旧目标随时间产生的误差，没有执行进刀。
+
+| 工作位 | 0.75 秒内材料目标移动量 | 拍照时起点误差 | 0.75 秒后起点误差 |
+|---|---:|---:|---:|
+| 3.1° | 0.05716 mm | 0.00926 mm | 0.06286 mm |
+| 2.9° | 0.05170 mm | 缺少起点 | 无法计算 |
+
+[逐步结果](../validation/task/phase4_sag_delay_v1/timing.json)显示第一组在第 9 步即 0.45 秒时首次超出 0.05 mm。第二组保留缺失结果。[两组均未通过](../validation/task/phase4_sag_delay_v1/summary.json)。[测试](../scripts/tests/test_phase4_sag_delay.py)同时检查支持钳位移、时间连续性和中间时刻的最大误差。后续要在变形持续恢复时检验重测和等待条件。单凭拍摄时定位准确，无法确认到达起点时仍然准确。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。

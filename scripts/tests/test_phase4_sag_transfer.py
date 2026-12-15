@@ -64,5 +64,67 @@ class TransferContract(unittest.TestCase):
             self.assertEqual(transfer.summarize(rows)['status'],'INSUFFICIENT_SAG')
 
 
+class SealedTransfer(unittest.TestCase):
+    def setUp(self):
+        self.root = transfer.HOME
+        self.s = read(self.root/'estimates/summary.json')
+        self.data = read(self.root/'estimates/scores.json')
+
+    def test_unchanged_images_readers_and_projection(self):
+        s = self.s
+        self.assertEqual(sha(self.root/'estimates/summary.json'),'ae07651c3123b99b024dc24629fd803a58b159f4426eaf6f6f20bec40df4c9cc')
+        self.assertEqual(sha(self.root/'estimates/scores.json'),s['scores'])
+        self.assertEqual(sha(self.root/'finish.json'),s['capture'])
+        done = read(self.root/'finish.json')
+        start = read(self.root/'start.json')
+        self.assertEqual(done['start'],sha(self.root/'start.json'))
+        self.assertEqual(start['protocol'],read(run.SPEC))
+        self.assertEqual(start['preload'],start['protocol']['preload'])
+        for name,pin in start['sources'].items():
+            self.assertEqual(sha(ROOT/name),pin,name)
+        slot = done['slots'][transfer.SLOT]
+        self.assertEqual(slot['preload'],start['preload'])
+        self.assertEqual(slot['uncut'],slot['final'])
+        for name,tag in [('optical','optical'),('estimates','lock')]:
+            path = self.root/name
+            self.assertEqual(sha(path/'lock.json'),s[tag])
+            self.assertEqual(read(path/'lock.json')['start'],sha(path/'start.json'))
+            self.assertEqual(list(read(path/'lock.json')['files']),[transfer.SLOT])
+        light = read(self.root/'optical/start.json')
+        self.assertEqual(light['analysis'],sha(Path(transfer.__file__)))
+        self.assertEqual(light['plan'],run.PIN)
+        self.assertEqual(light['capture'],s['capture'])
+        self.assertEqual(light['range_fit'],sha(check.CAL))
+        self.assertEqual(read(self.root/'estimates/start.json'),dict(optical=s['optical']))
+        self.assertFalse(s['online'] or s['new_families'] or s['qualification'] or s['closure_authority'])
+
+    def test_one_missing_pose_including_last_large_deflection(self):
+        rows = self.data['rows']
+        with transfer.layout():
+            stats = transfer.summarize(rows)
+        self.assertTrue(all(self.s[k]==v for k,v in stats.items()))
+        self.assertEqual((stats['n'],stats['raw_ok'],stats['ok'],stats['large_ok']),(9,8,8,5))
+        self.assertEqual(stats['large'],sag.KEYS[3:])
+        self.assertEqual((stats['status'],stats['false_compatible'],stats['unknown']),('FAIL',0,1))
+        self.assertEqual(rows[-1]['raw_stage']['issue'],'refused')
+        self.assertEqual(rows[-1]['issue'],'withheld')
+        self.assertFalse(rows[-1]['compatible'] or rows[-1]['stage']['ok'])
+        self.assertTrue(all(r['angle']['ok'] and r['angle']['state']=='compatible' for r in rows))
+        for row in rows[:-1]:
+            self.assertTrue(row['ok'] and row['stage']['ok'])
+            self.assertLess(row['shift_mm'],.05)
+            self.assertLess(row['stage']['error_mm'],.05)
+            self.assertLess(max(row['assisted'][k+'_mm'] for k in ('tip','target','vector')),.05)
+            self.assertLess(row['raw']['tip_mm'],.05)
+            self.assertEqual(row['assisted']['target_mm'],row['raw']['target_mm'])
+        stats = self.data['support']
+        self.assertEqual((stats['steps'],stats['motion_steps'],stats['settling_steps']),(390,160,72))
+        self.assertLessEqual(stats['peak_delta_mm'],.02)
+        for arm in sag.ARMS:
+            self.assertGreaterEqual(stats[arm]['retained'],3)
+            self.assertGreaterEqual(stats[arm]['min_deep_nodes'],2)
+            self.assertGreaterEqual(stats[arm]['deepest_mm'],2.5)
+
+
 if __name__=='__main__':
     unittest.main()
