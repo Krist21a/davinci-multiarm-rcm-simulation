@@ -68,5 +68,52 @@ class Trend(unittest.TestCase):
         self.assertFalse(audit.evaluate(None,1,False)['stress'])
 
 
+class Replay(unittest.TestCase):
+    def test_original_records_and_predictions_are_locked(self):
+        home = audit.HOME
+        start = read(home/'start.json')
+        lock = read(home/'lock.json')
+        report = read(home/'summary.json')
+        data = read(home/'scores.json')
+        self.assertEqual(sha(home/'summary.json'),'5e929a1e9f9d58c5daea9a32b03c576faa2a75145bb58263d3a79f49580ba92e')
+        self.assertEqual(sha(home/'scores.json'),report['scores'])
+        self.assertEqual(sha(home/'lock.json'),report['lock'])
+        self.assertEqual(sha(home/'start.json'),lock['start'])
+        self.assertEqual(start['protocol'],read(audit.SPEC))
+        self.assertEqual(sha(audit.SPEC),audit.PIN)
+        for k,v in start['sources'].items():
+            self.assertEqual(sha(ROOT/k),v,k)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            path = home/(slot+'.json')
+            self.assertEqual(lock['files'][slot],sha(path))
+            self.assertEqual(read(path),[r['proposal'] for r in data if r['slot']==slot])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['geometric'] and report['retrospective'])
+        for k in ('online_control','motion_authority','passed','new_families','within_200ms','qualification'):
+            self.assertFalse(report[k],k)
+        for k,n in (('paused',6),('measured',5),('stress',5)):
+            mode = report['comparison'][k]
+            self.assertEqual((mode['fixed'],mode['held'],mode['losses']),(n,6,0))
+        self.assertEqual(sum(r['after']['stress_mm']>r['before']['stress_mm'] for r in data),4)
+
+    def test_tampered_delay_or_jump(self):
+        for mode in ('timing','error','image','jump','coverage'):
+            data = read(audit.HOME/'scores.json')
+            if mode == 'timing':
+                data[0]['duration_ns'] -= 1
+            elif mode == 'error':
+                data[2]['errors_mm'][23] = .05
+            elif mode == 'image':
+                data[1]['proposal']['images'][2] = data[2]['proposal']['images'][2]
+            elif mode == 'jump':
+                data[1]['proposal']['jump_mm'] = .05
+            else:
+                data.pop()
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                audit.summarize(data)
+
+
 if __name__ == '__main__':
     unittest.main()
