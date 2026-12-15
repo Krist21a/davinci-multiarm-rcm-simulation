@@ -14,6 +14,39 @@ import phase4_projected_audit as dispatch
 
 
 class ProjectedPilot(unittest.TestCase):
+    def test_independent_pilot_receipts(self):
+        result = trial.HOME/'summary.json'
+        self.assertEqual(trial.sha(result),'54981106776dcea941d0f767fd64aa23a7dea61ce6048ad56dd415ce7823abae')
+        d = trial.read(result)
+        audit = trial.read(trial.HOME/'audit.json')
+        lock = trial.read(trial.HOME/'lock.json')
+        recovery = trial.read(dispatch.RECOVERY)
+        self.assertEqual(recovery['adapter'],trial.sha(Path(dispatch.__file__)))
+        self.assertEqual(recovery['lock'],d['predictions'])
+        self.assertEqual(recovery['schedule'],d['schedule'])
+        self.assertEqual(d['scoring'],trial.sha(trial.HOME/'audit.json'))
+        self.assertEqual(d['predictions'],trial.sha(trial.HOME/'lock.json'))
+        self.assertEqual(audit['lock'],d['predictions'])
+        self.assertEqual(audit['schedule'],d['schedule'])
+        self.assertEqual(d['schedule'],trial.sha(trial.PLAN))
+        self.assertEqual(list(audit['files']),list(lock['files']))
+        self.assertEqual(len(lock['files']),4)
+        self.assertTrue(d['passed'] and d['all_bound'] and audit['physical_coverage'])
+        self.assertFalse(d['online'] or d['qualification'])
+        self.assertEqual(audit['pairs'],[4]*4)
+        self.assertEqual(audit['counts'],dict(PARTIAL=[4]*4,FULL=[4]*4))
+        self.assertEqual(audit['mechanical'],d['mechanical'])
+        m = d['mechanical']
+        self.assertTrue(m['loads_ok'])
+        self.assertEqual((m['episodes'],m['support_steps'],m['pairs']),(32,21504,16))
+        self.assertEqual((m['wall_calls'],m['wall_correct']),(160,160))
+        self.assertLessEqual(m['worst_review_ms'],200.)
+        self.assertGreaterEqual(min(d['minimum_mm']),.001)
+        self.assertLess(max(d['group_bytes']),136*1024**2)
+        for key,lower in [('retained',3),('min_deep_nodes',2),('min_deepest_mm',2.5),('transport_mm',.16)]:
+            self.assertEqual(set(m['minima'][key]),set(trial.ARMS))
+            self.assertGreaterEqual(min(m['minima'][key].values()),lower)
+
     def test_pinned_acquisition(self):
         self.assertEqual(trial.sha(trial.PLAN),'e45865b00625bc3f001a4487d039c042954f7d5fb394e0395d2090e583586c66')
         plan = trial.read(trial.PLAN)
