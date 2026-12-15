@@ -137,5 +137,78 @@ class NoiseWindows(unittest.TestCase):
             score.clocks([1,0])
 
 
+class SealedNoise(unittest.TestCase):
+    def test_sources_chain_and_no_control(self):
+        import phase4_noise_predict as forecast
+        import phase4_noise_score as score
+        home = live.HOME
+        start,lock = read(home/'start.json'),read(home/'shadow-lock.json')
+        self.assertEqual(start['protocol'],read(live.SPEC))
+        self.assertEqual(lock['start'],sha(home/'start.json'))
+        self.assertEqual(lock['capture'],sha(home/'finish.json'))
+        self.assertEqual(read(home/'finish.json')['start'],lock['start'])
+        self.assertEqual(start['seeds'],{s:live.seeds(s) for s in SLOTS})
+        self.assertTrue(all(sha(ROOT/k) == v for k,v in start['sources'].items()))
+        pred = home/'predictions'
+        self.assertEqual(sha(home/'shadow-lock.json'),'54eef8e1e9aa67b1f987bb6f8271833bc069940c7a2220db19119c75139d04be')
+        self.assertEqual(sha(pred/'lock.json'),'9141b202529e517b17f7864252c0af368ac3bd7236d71765a5eb00155b094335')
+        self.assertEqual(read(pred/'lock.json')['start'],sha(pred/'start.json'))
+        self.assertEqual(list(read(pred/'lock.json')['files']),forecast.NAMES)
+        audit = home/'audit'
+        note = read(audit/'start.json')
+        self.assertEqual(note['lock'],sha(home/'shadow-lock.json'))
+        self.assertEqual(note['predictions'],sha(pred/'lock.json'))
+        self.assertEqual(note['analysis'],sha(Path(score.__file__)))
+        self.assertEqual(note['predictor'],sha(Path(forecast.__file__)))
+        self.assertEqual(note['capture'],lock['capture'])
+        self.assertEqual(note['plan'],live.PIN)
+        self.assertEqual(note['previous'],sha(live.CONTROL/'summary.json'))
+        self.assertEqual(sha(audit/'summary.json'),'7bd81bbedc3ce7b8892c73deaeb353a6ba2f706eab3f404e56c431e0cc7e092e')
+        summary = read(audit/'summary.json')
+        self.assertEqual(summary['scores'],sha(audit/'scores.json'))
+        self.assertEqual(summary['start'],sha(audit/'start.json'))
+        self.assertFalse(any(summary[k] for k in ('passed','qualification','motion_authority',
+                         'online_control','new_families','proposed_stage_executed')))
+        data = read(audit/'scores.json')
+        for slot in SLOTS:
+            self.assertEqual({x['key']:x['shadow'] for x in data[slot]['clocks']},lock['files'][slot])
+        report = score.summarize(data)
+        self.assertTrue(all(summary[k] == v for k,v in report.items()))
+        self.assertTrue(report['mechanics'] and report['optical'])
+        self.assertFalse(report['geometric'] or report['deadline'])
+        self.assertEqual((report['correct'],report['matched'],report['late']),(288,288,0))
+        self.assertEqual(report['forecast_abstained'],13)
+        self.assertEqual(report['forecast_false_accepts'],0)
+        for h in ('15','21','31'):
+            group = report['comparison'][h]
+            self.assertEqual([group[k] for k in ('fixed','trend','gain','loss')],[96,83,0,13])
+        self.assertEqual([report['timing'][k]['within_100'] for k in
+                         ('host','memory','additional','extended')],[0,18,270,0])
+        self.assertEqual(report['comparison']['measured']['trend'],6)
+        self.assertEqual([r['eligible'] for s in SLOTS for r in report['by_station_plateau'][s]],
+                         [16,9,15,16,11,16])
+        self.assertEqual({r['proposal']['issue'] for s in SLOTS for r in data[s]['rows']
+                          if not r['proposal']['compatible']},{'unstable revised pair'})
+
+    def test_reject_changed_clock_reused_draw_or_missing_window(self):
+        import phase4_noise_score as score
+        for change in ('clock','reuse','missing','drift','guard'):
+            data = read(live.HOME/'audit'/'scores.json')
+            group = data[SLOTS[0]]
+            rows = group['rows']
+            if change == 'clock':
+                group['clocks'][1]['host_ns']['total'] -= 1
+            elif change == 'reuse':
+                rows[3]['observations'][0]['pixels'] = rows[0]['observations'][0]['pixels']
+            elif change == 'missing':
+                rows.pop()
+            elif change == 'drift':
+                rows[3]['drift_mm'][-1] += .01
+            else:
+                group['clocks'][0]['guard']['packed']['digest'] = '0'*64
+            with self.assertRaises(ValueError):
+                score.summarize(data)
+
+
 if __name__ == '__main__':
     unittest.main()
