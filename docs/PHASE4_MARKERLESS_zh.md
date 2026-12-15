@@ -540,6 +540,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [采集程序](../scripts/task/phase4_projected_requalification.py)保留四路原始任务分配，每次最多并行两个仿真实例。每组开始前要求物理内存和系统可提交内存各剩至少 6 GiB，低于此值时等待。其他相机试验与资格采集错开。[调度程序](../scripts/task/run_phase4_requalification.py)按核验、采集、预测、独立评分顺序执行，任何一步中断都不会进入下一步。[回归测试](../scripts/tests/test_phase4_projected_requalification.py)核对中断分母、151 项输入、模型、分层、种子、判据及资源限制。
 
+### 早期独立开发图像的可逆归档
+
+12 月 15 日将已结束的第一轮窄角独立开发评估 `phase4_narrow_evaluation_v4` 的 2,560 个顶层相机 NPZ 文件归档。范围为第 100 至 131 组的 256 条轨迹。[归档程序](../scripts/data/phase4_evaluation_archive.py)核对原始采集、预测、评分和文件清单，分条编码，并从压缩包还原每个完整 NPZ 文件，逐字节与原件比对。独立恢复环境另在空目录还原最后一条轨迹的 10 个文件。清理时再次逐一确认原文件的 SHA-256。原文件合计 21.70 GiB，压缩内容合计 2.09 GiB，另有字典、清单、便携恢复环境与试恢复样本。
+
+[归档凭据](../validation/task/phase4_evaluation_archive_v1/receipt.json)及[测试](../scripts/tests/test_phase4_evaluation_archive.py)记录了版本、范围和文件数。清理后重新核对全部 256 个压缩包、256 条轨迹的运行和机械记录、2,560 个评分文件和 32 组节点云。资格评估及中断目录未做清理。数据盘项目根目录下的 `_maintenance_20261215/narrow-v4-evaluation/恢复说明.md` 提供逐条和全量恢复方法。该归档与原目录位于同一盘，未上传 GitHub，也不能抵御整盘故障。
+
 ### 两种视角的相机输入与交替回放
 
 仿真相机从底行开始返回像素。原采集程序翻转行序后直接存盘，回读时颜色数组已连续。若直接在内存中发送这个翻转视图，数组行跨度为负，读图进程会拒收。[相机接口](../scripts/vision/phase4_camera_packet.py)保持翻转后的像素顺序，整理为连续数组，只发送 RGB、带噪深度和有效掩码。工作视角和复核视角分别使用独立读图进程。时间未前进、相机输入错误或任一读图进程超时时，两边都停止提供新证据，直至显式重置。
