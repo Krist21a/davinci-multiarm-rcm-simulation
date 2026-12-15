@@ -78,5 +78,42 @@ class Timing(unittest.TestCase):
             speed.matched(row,ref)
 
 
+class Published(unittest.TestCase):
+    def test_locked_profile_and_complete_order(self):
+        home = speed.HOME
+        result = read(home/'summary.json')
+        self.assertEqual(sha(home/'summary.json'),'80ebb8af5f3818ba15c61596d5918f2c4f0c5dcfc415cc8d46fd53caa5677986')
+        self.assertEqual(sha(home/'reference.json'),result['reference'])
+        self.assertEqual(sha(home/'lock.json'),result['lock'])
+        lock = read(home/'lock.json')
+        self.assertEqual(sha(home/'start.json'),lock['start'])
+        start = read(home/'start.json')
+        self.assertEqual(start['protocol'],read(speed.SPEC))
+        self.assertEqual(sha(speed.SPEC),speed.PIN)
+        for k,v in start['sources'].items():
+            self.assertEqual(sha(ROOT/k),v,k)
+        for name,v in lock['files'].items():
+            self.assertEqual(sha(home/name),v)
+        self.assertFalse(result['online'] or result['motion_authority'] or result['qualification']
+                         or result['new_families'] or result['passed'])
+        base = read(speed.refresh.HOME/'estimates/summary.json')
+        self.assertEqual((start['capture'],start['optical'],start['projections']),
+                         (base['capture'],base['optical'],base['lock']))
+        rows = [row for name in lock['files'] for row in read(home/name)]
+        ref = read(home/'reference.json')
+        summary = speed.summarize(rows,ref)
+        self.assertTrue(all(result[k] == v for k,v in summary.items()))
+        for method,held,late in [('serial',3,43),('parallel',15,0)]:
+            group = summary['methods'][method]
+            self.assertEqual((group['n'],group['matched'],group['within_100ms'],group['over_200ms']),
+                             (72,72,0,late))
+            self.assertEqual(group['windows']['38']['held'],held)
+        for bad in (rows[:-1],rows[::-1],rows[:1]+rows[:-1]):
+            with self.assertRaises(ValueError):
+                speed.summarize(bad,ref)
+        rows[0]['signature']['edge'] = 'changed'
+        self.assertEqual(speed.summarize(rows,ref)['methods']['serial']['changed'],1)
+
+
 if __name__ == '__main__':
     unittest.main()
