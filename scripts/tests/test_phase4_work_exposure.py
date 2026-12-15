@@ -131,5 +131,101 @@ class Deferred(unittest.TestCase):
                 audit.delay_test(timing,bad,1,True)
 
 
+class Receipts(unittest.TestCase):
+    home = audit.HOME
+    folder = home/'audit'
+
+    def test_binding(self):
+        plan = read(self.home/'start.json')
+        lock = read(self.home/'shadow-lock.json')
+        done = read(self.home/'finish.json')
+        start = read(self.folder/'start.json')
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(sha(self.folder/'summary.json'),'5403ff2f0e0a5d0166022893c5f5c764d5a8d7aed7a338daa5fb7a7c02706575')
+        self.assertEqual(sha(self.folder/'scores.json'),report['scores'])
+        self.assertEqual(sha(self.folder/'start.json'),report['start'])
+        self.assertEqual(start['lock'],sha(self.home/'shadow-lock.json'))
+        self.assertEqual(start['capture'],lock['capture'])
+        self.assertEqual(lock['capture'],sha(self.home/'finish.json'))
+        self.assertEqual(lock['start'],done['start'])
+        self.assertEqual(done['start'],sha(self.home/'start.json'))
+        self.assertEqual(start['analysis'],sha(Path(audit.__file__)))
+        self.assertEqual(start['latency'],sha(Path(audit.lag.__file__)))
+        self.assertEqual(start['plan'],sha(audit.live.SPEC))
+        self.assertEqual(plan['protocol'],read(audit.live.SPEC))
+        self.assertEqual(start['refresh'],plan['protocol']['refresh'])
+        for file,pin in plan['sources'].items():
+            self.assertEqual(sha(ROOT/file),pin,file)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            receipt = done['slots'][slot]
+            self.assertEqual(receipt['uncut'],receipt['final'])
+            self.assertEqual(receipt['preload'],plan['preloads'][slot])
+            self.assertEqual(list(lock['files'][slot]),audit.KEYS)
+            for record in data[slot]['measurements']:
+                self.assertEqual(lock['files'][slot][record['key']],record['shadow'])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['live_observations'])
+        for k in ('new_families','online_control','motion_authority','qualification','proposed_stage_executed'):
+            self.assertFalse(report[k],k)
+
+    def test_changed_record_or_missing_clock_is_rejected(self):
+        for field in ('stamp','image','cost','delay','missing'):
+            group = read(self.folder/'scores.json')
+            case = group[audit.SLOTS[0]]
+            measures = case['measurements']
+            if field=='stamp':
+                measures[1]['finished_stamp'] += .05
+            elif field=='image':
+                measures[2]['image'] = measures[1]['image']
+            elif field=='cost':
+                measures[3]['host_ns']['total'] -= 1
+            elif field=='delay':
+                case['comparisons'][1]['delayed']['ticks'] += 1
+            else:
+                measures.pop()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.summarize(group)
+
+    def test_measured_limits_and_sag_failure_are_retained(self):
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(report['status'],'FAIL')
+        self.assertFalse(report['passed'])
+        self.assertEqual((report['matched'],report['memory_100ms'],report['within_100ms'],
+                          report['within_200ms']),(18,18,0,0))
+        self.assertEqual(report['paused']['spatial'],18)
+        self.assertEqual(report['paused']['incorrect'],0)
+        self.assertTrue(all(report['paused']['coverage'].values()))
+        self.assertFalse(report['paused']['passed'])
+        self.assertEqual(report['paused']['windows']['30']['held'],6)
+        self.assertEqual(report['paused']['windows']['38']['held'],5)
+        failed = []
+        for slot,group in data.items():
+            self.assertEqual(group['agreement'],dict(node_mm=0.,tcp_mm=0.))
+            for arm in ('psm1','psm3'):
+                grip = group['support'][arm]
+                self.assertGreaterEqual(grip['retained'],3)
+                self.assertGreaterEqual(grip['min_deep_nodes'],2)
+                self.assertGreaterEqual(grip['deepest_mm'],2.5)
+            for record in group['measurements']:
+                ns = record['host_ns']
+                self.assertGreater(ns['render']+ns['rgb']+ns['depth'],100_000_000)
+                self.assertGreater(ns['total'],200_000_000)
+                self.assertEqual(record['candidate'],record['reference'])
+            for item in group['comparisons']:
+                self.assertTrue(item['delayed']['over_budget'])
+                self.assertFalse(item['delayed']['passed'])
+                timing = item['timing']
+                if not timing['passed']:
+                    failed.append((slot,item['first'],item['second']))
+                    self.assertGreaterEqual(timing['change_mm'],.05)
+                    self.assertLess(timing['worst_mm'],.05)
+                    self.assertGreaterEqual(timing['fixed_mm'][9],.05)
+        self.assertEqual(failed,[('view_7','004_work','005_work')])
+
+
 if __name__ == '__main__':
     unittest.main()
