@@ -37,5 +37,26 @@ class Handoff(unittest.TestCase):
                 lag.delayed(dict(fixed_mm=[.02]*16,updated_mm=curve,change_mm=.03,complete=True),True,1)
 
 
+    def test_published_full_delay_grid(self):
+        report = lag.HOME/'summary.json'
+        self.assertEqual(lag.sha(report),'44c4d4d3bd8aaa4a83ced0af47daa667a89316413f9a942b9ad033f159f54a23')
+        data = lag.evaluate()
+        self.assertEqual(data,lag.read(report))
+        self.assertFalse(data['passed'] or data['online'] or data['qualification']
+                         or data['motion_authority'] or data['new_families'])
+        for key,limit,counts in [('30',200,[6,6,6,6,6]),('38',100,[6,6,6,4,3])]:
+            part = data['windows'][key]
+            self.assertEqual(part['contiguous_ms'],limit)
+            self.assertEqual([v['held'] for v in part['by_delay']],counts)
+            self.assertEqual([v['ms'] for v in part['by_delay']],[0,50,100,150,200])
+            self.assertEqual(len(part['items']),6)
+            for pair in part['items']:
+                self.assertEqual([v['boundary'] for v in pair['cases']],[8,9,10,11,12])
+                for row in pair['cases']:
+                    self.assertIn(row['first_peak'],range(row['boundary']+1))
+                    self.assertIn(row['second_peak'],range(row['boundary'],16))
+                    self.assertEqual(row['worst_mm'],max(row['first_max_mm'],row['second_max_mm']))
+
+
 if __name__ == '__main__':
     unittest.main()
