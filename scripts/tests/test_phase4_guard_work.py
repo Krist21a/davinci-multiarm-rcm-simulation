@@ -8,6 +8,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'/p) for p in ('task','analysis')]
 import run_phase4_guard_work as live
+import phase4_guard_work as audit
 from run_phase4_guard_work import monitor,read,sha
 from seam_damage_v2 import DamageBaseline,KEYS
 from seam_topology import SeamTruth
@@ -155,7 +156,6 @@ class Monitor(unittest.TestCase):
 
 class GuardComparison(unittest.TestCase):
     def sample(self):
-        import phase4_guard_work as audit
         data = read(audit.BASELINE/'scores.json')
         for slot in audit.SLOTS:
             group = data[slot]
@@ -167,7 +167,6 @@ class GuardComparison(unittest.TestCase):
         return data
 
     def test_monitoring_is_independent_of_latency_gate(self):
-        import phase4_guard_work as audit
         data = self.sample()
         result = audit.summarize(data)
         self.assertTrue(result['comparison']['passed'])
@@ -177,7 +176,6 @@ class GuardComparison(unittest.TestCase):
             self.assertEqual(audit.summarize(data)['comparison']['passed'],i<3)
 
     def test_record_difference_defeats_speed(self):
-        import phase4_guard_work as audit
         data = self.sample()
         for k in audit.RECORDS:
             data['view_7']['records'][k] = False
@@ -186,7 +184,6 @@ class GuardComparison(unittest.TestCase):
             data['view_7']['records'][k] = True
 
     def test_missing_step_malformed_pair_and_unaccounted_time(self):
-        import phase4_guard_work as audit
         for name in ('stamp','ns','digest','outside','steps'):
             data = self.sample()
             group = data['view_5']
@@ -200,6 +197,128 @@ class GuardComparison(unittest.TestCase):
                 pair['ordinary'][name] = dict(stamp=-1,ns=0,digest='f'*64)[name]
             with self.subTest(name=name), self.assertRaises(ValueError):
                 audit.summarize(data)
+
+
+class Receipts(unittest.TestCase):
+    home = live.HOME
+    folder = home/'verified'
+
+    def test_binding(self):
+        plan = read(self.home/'start.json')
+        lock = read(self.home/'shadow-lock.json')
+        done = read(self.home/'finish.json')
+        start = read(self.folder/'start.json')
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(sha(self.folder/'summary.json'),'98273af837f56db3916adda7ab8f6718399e74d78d83e7564170024ff1e54e5d')
+        self.assertEqual(sha(self.folder/'scores.json'),report['scores'])
+        self.assertEqual(sha(self.folder/'start.json'),report['start'])
+        self.assertEqual(start['lock'],sha(self.home/'shadow-lock.json'))
+        self.assertEqual(start['capture'],lock['capture'])
+        self.assertEqual(lock['capture'],sha(self.home/'finish.json'))
+        self.assertEqual(lock['start'],done['start'])
+        self.assertEqual(done['start'],sha(self.home/'start.json'))
+        self.assertEqual(start['snapshot'],sha(live.SNAPSHOT))
+        self.assertEqual(start['pairing'],sha(Path(audit.paired.__file__)))
+        self.assertEqual(start['settling'],sha(Path(audit.reference.__file__)))
+        self.assertEqual(start['analysis'],sha(Path(audit.__file__)))
+        self.assertEqual(start['replay'],sha(Path(audit.previous.__file__)))
+        self.assertEqual(start['plan'],sha(live.SPEC))
+        self.assertEqual(plan['protocol'],read(live.SPEC))
+        self.assertEqual(start['previous'],plan['protocol']['previous'])
+        for file,pin in plan['sources'].items():
+            self.assertEqual(sha(ROOT/file),pin,file)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            receipt = done['slots'][slot]
+            self.assertEqual(receipt['uncut'],receipt['final'])
+            self.assertEqual(receipt['preload'],plan['preloads'][slot])
+            self.assertEqual(list(lock['files'][slot]),audit.KEYS)
+            for record in data[slot]['measurements']:
+                self.assertEqual(lock['files'][slot][record['key']],record['shadow'])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['live_observations'])
+        for k in ('new_families','online_control','motion_authority','qualification','proposed_stage_executed'):
+            self.assertFalse(report[k],k)
+
+    def test_changed_record_or_missing_clock_is_rejected(self):
+        for field in ('stamp','image','cost','delay','missing'):
+            group = read(self.folder/'scores.json')
+            case = group[audit.SLOTS[0]]
+            measures = case['measurements']
+            if field=='stamp':
+                measures[1]['finished_stamp'] += .05
+            elif field=='image':
+                measures[2]['image'] = measures[1]['image']
+            elif field=='cost':
+                measures[3]['host_ns']['total'] -= 1
+            elif field=='delay':
+                case['rows'][1]['horizons']['lag'] += 1
+            else:
+                measures.pop()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.summarize(group)
+
+    def test_fresh_measurements_match_all_safety_inputs(self):
+        from statistics import median
+        data = read(self.folder/'scores.json')
+        report = read(self.folder/'summary.json')
+        result = report['comparison']
+        self.assertEqual([result[k] for k in ('identical_motion','same_pixels','same_outputs',
+                                                'identical_records')],[2,18,18,2])
+        self.assertTrue(result['equivalent'])
+        pairs = []
+        for group in data.values():
+            self.assertEqual(group['steps_packed'],763)
+            self.assertEqual(group['records'],dict.fromkeys(audit.RECORDS,True))
+            for row in group['measurements']:
+                a,b = [row['guard'][k] for k in ('ordinary','packed')]
+                self.assertEqual(a['digest'],b['digest'])
+                self.assertEqual(a['stamp'],b['stamp'])
+                self.assertEqual(row['stamp'],b['stamp'])
+                self.assertLessEqual(b['ns'],row['host_ns']['initial'])
+                pairs.append((a['ns'],b['ns']))
+        self.assertEqual(len(pairs),18)
+        guard = result['guard']
+        self.assertEqual(guard['previous_ms'],median(a for a,b in pairs)/1.e6)
+        self.assertEqual(guard['packed_ms'],median(b for a,b in pairs)/1.e6)
+        self.assertEqual(guard['faster'],sum(b<a for a,b in pairs))
+        self.assertEqual(guard['paired_saving_ms'],median(a-b for a,b in pairs)/1.e6)
+        self.assertEqual(result['passed'],guard['faster'] >= 15 and
+                         guard['packed_ms'] < guard['previous_ms'])
+        self.assertEqual(report['passed'],result['passed'] and report['settled']
+                         and report['within_100ms'] == report['memory_100ms'] == 18)
+
+    def test_rebuild_both_scripts_and_bind_interruption(self):
+        import phase4_guard_recovery as recovery
+        proof = read(self.home/'source_check/proof.json')
+        start = read(self.folder/'start.json')
+        self.assertEqual(start['proof'],sha(self.home/'source_check/proof.json'))
+        self.assertEqual(start['recovery'],sha(Path(recovery.__file__)))
+        self.assertEqual(start['controllers'],recovery.verify_proof(proof))
+        self.assertNotEqual(start['controllers']['original'],start['controllers']['monitored'])
+        prior = read(self.home/'audit/start.json')
+        self.assertEqual(start['interrupted'],recovery.INTERRUPTED)
+        self.assertEqual(start['interrupted']['start.json'],sha(self.home/'audit/start.json'))
+        for k,v in prior.items():
+            self.assertEqual(start[k],v,k)
+        for field in ('original','monitored','snapshot','native'):
+            altered = dict(proof,controllers=dict(proof['controllers'],**{field:'0'*64}))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                recovery.verify_proof(altered)
+        with self.assertRaises(ValueError):
+            recovery.verify_proof(dict(proof,prefix=' '+proof['prefix']))
+
+    def test_late_and_excessive_drift_retained(self):
+        summary = read(self.folder/'summary.json')
+        self.assertEqual(summary['comparison']['guard']['faster'],18)
+        self.assertEqual(summary['comparison']['host']['faster'],16)
+        self.assertEqual(summary['spatial'],18)
+        self.assertEqual(summary['within_200ms'],0)
+        self.assertEqual(summary['windows']['160']['continuous']['held'],5)
+        self.assertEqual(summary['status'],'FAIL')
+        self.assertFalse(summary['passed'])
 
 
 if __name__ == '__main__':

@@ -130,5 +130,49 @@ class RenderComparison(unittest.TestCase):
                 bench.summarize(data)
 
 
+class Receipts(unittest.TestCase):
+    def test_paired_static_renders_and_build_binding(self):
+        folder = bench.HOME
+        summary = read(folder/'summary.json')
+        start = read(folder/'start.json')
+        build = read(folder/'build/summary.json')
+        settings = read(folder/'build/start.json')
+        pairs = read(folder/'pairs.json')
+        self.assertEqual(sha(folder/'summary.json'),'9a7903ecb06b0dcc34c7abbc26e58367d127d62082d77c16ed330fa85567ddee')
+        self.assertEqual(sha(folder/'pairs.json'),summary['pairs'])
+        self.assertEqual(sha(folder/'start.json'),summary['start'])
+        self.assertEqual(sha(folder/'build/summary.json'),start['build'])
+        self.assertEqual(sha(folder/'build/start.json'),build['start'])
+        self.assertEqual(start['build'],bench.BINARY)
+        self.assertEqual(build['binary'],start['module'])
+        self.assertEqual(settings['protocol'],sha(bench.SPEC))
+        self.assertEqual(settings['sources'],bench.build.sources())
+        self.assertEqual(start['protocol'],read(bench.SPEC))
+        for path,pin in start['sources'].items():
+            self.assertEqual(sha(ROOT/path),pin,path)
+        for case,(w,h) in zip(build['cases'],local.SIZES,strict=True):
+            self.assertEqual(case,dict(width=w,height=h,bytes=7*w*h,exact=True,rejected=4))
+        self.assertTrue(summary['instance']['exited'] and summary['instance']['ports_free'])
+        self.assertTrue(summary['camera_only'])
+        for k in ('real_time_claim','online_control','qualification'):
+            self.assertFalse(summary[k])
+        for key,value in bench.summarize(pairs).items():
+            self.assertEqual(summary[key],value,key)
+
+    def test_timing_counts_are_for_sensor_only(self):
+        report = read(bench.HOME/'summary.json')
+        self.assertTrue(report['passed'])
+        for name,n in (('work',9),('review',10)):
+            stats = report['roles'][name]
+            self.assertEqual(stats['render']['faster'],n)
+            self.assertEqual(stats['transfer']['faster'],20)
+            self.assertEqual(stats['combined']['faster'],10)
+            self.assertEqual(stats['combined']['after']['within_100ms'],10)
+            self.assertFalse(report['real_time_claim'])
+        first = report['roles']['work']['combined']['before']
+        self.assertGreater(first['first_ms'],700.)
+        self.assertEqual(first['first_ms'],first['maximum_ms'])
+
+
 if __name__ == '__main__':
     unittest.main()

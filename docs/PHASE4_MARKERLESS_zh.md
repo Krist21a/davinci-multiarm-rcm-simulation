@@ -1103,6 +1103,39 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [传输对照通过，完整试验未通过](../validation/task/phase4_native_work_v1/audit/summary.json)。[测试](../scripts/tests/test_phase4_native_work.py)覆盖中断恢复、图像及机械记录一致性、计时和延时超差。本次重复试验不增加独立工况，未接入第三轮资格评估，没有下发视觉运动指令。
 
+### 无标记工作位的同步机械检查
+
+[同步读取方案](../config/task/phase4_guard_work_v1.json)沿用上次的双钳准备、相机、噪声种子、停留时刻和原始时限。每次监测只在同一仿真步内共享一份[试片和接触数据](../src/tissue/phase4_snapshot.lua)。[读取程序](../scripts/task/phase4_work_monitor.py)在回调前后对照仿真时钟，结束后立即丢弃该步数据。机械信息仍只供原检查使用。拍照前单独取一份新数据，完成检查才允许曝光。拍照后先保存光学结果，再在同一时刻按原方式复读。两种方式都检查全部节点、连接、抓持、应变和 RCM 状态，同步读取先执行。复读不计入曝光时长。
+
+[采集程序](../scripts/task/run_phase4_guard_work.py)对每个工作位沿用原来的 128 步预加载，之后的 763 步各执行一次同步监测。另有 9 次拍照前的同步检查和 9 次原方式复读。[两组采集完成](../validation/task/phase4_guard_work_v1/finish.json)并[封存全部曝光](../validation/task/phase4_guard_work_v1/shadow-lock.json)。首次[复核](../scripts/analysis/phase4_guard_work.py)在检查第一组机械记录时中断。原校验要求场景脚本与基线逐字节一致，而临时场景末尾增加了已登记的只读函数。[首次评分记录](../validation/task/phase4_guard_work_v1/audit/start.json)及中断时的文件均保留。
+
+[复核修复](../scripts/analysis/phase4_guard_recovery.py)在停止状态读取同一场景，分别重建原控制器、素面试片脚本和仅追加该函数的脚本。[三个校验值](../validation/task/phase4_guard_work_v1/source_check/proof.json)分别与原场景和两次实际运行记录匹配。原脚本检查仍用于对照组。新组还要满足完整监测、运动、检查点和试片状态一致，读取次数只增加上述监测和复读。复算沿用同一批图像与计时，光学结果和估计文件与首次评分中断前完全一致。
+
+| 18 次观测，单位 ms | 原中位数 | 同步读取中位数 | 同步读取更快 |
+|---|---:|---:|---:|
+| 同一时刻的机械检查 | 59.85 | 16.63 | 18/18 |
+| 拍照前全部检查和初始读数 | 67.67 | 23.54 | 18/18 |
+| 完整定位 | 393.78 | 339.05 | 16/18 |
+
+后两行与上次试验逐帧比较，机器负载可能不同。[逐帧记录](../validation/task/phase4_guard_work_v1/verified/scores.json)显示，两组各 891 步的机械记录完全一致，18 帧输入、关节值及定位均一致。完整定位最快 253.35 ms，最慢 453.26 ms。8 秒主组计入延时后仍只有 5/6 达标。3.1° 工作位恢复高度后末帧耗时 389.49 ms，额外计入 8 步，误差达到 0.05100 mm。[同步检查通过，完整定位未通过](../validation/task/phase4_guard_work_v1/verified/summary.json)。[测试](../scripts/tests/test_phase4_guard_work.py)检查跨步、数据变化、失去接触、读数中断和两次评分的对应关系。
+
+### 相机辅助统计和本机内存传输
+
+[试验方案](../config/task/phase4_camera_local_v1.json)在独立简化场景中对照两种设置。保留彩色图和深度图，省去视觉程序未使用的图像统计量。另用[本机内存](../scripts/task/phase4_camera_local.py)传递两个原始缓冲区。[构建与自检](../scripts/analysis/verify_phase4_camera_local.py)先用独立 Lua 核对两种完整尺寸，错误请求、截断和重复发布均被拒绝。[传输组件](../src/endoscope/phase4_camera_local.cpp)仅在临时实例中由[相机脚本](../scripts/task/phase4_camera_local.lua)加载。
+
+[现场对照](../scripts/task/run_phase4_camera_local.py)在每个视角的 10 个静止位置分别渲染两次，每次都用两种通道传输，轮换顺序。共 40 次渲染、80 次传输。[所有配对](../validation/task/phase4_camera_local_v1/pairs.json)的彩色图及深度图原始字节一致，加噪后的三组数组校验值也一致。
+
+| 视角与步骤，单位 ms | 原中位数 | 新中位数 | 更快次数 |
+|---|---:|---:|---:|
+| 工作视角渲染 | 32.78 | 15.19 | 9/10 |
+| 工作视角传输 | 93.74 | 35.42 | 20/20 |
+| 工作视角渲染加传输 | 131.57 | 48.97 | 10/10 |
+| 复核视角渲染 | 60.05 | 23.01 | 10/10 |
+| 复核视角传输 | 166.71 | 59.65 | 20/20 |
+| 复核视角渲染加传输 | 222.06 | 83.20 | 10/10 |
+
+[两种分辨率均通过相机对照](../validation/task/phase4_camera_local_v1/summary.json)。第一次工作图的原渲染加传输耗时 742.29 ms，保留在统计中。新方式两种视角的最大合计耗时分别为 78.87 和 98.22 ms。这里使用几何体，不含双钳场景、镜头切换、噪声、机械检查和光学求解。[测试](../scripts/tests/test_phase4_camera_local.py)核对时间、顺序、缓冲区和临时组件记录。需要在相同双钳任务中单独测量完整时长。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
