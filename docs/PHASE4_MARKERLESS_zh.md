@@ -988,6 +988,17 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [回放程序](../scripts/analysis/phase4_split_timing.py)按原顺序交替处理两种方法。[封存记录](../validation/task/phase4_work_split_v1/lock.json)包含首次调用，两种方法的全部 144 个结果都与原存档一致。三路中有 9 次超过 100 ms，[计时未通过](../validation/task/phase4_work_split_v1/summary.json)。主组第 4 次回放中，3.1° 工作位复位后超差。24 次比较只覆盖原来的 6 个位置。[测试](../scripts/tests/test_phase4_split_timing.py)检查批量投影与逐点计算逐值一致、混帧拒绝及全部计时结果。
 
+### 在读图期间校验像素并提前核对方向
+
+[第三次计时方案](../config/learn/phase4_work_overlap_v1.json)沿用相同的图像、计时起止点和 100 ms 要求。[三个进程](../scripts/vision/phase4_work_overlap.py)各自并行计算像素摘要与光学特征。只有固定边摘要与原图一致后，才开始计算对应关节位置的方向偏差。全部摘要和结果到齐后，才能进行起点求解。上一帧的方向与姿态不能延用。[对照程序](../scripts/analysis/phase4_overlap_timing.py)保留同批交替运行的上一版三路算法。
+
+| 同批交替实测 | 中位耗时 | 第 95 百分位 | 最大耗时 | 100 ms 内完成 | 主组交接全程达标 |
+|---|---:|---:|---:|---:|---:|
+| 原三路 | 73.32 ms | 90.20 ms | 95.23 ms | 72/72 | 24/24 |
+| 并行校验和方向核对 | 58.37 ms | 69.79 ms | 73.12 ms | 72/72 | 24/24 |
+
+[锁定全部计时](../validation/task/phase4_work_overlap_v1/lock.json)后，与首批 18 张图的原始光学结果和辅助姿态逐一比对，144 次均一致。[本次离线计算通过](../validation/task/phase4_work_overlap_v1/summary.json)。[回归测试](../scripts/tests/test_phase4_overlap_timing.py)核对重复输入、异步校验未结束、时序错误和方向检查失败等情况。本次同批对照也比上次更快，不能将跨批耗时变化都归于程序改动。时间窗比较仍用静止试片支撑下的历史材料运动，尚未包含图像采集与机械运动。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。

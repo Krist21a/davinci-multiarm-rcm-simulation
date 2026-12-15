@@ -79,5 +79,42 @@ class Binding(unittest.TestCase):
         self.assertEqual(old,(readers.direction.orient,pair.observe,trial.batch.optics.tool_pose))
 
 
+class TimingArchive(unittest.TestCase):
+    def test_no_missing_slow_call_and_exact_pose_signatures(self):
+        home = trial.HOME
+        result = read(home/'summary.json')
+        self.assertEqual(sha(home/'summary.json'),'f46bef4e8649e493f7534107988f7cfd1968cc6c65d0550e435a0fcd06c7294c')
+        self.assertEqual(sha(home/'lock.json'),result['lock'])
+        ref = trial.prior.HOME/'reference.json'
+        self.assertEqual(sha(ref),result['reference'])
+        lock = read(home/'lock.json')
+        self.assertEqual(sha(home/'start.json'),lock['start'])
+        start = read(home/'start.json')
+        self.assertEqual(start['protocol'],read(trial.SPEC))
+        self.assertEqual(sha(trial.SPEC),trial.PIN)
+        for k,v in start['sources'].items():
+            self.assertEqual(sha(ROOT/k),v,k)
+        for k,v in lock['files'].items():
+            self.assertEqual(sha(home/k),v,k)
+        rows = [row for name in lock['files'] for row in read(home/name)]
+        measured = trial.summarize(rows,read(ref))
+        self.assertTrue(all(result[k] == v for k,v in measured.items()))
+        self.assertTrue(result['passed'])
+        self.assertFalse(result['online'] or result['motion_authority']
+                         or result['new_families'] or result['qualification'])
+        for name,n,held in [('split',72,24),('overlap',72,24)]:
+            values = measured['methods'][name]
+            self.assertEqual((values['n'],values['matched'],values['within_100ms']),(72,72,n))
+            self.assertEqual(values['windows']['38']['held'],held)
+            self.assertEqual(values['windows']['30']['held'],24)
+            self.assertLessEqual(values['timing_ms']['wall']['maximum'],100.)
+        for bad in (rows[:-1],rows[::-1]):
+            with self.assertRaises(ValueError):
+                trial.summarize(bad,read(ref))
+        rows[0]['method'] = 'unknown'
+        with self.assertRaises(ValueError):
+            trial.summarize(rows,read(ref))
+
+
 if __name__ == '__main__':
     unittest.main()
