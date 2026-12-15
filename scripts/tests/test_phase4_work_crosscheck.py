@@ -55,5 +55,48 @@ class Refusal(unittest.TestCase):
             test.summarize(data)
 
 
+class Published(unittest.TestCase):
+    def test_recheck_frozen_frames_physical_poses_and_false_acceptances(self):
+        root = test.HOME
+        summary = read(root/'summary.json')
+        self.assertEqual(sha(root/'summary.json'),'f2b7031b9b3bfdf3cd80da11f36bc5aee38b11774044def3a3af05e9925277df')
+        self.assertEqual(sha(root/'scores.json'),summary['scores'])
+        self.assertEqual(sha(root/'lock.json'),summary['lock'])
+        lock = read(root/'lock.json')
+        self.assertEqual(lock['start'],sha(root/'start.json'))
+        start = read(root/'start.json')
+        self.assertEqual(sha(test.SPEC),test.PIN)
+        self.assertEqual(start['protocol'],read(test.SPEC))
+        self.assertEqual(list(lock['files']),[s+'.json' for s in start['archives']])
+        for key,v in start['sources'].items():
+            self.assertEqual(sha(ROOT/key),v,key)
+        scores = read(root/'scores.json')
+        self.assertEqual(list(scores['support']),list(start['archives']))
+        rows = scores['rows']
+        previous = read(test.fast.prior.HOME/'reference.json')
+        self.assertEqual(len({r['sha256'] for r in rows} | {v['image'] for v in previous.values()}),86)
+        self.assertEqual(len({r['pixels'] for r in rows} | {v['pixels'] for v in previous.values()}),86)
+        computed = test.summarize(rows)
+        self.assertTrue(all(summary[k] == v for k,v in computed.items()))
+        self.assertTrue(summary['passed'] and summary['retrospective'])
+        self.assertFalse(summary['motion_authority'] or summary['new_families']
+                         or summary['online'] or summary['qualification'])
+        for row in rows:
+            self.assertEqual(row['candidate'],row['reference'])
+            self.assertLessEqual(row['wall_ns'],100_000_000)
+            if row['group'] == 'orientation':
+                self.assertTrue(row['physical']['ok'])
+            self.assertTrue(readers.decision(row['pose'],row['angle'],row['assisted']['correct'],
+                                             row['stage'],row['compatible']))
+            if not row['expected']:
+                self.assertFalse(row['compatible'] or row['original_compatible'])
+                self.assertNotIn('error_mm',row['stage'])
+                continue
+            self.assertTrue(row['raw']['correct'] and row['assisted']['correct'] and row['stage']['ok'])
+            self.assertLess(row['raw']['tip_mm'],.05)
+            self.assertLess(max(row['assisted'][k+'_mm'] for k in ('target','tip','vector')),.05)
+            self.assertLess(row['stage']['error_mm'],.05)
+
+
 if __name__ == '__main__':
     unittest.main()
