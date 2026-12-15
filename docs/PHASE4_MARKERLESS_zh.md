@@ -665,6 +665,32 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [汇总](../validation/task/phase4_arc_transfer_v1/replay/summary.json)与[逐图误差](../validation/task/phase4_arc_transfer_v1/replay/scores.json)显示，开合两种状态的每一项定位误差均与各自先前的独立读数一致，交换末刀目标的 96 次对照全部被拒绝。[测试](../scripts/tests/test_phase4_arc_transfer.py)还重算了附近位置的对照。目标偏移 0.05 mm 时，仍有 632 次误判到位。当前结果只证明两种测量可以共用读图进程。它未验证新工况中的自主动作或半切与全断分类，不改变第三轮判据。
 
+### 同一位置的两张带噪图能否改善到位判断
+
+[配对方案](../config/learn/phase4_stationary_pair_v1.json)使用上文 96 条旧轨迹中的 480 张工作图。将每两次重复仿真在相同拍摄位置的图像配成一对，共 48 对轨迹，每对保留五个位置。封存全部读数后，逐对核查相机、关节、刀尖、试片节点和连接。闭合入口 48 对、前三次张开 144 对的实际位置相同，末次张开 48 对有实际位移。后者必须拒绝合并。这里没有在连续运行的仿真中验证停稳，也没有增加独立机械工况。
+
+| 处理方法 | 192 对同位置中按时达标 | 48 对位移中正确拒读 | 主要结果 |
+|---|---:|---:|---|
+| [要求深度有效区域逐点相同](../validation/task/phase4_stationary_pair_v1/summary.json) | 0 | 48 | 远处深度加噪后会越过相机 300 mm 截止面，导致全部同位置图像被拒绝 |
+| [排除远端不可靠的射线](../validation/task/phase4_stationary_far_v1/summary.json) | 166 | 48 | 2 对闭合与 24 对张开超时 |
+| [单次遍历带噪深度](../validation/task/phase4_stationary_native_v1/summary.json) | 188 | 48 | 4 对张开仍超时 |
+| [仅在一次读图期间复用相同计算](../validation/task/phase4_stationary_once_v1/summary.json) | 192 | 48 | 闭合最慢 131.03 ms，张开最慢 147.70 ms，均低于 200 ms |
+
+[远端规则](../config/learn/phase4_stationary_far_v1.json)仅当两侧各自无效或深度严格大于 295 mm 时，才同时弃用该点。工作距离内的有效性差异仍导致拒读。保留颜色、逐点差异和噪声统计检查，仅对共同有效的带噪深度求平均。[编译参数与文件校验值](../config/learn/phase4_stationary_native_v1.json)固定了[单次遍历实现](../src/vision/phase4_stationary.c)。[核对全部 240 对](../validation/task/phase4_stationary_native_v1/equivalence.json)后确认，两种实现输出的像素、有效区域、噪声统计或拒读原因完全一致。
+
+[最后一版](../scripts/vision/phase4_stationary_once.py)只在当前只读图像、参数均相同的情况下复用固定边、初始刀尖和截面等计算。换图或异常退出后清除本次结果。[对照记录](../validation/task/phase4_stationary_once_v1/equivalence.json)确认原 188 对有效读数与 48 对拒读原因全部相同，原先超时的 4 对在新实验中达标。计时包含图像检查、合并、进程通信与光学测量，不含渲染、仿真和历史文件读取。闭合与张开的相对位置误差最大分别为 0.03469、0.03578 mm 以内。
+
+**位置测量通过，能否允许动作仍未通过。** 对 144 个同位置的张开观测，另将目标沿三个局部轴正反向各平移 0.025、0.05、0.075、0.10 mm，共 3456 个计算对照，没有追加机械运动。以严格小于 0.05 mm 为到位标准，要求整个距离区间都在界内才判到位，跨界一律待定。
+
+| 合并读数的区间半径（mm） | 原位置判到位 | 平移后误判到位 | 平移后误判未到位 |
+|---|---:|---:|---:|
+| 0 | 144/144 | 240 | 109 |
+| 0.025 | 130/144 | 2 | 2 |
+| 0.0375 | 28/144 | 0 | 0 |
+| 0.05 | 0/144 | 0 | 0 |
+
+没有一种预设半径同时满足原位置至少 80% 可确认和全部对照无误判。0.025 mm 半径下的两次误判到位发生在目标平移 0.025 mm 时，两次误判未到位发生在平移 0.075 mm 时。[逐对记录](../validation/task/phase4_stationary_once_v1/scores.json)和[回归测试](../scripts/tests/test_phase4_stationary_once.py)保留了这些情况。以上均为历史诊断，未修改第三轮试验、在线控制或验收条件。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
