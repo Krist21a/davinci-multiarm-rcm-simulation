@@ -68,5 +68,60 @@ class Pair(unittest.TestCase):
                 movement.correction((photo,pose), before, .75)
 
 
+class Replay(unittest.TestCase):
+    def setUp(self):
+        root = movement.HOME
+        self.rows = read(root/'scores.json')
+        self.report = read(root/'summary.json')
+
+    def test_pins_and_denominators(self):
+        root = movement.HOME
+        self.assertEqual(sha(root/'summary.json'), '77416ae7ae8ba83d3e65ebffec87f2aa227fef5246babb7bd8e6a9d01ff1559d')
+        self.assertEqual(sha(root/'scores.json'), self.report['scores'])
+        self.assertEqual(sha(root/'lock.json'), self.report['lock'])
+        lock = read(root/'lock.json')
+        self.assertEqual(list(lock['files']), movement.SLOTS)
+        self.assertEqual(sha(root/'start.json'), lock['start'])
+        start = read(root/'start.json')
+        self.assertEqual(start['protocol'], read(movement.SPEC))
+        self.assertEqual(sha(movement.SPEC), movement.PIN)
+        for name, pin in start['sources'].items():
+            self.assertEqual(sha(ROOT/name), pin, name)
+        old = movement.trial.HOME/'estimates'
+        self.assertEqual(sha(old/'summary.json'), self.report['parent'])
+        baseline = read(old/'scores.json')
+        for row in self.rows:
+            group = baseline[row['slot']]['rows']
+            a,b = [next(r for r in group if r['key'] == row[k]) for k in ('previous','key')]
+            self.assertEqual([a['sha256'],b['sha256']], row['images'])
+            self.assertEqual((a['index'], b['index']), (row['index'], row['index']))
+            self.assertAlmostEqual(row['interval_s'], .75)
+            self.assertEqual(b['timing']['worst_mm'], row['before_mm'])
+            self.assertEqual(row['before'], b['ok'] and b['timing']['passed'])
+            self.assertEqual(row['timing']['local_mm'], b['timing']['local_mm'])
+            self.assertEqual(a['ok'] and b['ok'], row['original_ok'])
+        result = movement.summarize(self.rows)
+        self.assertTrue(all(self.report[k] == v for k,v in result.items()))
+        self.assertFalse(result['passed'] or self.report['closure_authority'] or self.report['online']
+                         or self.report['new_families'] or self.report['proposed_stage_executed'])
+        for item in result['windows'].values():
+            self.assertEqual([item[k] for k in ('n','valid','fixed','held','gained','lost')], [6,6,4,5,2,1])
+        self.assertEqual([row['timing']['first_violation_tick'] for row in self.rows
+                          if not row['timing']['passed']], [0,0])
+
+    def test_window_omissions_and_intermediate_errors(self):
+        for data in [self.rows[:-1], self.rows[::-1], self.rows[:1]+self.rows[:-1]]:
+            with self.assertRaises(ValueError):
+                movement.summarize(data)
+        self.rows[0]['timing']['errors_mm'][7] = .05
+        with self.assertRaises(ValueError):
+            movement.summarize(self.rows)
+        self.rows[0]['timing'].update(worst_mm=.05, passed=False)
+        self.assertEqual(movement.summarize(self.rows)['windows']['23']['held'],4)
+        self.rows[0].update(compatible=False, stage=dict(ok=False), timing=dict(passed=False))
+        group = movement.summarize(self.rows)['windows']['23']
+        self.assertEqual((group['valid'], group['held'], group['lost']), (5,4,2))
+
+
 if __name__ == '__main__':
     unittest.main()

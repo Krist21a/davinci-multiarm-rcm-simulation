@@ -933,6 +933,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 旧版公开配置扫描器遇到未填写数量的起始编号时会预留 512 个种子。本次[使用记录](../validation/task/phase4_sag_hold_v1/seed-use.json)只有 4149520 和 4149521，旧版估算会误报与 4150000 起的开发集相交。保留原方案、采集凭证、旧扫描器和第三轮资格日程。[新版离线核验](../scripts/learn/phase4_seed_ledger.py)依据[六批日志摘要](../validation/task/phase4_entry_seeds_v1/ledger.json)逐项核对工况、程序、曝光数和运行记录，共 24 个互异种子，其他配置的预留范围不变。通过 `--raw` 指定原始数据根目录可从封存日志重建对照。[测试](../scripts/tests/test_phase4_families.py)同时复现旧版误报并检查缺记录、改号及实际重叠会被拒绝。
 
+### 用相邻两张图估计接下来半个时间窗的位移
+
+[事后比较方案](../config/learn/phase4_sag_forecast_v1.json)在同一停留位置取间隔 0.75 秒的两张图。[预测程序](../scripts/analysis/phase4_sag_forecast.py)把光学目标位移的一半加到当前起点请求上，重新求解姿态。只比较当前和上一张，保持原始视觉测量、关节辅助测距与方向判据。[锁定 12 个预测](../validation/task/phase4_sag_forecast_v1/lock.json)后，逐步复核接下来 0.75 秒的误差。仍要求含拍摄当步在内的 16 个时刻都小于 0.05 mm。
+
+两个时点的达标数都从 4/6 增至 5/6。各改善两例，也各损失一例。[逐步误差](../validation/task/phase4_sag_forecast_v1/scores.json)显示损失都发生在拍照当步。2.9° 工作位下降后等 1.15 秒时，偏移后误差已达 0.05934 mm。3.1° 工作位下降后等 1.90 秒时，误差已达 0.06298 mm。[主判据未通过](../validation/task/phase4_sag_forecast_v1/summary.json)。[测试](../scripts/tests/test_phase4_sag_forecast.py)核对原始分母、重复画面、过期图像和中途超差。下一项独立试验将保持原定位方式，在时间窗中间重新观测，检查前后两段能否分别达标。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
