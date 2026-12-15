@@ -6,11 +6,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'learn'))
 import phase4_families as dev
+import phase4_seed_ledger as ledger
 
 
 class Families(unittest.TestCase):
     def test_public_registry_and_mechanical_separation(self):
-        seeds, spans, prior, _ = dev.inventory()
+        seeds, spans, prior, _ = ledger.inventory()
         jobs = dev.matrix(prior)
         self.assertTrue({(165,177),(199,199),(165,199),(199,177)} <= prior)
         self.assertTrue(all(j['preload_um'][1]>=178 for j in jobs))
@@ -22,6 +23,46 @@ class Families(unittest.TestCase):
             for b in range(0, a, 8):
                 self.assertGreaterEqual(max(abs(x-y) for x,y in zip(jobs[a]['preload_um'],
                                                                 jobs[b]['preload_um'])), 2)
+
+    def test_exact_coverage_replaces_only_documented_reservations(self):
+        old, reservations, previous, files = dev.inventory()
+        self.assertIn((4149520, 4150032), reservations)
+        with self.assertRaisesRegex(ValueError, 'reused seed'):
+            dev.validate(dev.matrix(previous), old, reservations, previous)
+        seeds, spans, prior, sources = ledger.inventory()
+        self.assertEqual((prior, sources), (previous, files))
+        expected = [(4149100, 8), (4149300, 8), (4149400, 4),
+                    (4149500, 1), (4149510, 1), (4149520, 2)]
+        occupied = {s for base, n in expected for s in range(base, base+n)}
+        self.assertEqual(len(occupied), 24)
+        self.assertEqual(seeds, old | occupied)
+        for base, n in expected:
+            if n > 1:
+                reservations.remove((base, base+512))
+            reservations.append((base, base+n))
+        self.assertCountEqual(spans, reservations)
+        for a, b in [(dev.BASE-1, dev.BASE+1), (dev.BASE+767, dev.BASE+768)]:
+            with self.assertRaisesRegex(ValueError, 'reused seed'):
+                dev.validate(dev.matrix(prior), seeds, spans+[(a, b)], prior)
+
+    def test_bad_certificates_and_competing_reservations_still_fail(self):
+        registry = dev.inventory()
+        for field, value in [('n', 1), ('start', 'wrong'), ('program', 'wrong'), ('finish', 'wrong')]:
+            entries = ledger.read(ledger.LEDGER)
+            entries['entry_offset'][field] = value
+            with self.assertRaises(ValueError):
+                ledger.reconcile(entries, registry)
+        for field, value in [('seed', 4149300), ('run', 'wrong'), ('exposures', 0), ('slot', 'view_0')]:
+            entries = ledger.read(ledger.LEDGER)
+            entries['entry_offset']['records'][-1][field] = value
+            with self.assertRaises(ValueError):
+                ledger.reconcile(entries, registry)
+        for span in [(4149520, 4150032), (4149521, 4149522)]:
+            seeds, spans, prior, files = registry
+            with self.assertRaises(ValueError):
+                ledger.reconcile(ledger.read(ledger.LEDGER), (seeds, spans+[span], prior, files))
+        with self.assertRaises(ValueError):
+            ledger.reconcile(ledger.read(ledger.LEDGER), (seeds | {4149521}, spans, prior, files))
 
     def test_rejects_duplicate_seeds_mechanics_and_split_leaks(self):
         jobs = dev.matrix(set())

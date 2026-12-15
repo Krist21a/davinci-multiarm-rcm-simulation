@@ -913,6 +913,26 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [事后回放](../validation/task/phase4_lip_sampling_v1/estimates/summary.json)中，两组拍照时的关节辅助定位均达标。2.9° 最后一张图的倒数第二处表面采样已超过目标弧长约 0.507 mm。最慢一次曲面读图 141.23 ms 以内。3.1° 仍有一次单独视觉定位超差。两组最后一次拍照后，均在第 9 步即 0.45 秒首次超差，[逐帧记录](../validation/task/phase4_lip_sampling_v1/estimates/scores.json)和[测试](../scripts/tests/test_phase4_lip_sampling.py)分别保留空间与时间结果。整体未通过。下一项检验是在不同保持时长后重新观察材料，再核对随后完整 15 步的误差。
 
+### 双钳停稳后按固定时间重拍
+
+[预定方案](../config/task/phase4_sag_hold_v1.json)在同一对无导轨工作位各增加一次连续往返。每次从初始高度同步下降 1 mm，再回到原位。在三个停留位置分别等 0.40、1.15、1.90 秒拍照，逐步核对每张图对应的假定起点在随后 0.75 秒内是否仍然准确。[采集](../scripts/task/run_phase4_sag_hold.py)期间剪刀保持闭合并停在片外，没有执行所求解的进刀动作。两处沿用此前的预拉伸，不计为新的独立工况族。
+
+[两次仿真](../validation/task/phase4_sag_hold_v1/finish.json)各检查 477 步，其中包括 160 步同步移动和 159 步停留。指令位移与实际夹钳位移的最大差异小于 0.00018 mm，三个停留阶段的钳位均无变化。左右两侧分别始终至少有 2 和 5 个节点达到 2.5 mm 的夹持深度，每侧持续保留至少 9 个接触。未发生闭合切割和连接损伤。下降后等 1.90 秒时，两个工作位的目标下垂分别约为 0.801 和 0.850 mm。
+
+[分析程序](../scripts/analysis/phase4_sag_hold.py)先锁定[光学读数](../validation/task/phase4_sag_hold_v1/optical/lock.json)，再锁定[关节辅助定位](../validation/task/phase4_sag_hold_v1/estimates/lock.json)。拍照当时 18/18 个辅助起点达标，最大误差 0.02965 mm。完整时间窗要求从拍照当步到其后第 15 步，每一步误差都小于 0.05 mm。
+
+| 停稳后等多久再拍 | 拍摄时达标 | 全程达标 | 窗内最大起点误差 | 窗内目标最大位移 |
+|---|---:|---:|---:|---:|
+| 0.40 秒 | 6/6 | 2/6 | 0.08612 mm | 0.08557 mm |
+| 1.15 秒 | 6/6 | 4/6 | 0.05929 mm | 0.05447 mm |
+| 1.90 秒（主判据） | 6/6 | 4/6 | 0.06776 mm | 0.06768 mm |
+
+[主判据未通过](../validation/task/phase4_sag_hold_v1/estimates/summary.json)。[逐步记录](../validation/task/phase4_sag_hold_v1/estimates/scores.json)显示，3.1° 工作位复位后第 12 步、2.9° 工作位下降后第 11 步首次超差，均从最后一次曝光算起。夹钳已停稳，试片仍在移动。[回归测试](../scripts/tests/test_phase4_sag_hold.py)检查全部时间窗和中间步骤。下一项工作是用同一停留阶段的连续观测估计材料位移。
+
+### 复核工作视角试验的种子范围
+
+旧版公开配置扫描器遇到未填写数量的起始编号时会预留 512 个种子。本次[使用记录](../validation/task/phase4_sag_hold_v1/seed-use.json)只有 4149520 和 4149521，旧版估算会误报与 4150000 起的开发集相交。保留原方案、采集凭证、旧扫描器和第三轮资格日程。[新版离线核验](../scripts/learn/phase4_seed_ledger.py)依据[六批日志摘要](../validation/task/phase4_entry_seeds_v1/ledger.json)逐项核对工况、程序、曝光数和运行记录，共 24 个互异种子，其他配置的预留范围不变。通过 `--raw` 指定原始数据根目录可从封存日志重建对照。[测试](../scripts/tests/test_phase4_families.py)同时复现旧版误报并检查缺记录、改号及实际重叠会被拒绝。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
