@@ -66,6 +66,40 @@ class PairedPixels(unittest.TestCase):
         self.assertNotIn('result',rec)
 
 
+    def test_censor_removes_far_disagreements_from_both_sides(self):
+        import phase4_stationary_far as far
+        a,b = self.left,self.right
+        a[1][9,9],b[1][9,9] = .299,0.
+        b[2][9,9] = False
+        a[1][9,10],b[1][9,10] = .296,.297
+        out,info = far.combine(a,b)
+        self.assertEqual(info['removed'],2)
+        self.assertEqual(info['discrepant'],1)
+        self.assertGreater(info['nearest_m'],.295)
+        self.assertFalse(out[2][9,9:11].any())
+        np.testing.assert_array_equal(out[1][9,9:11],np.zeros(2))
+        for x,y in zip(out,far.combine(b,a)[0],strict=True):
+            np.testing.assert_array_equal(x,y)
+        self.assertTrue(a[2][9,9])
+        self.assertGreater(a[1][9,9],.295)
+
+    def test_censor_preserves_strict_work_mask_and_pointwise_checks(self):
+        import phase4_stationary_far as far
+        a,b = self.left,self.right
+        b[1][11,19] += .009
+        with self.assertRaisesRegex(sensor.Incompatible,'depth'):
+            far.combine(a,b)
+        b[2][11,19],b[1][11,19] = False,0.
+        for target in (.13,.174,far.FAR):
+            a[1][11,19] = target
+            with self.assertRaisesRegex(sensor.Incompatible,'validity'):
+                far.combine(a,b)
+        a[1][11,19] = .299
+        b[0][11,19,0] = 1
+        with self.assertRaisesRegex(sensor.Incompatible,'color'):
+            far.combine(a,b)
+
+
 class DiagnosticGeometry(unittest.TestCase):
     def test_strict_inside_and_closed_outside_boundary(self):
         self.assertEqual(sensor.interval(.024999,.025),'inside')
