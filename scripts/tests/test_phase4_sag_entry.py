@@ -87,5 +87,77 @@ class DeflectionChecks(unittest.TestCase):
         t.w.steps.assert_not_called()
 
 
+class RecordedExcursion(unittest.TestCase):
+    def setUp(self):
+        self.home = trial.HOME
+        self.s = sag.read(self.home/'estimates/summary.json')
+        self.detail = sag.read(self.home/'estimates/scores.json')
+
+    def test_sealed_physical_and_optical_records(self):
+        s = self.s
+        self.assertEqual(sag.sha(self.home/'estimates/summary.json'),'e466cd688ae4c0aebdec78eb9f4f3a9da842a786a69719d05f7d59eff36dcb5e')
+        self.assertEqual(sag.sha(self.home/'finish.json'),s['capture'])
+        start = sag.read(self.home/'start.json')
+        done = sag.read(self.home/'finish.json')
+        self.assertEqual(done['start'],sag.sha(self.home/'start.json'))
+        self.assertEqual(start['protocol'],trial.plan())
+        self.assertEqual(start['keys'],sag.KEYS)
+        for path,pin in start['sources'].items():
+            self.assertEqual(sag.sha(ROOT/path),pin,path)
+        slot = done['slots'][sag.SLOT]
+        self.assertEqual(slot['uncut'],slot['final'])
+        self.assertEqual(slot['preload'],start['preload'])
+        for part,key in [('optical','optical'),('estimates','lock')]:
+            path = self.home/part
+            lock = sag.read(path/'lock.json')
+            self.assertEqual(sag.sha(path/'lock.json'),s[key])
+            self.assertEqual(sag.sha(path/'start.json'),lock['start'])
+            self.assertEqual(list(lock['files']),[sag.SLOT])
+        self.assertEqual(sag.read(self.home/'optical/start.json'),dict(
+            capture=s['capture'],plan=trial.PIN,code=sag.sha(Path(sag.__file__)),
+            anchors=sag.sha(trial.challenge.PARENT/'optical-recovery/start.json'),keys=sag.KEYS,slots=[sag.SLOT]))
+        self.assertEqual(sag.read(self.home/'estimates/start.json'),dict(optical=s['optical']))
+        self.assertEqual(sag.sha(self.home/'estimates/scores.json'),s['scores'])
+        self.assertFalse(s['new_families'] or s['qualification'] or s['online'] or s['closure_authority'])
+
+    def test_support_return_and_material_recovery_are_different(self):
+        rows,stats = self.detail['rows'],self.detail['support']
+        self.assertEqual((stats['steps'],stats['motion_steps'],stats['settling_steps']),(390,160,72))
+        self.assertLessEqual(stats['peak_delta_mm'],.02)
+        for arm in sag.ARMS:
+            self.assertGreaterEqual(stats[arm]['retained'],3)
+            self.assertGreaterEqual(stats[arm]['deepest_mm'],2.5)
+            self.assertGreaterEqual(stats[arm]['min_deep_nodes'],2)
+            for row in rows:
+                self.assertAlmostEqual(row['arms_mm'][arm],.001*row['command_um'],delta=.02)
+        sag_mm = [r['material']['target_mm'] for r in rows]
+        self.assertEqual(np.argmax(sag_mm),5)
+        self.assertEqual(np.argmax([r['command_um'] for r in rows]),4)
+        self.assertGreater(sag_mm[-1]-sag_mm[0],.30)
+        for row in rows:
+            self.assertAlmostEqual(row['material']['local_mm'][2],-row['material']['target_mm'])
+        self.assertGreater(np.ptp([r['material']['local_mm'][1] for r in rows]),.08)
+
+    def test_seven_missing_positions_remain_failures_despite_correct_directions(self):
+        rows = self.detail['rows']
+        result = sag.summarize(rows)
+        self.assertTrue(all(self.s[k]==v for k,v in result.items()))
+        self.assertEqual(result['large'],sag.KEYS[3:8])
+        self.assertEqual((result['status'],result['ok'],result['unknown'],result['false_compatible']),
+                         ('FAIL',2,7,0))
+        self.assertFalse(result['passed'])
+        self.assertEqual([r['blade_issue'] for r in rows],[None]*2+['no measurement']*4+['refused']*3)
+        for row in rows:
+            self.assertTrue(row['angle']['ok'] and row['angle']['state']=='compatible')
+            self.assertLessEqual(max(row['blade_ms'],row['angle']['ms']),200.)
+            self.assertEqual(row['compatible'],row['ok'])
+            self.assertEqual(row['ok'],row['blade_issue'] is None)
+            if row['compatible']:
+                self.assertLess(max(row['measurement'][k+'_mm'] for k in ('tip','target','vector')),.05)
+                self.assertLess(row['stage']['error_mm'],.05)
+            else:
+                self.assertFalse(row['measurement']['correct'] or row['stage']['ok'])
+
+
 if __name__=='__main__':
     unittest.main()
