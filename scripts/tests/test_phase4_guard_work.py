@@ -153,5 +153,54 @@ class Monitor(unittest.TestCase):
         self.assertEqual(cfg['snapshot'],sha(live.SNAPSHOT))
 
 
+class GuardComparison(unittest.TestCase):
+    def sample(self):
+        import phase4_guard_work as audit
+        data = read(audit.BASELINE/'scores.json')
+        for slot in audit.SLOTS:
+            group = data[slot]
+            group['steps_packed'] = 763
+            group['records'] = dict.fromkeys(audit.RECORDS,True)
+            for m in group['measurements']:
+                item = dict(stamp=m['stamp'],digest='a'*64)
+                m['guard'] = dict(ordinary=dict(item,ns=300),packed=dict(item,ns=200))
+        return data
+
+    def test_monitoring_is_independent_of_latency_gate(self):
+        import phase4_guard_work as audit
+        data = self.sample()
+        result = audit.summarize(data)
+        self.assertTrue(result['comparison']['passed'])
+        self.assertFalse(result['passed'])
+        for i,measurement in enumerate(data['view_5']['measurements'][:4]):
+            measurement['guard']['ordinary']['ns'] = 200
+            self.assertEqual(audit.summarize(data)['comparison']['passed'],i<3)
+
+    def test_record_difference_defeats_speed(self):
+        import phase4_guard_work as audit
+        data = self.sample()
+        for k in audit.RECORDS:
+            data['view_7']['records'][k] = False
+            with self.subTest(key=k):
+                self.assertFalse(audit.summarize(data)['comparison']['passed'])
+            data['view_7']['records'][k] = True
+
+    def test_missing_step_malformed_pair_and_unaccounted_time(self):
+        import phase4_guard_work as audit
+        for name in ('stamp','ns','digest','outside','steps'):
+            data = self.sample()
+            group = data['view_5']
+            row = group['measurements'][1]
+            pair = row['guard']
+            if name == 'steps':
+                group['steps_packed'] -= 1
+            elif name == 'outside':
+                pair['packed']['ns'] = row['host_ns']['initial']+1
+            else:
+                pair['ordinary'][name] = dict(stamp=-1,ns=0,digest='f'*64)[name]
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                audit.summarize(data)
+
+
 if __name__ == '__main__':
     unittest.main()
