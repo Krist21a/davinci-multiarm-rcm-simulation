@@ -939,6 +939,19 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 两个时点的达标数都从 4/6 增至 5/6。各改善两例，也各损失一例。[逐步误差](../validation/task/phase4_sag_forecast_v1/scores.json)显示损失都发生在拍照当步。2.9° 工作位下降后等 1.15 秒时，偏移后误差已达 0.05934 mm。3.1° 工作位下降后等 1.90 秒时，误差已达 0.06298 mm。[主判据未通过](../validation/task/phase4_sag_forecast_v1/summary.json)。[测试](../scripts/tests/test_phase4_sag_forecast.py)核对原始分母、重复画面、过期图像和中途超差。下一项独立试验将保持原定位方式，在时间窗中间重新观测，检查前后两段能否分别达标。
 
+### 在 0.75 秒内重拍一次
+
+[新方案](../config/task/phase4_sag_refresh_v1.json)在原有的两个无导轨工作位重新采集，保留原双钳动作，另用 4149530、4149531 两个种子。两次[闭刀仿真](../scripts/task/run_phase4_sag_refresh.py)各检查 477 步。与上一次相同工作位相比，所有试片节点和夹钳末端的逐步位置差均为零。下降后两个首刀目标分别下垂 0.80133 和 0.84960 mm。两侧持续达到 2.5 mm 夹持深度的节点至少有 2 和 5 个。[采集记录](../validation/task/phase4_sag_refresh_v1/finish.json)保留了全部工况，未发生切割或连接损伤。
+
+[读图与评分](../scripts/analysis/phase4_sag_refresh.py)按顺序锁定[独立光学结果](../validation/task/phase4_sag_refresh_v1/optical/lock.json)和[同步关节辅助结果](../validation/task/phase4_sag_refresh_v1/estimates/lock.json)。18 张新图拍摄时全部达标，最慢的固定边读图为 55.43 ms，刀尖与表面读图为 107.08 ms。仅根据这次的新图比较两种定位方法，固定方案和重拍方案共用第一张图。每个时间窗仍为完整 15 步，第一张图必须覆盖第 0 到 8 步，第二张覆盖第 8 到 15 步。第 8 步两者都要达标，两次提出的起点距离也须小于 0.05 mm。
+
+| 首次拍摄前等候 | 固定起点全程达标 | 中途重拍全程达标 | 固定最大误差 | 重拍最大误差 | 两个起点最大间距 |
+|---|---:|---:|---:|---:|---:|
+| 1.50 秒 | 4/6 | 6/6 | 0.06152 mm | 0.04029 mm | 0.04078 mm |
+| 1.90 秒（主判据） | 2/6 | 6/6 | 0.06651 mm | 0.04276 mm | 0.04823 mm |
+
+[重拍通过本次静止定位检查](../validation/task/phase4_sag_refresh_v1/estimates/summary.json)。[完整误差](../validation/task/phase4_sag_refresh_v1/estimates/scores.json)和[测试](../scripts/tests/test_phase4_sag_refresh.py)覆盖交接时刻两侧、缺失图像和位移上限。这里的两个时间窗有重叠，来源仍是同一对机械工况。所有图像都在剪刀闭合且停在片外时取得，假设读图时仿真暂停，新定位能在曝光当步生效。未验证图像处理延迟、实际运动中的遮挡、重定位过程和自主切割。该结果不改变第三轮资格评估或在线准入状态。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
