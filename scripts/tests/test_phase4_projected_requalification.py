@@ -93,5 +93,43 @@ class RegisteredCohort(unittest.TestCase):
             runner.verify(sha(closed.PLAN))
 
 
+class StagingPreflight(unittest.TestCase):
+    def test_reserved_substring_is_rejected_before_scene_start(self):
+        import phase4_projected_cohort as cohort
+        import run_phase4_projected_cohort as runner
+        base = Path('isolated')
+        with patch.object(Path,'resolve',lambda p,**kwargs:p):
+            with self.assertRaisesRegex(ValueError,'unexpected projection staging'):
+                cohort.preflight(base/(study.ID+'_stage'))
+            args = runner.paths(base,Path('build'),Path('height'))
+            path = Path(args[args.index('--stage-dir')+1])
+            self.assertEqual(path,base/cohort.protocol()['staging'])
+            cohort.preflight(path)
+        note = read(cohort.NOTE)
+        self.assertFalse(any(note[k] for k in ('sealed','images','predicted','scored','qualified','retry')))
+        self.assertEqual(set(note['empty_runs']),set(read(study.PLAN)['groups'][PART][0]['jobs']))
+
+    def test_disjoint_commands_after_scene_staging_error(self):
+        import phase4_projected_cohort as cohort
+        import run_phase4_projected_cohort as runner
+        runner.verify('191db84e3564658c2eefd3999449b47c21683d6a70c12f9ee5c5373fe90f976b')
+        reg = read(cohort.PLAN)
+        spec = cohort.protocol()
+        self.assertEqual(reg['protocol'],spec)
+        self.assertEqual(reg['groups'],{PART:cohort.design(spec)})
+        self.assertEqual(len(reg['sources']),158)
+        self.assertTrue(all(reg['sources'][k] == h for k,h in read(study.PLAN)['sources'].items()))
+        previous = read(closed.PLAN)['groups'][PART]
+        empty = read(study.PLAN)['groups'][PART][:1]
+        current = study.points(reg['groups'][PART])
+        self.assertFalse(current & (study.points(previous[:139]) | study.points(empty)))
+        self.assertEqual(len(current-study.points(previous)),253)
+        self.assertEqual(len(current & study.points(previous[139:])),47)
+        self.assertEqual(sum(len(r['jobs']) == 8 for r in reg['groups'][PART]),100)
+        self.assertEqual(spec['model'],sha(closed.MODEL))
+        self.assertEqual(spec['criteria'],read(closed.SPEC)['criteria'])
+        self.assertEqual(spec['stopping'],read(closed.SPEC)['stopping'])
+
+
 if __name__ == '__main__':
     unittest.main()

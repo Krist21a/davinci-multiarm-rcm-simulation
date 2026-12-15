@@ -540,6 +540,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [采集程序](../scripts/task/phase4_projected_requalification.py)保留四路原始任务分配，每次最多并行两个仿真实例。每组开始前要求物理内存和系统可提交内存各剩至少 6 GiB，低于此值时等待。其他相机试验与资格采集错开。[调度程序](../scripts/task/run_phase4_requalification.py)按核验、采集、预测、独立评分顺序执行，任何一步中断都不会进入下一步。[回归测试](../scripts/tests/test_phase4_projected_requalification.py)核对中断分母、151 项输入、模型、分层、种子、判据及资源限制。
 
+以上新表于 21:06 通过输入核验，但首组的 8 个任务在场景加载时均被求解器拒绝。[启动记录](../validation/task/phase4_projected_qualification_v2/interruption.json)确认动作、轨迹、曝光及结构记录为空，未进入预测和评分。原因是暂存目录名包含 `phase4_project`，高度计算库的加载路径被写入脚本文本后触发了投影求解器原有的重复安装检查。本批次关闭，未补跑。
+
+### 更换暂存目录后的独立评估
+
+[场景预检](../scripts/task/phase4_projected_cohort.py)使用原有的高度计算和投影求解器安装程序，先在离线片段上按实际顺序加载两段代码。旧目录可复现报错，短目录 `p4_optics_v3_stage` 通过。原加载保护、场景、求解器和分类器未改变。
+
+[评估方案](../config/learn/phase4_projected_qualification_v3.json)进一步排除上述未加载成功的整组工况。其余 416 个可选组合中，按原配额选取 253 个从未进入第一份资格表的组合、47 个第一份表中未执行的组合。新批次也不复用第二份表中唯一启动过的工况。[158 项输入和新表](../validation/task/phase4_projected_qualification_v3/schedule.json)独立登记，1,600 条轨迹、100 组配对对照、四档判据与内存检查保持不变。[监督程序](../scripts/task/run_phase4_projected_cohort.py)在独立目录中逐阶段核验。采集期间不读取标签或评分。
+
 ### 早期独立开发图像的可逆归档
 
 12 月 15 日将已结束的第一轮窄角独立开发评估 `phase4_narrow_evaluation_v4` 的 2,560 个顶层相机 NPZ 文件归档。范围为第 100 至 131 组的 256 条轨迹。[归档程序](../scripts/data/phase4_evaluation_archive.py)核对原始采集、预测、评分和文件清单，分条编码，并从压缩包还原每个完整 NPZ 文件，逐字节与原件比对。独立恢复环境另在空目录还原最后一条轨迹的 10 个文件。清理时再次逐一确认原文件的 SHA-256。原文件合计 21.70 GiB，压缩内容合计 2.09 GiB，另有字典、清单、便携恢复环境与试恢复样本。
