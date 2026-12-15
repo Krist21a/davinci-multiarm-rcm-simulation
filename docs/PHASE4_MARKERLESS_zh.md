@@ -641,6 +641,20 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 对同样六批历史图[联合锁定](../validation/task/phase4_closed_arc_v1/replay/lock.json)后，[224/224 张全部达标](../validation/task/phase4_closed_arc_v1/replay/summary.json)。刀尖、当前目标点、相对向量误差上限分别为 0.04119、0.03254、0.04668 mm。最慢读图在 123.43 ms 以内。此前拒读的偏转图底部轮廓均方根误差降至 0.37444 像素以内。原剪切入口的相对向量误差从 0.05075 降至 0.03059 mm。与只用两侧轮廓的估计相比，169/224 张图的刀尖误差下降。[逐图记录](../validation/task/phase4_closed_arc_v1/replay/scores.json)和[回归测试](../scripts/tests/test_phase4_closed_cap.py)同时保留其余样本和原有失败。这是针对旧图的改进，尚未独立验证线上到位与动作许可。
 
+### 开合切换时的联合检查
+
+在同一个工作视角读图进程中，闭合时识别有完整金属支撑的刀尖底部轮廓，张开时使用原有的两侧材料表面测量。另一个进程负责复核自然侧壁。按[联合方案](../config/learn/phase4_arc_transfer_v1.json)回放上面三批机械实验，每条轨迹都保留全部 10 张原图，顺序为闭合入口、初始复核和四次张开与复核。读图时没有手工标记、剪刀定位球、预设位置、动作指令、姿态或结构信息。
+
+第一次接入时，调度代码把底层轮廓函数也替换了，造成递归调用，首张图即中断。原目录只写入启动记录。[中断说明](../validation/task/phase4_arc_transfer_v1/recovery.json)保留了登记摘要。[修复后](../scripts/vision/phase4_arc_channel.py)只在按开合状态选择读图方法时使用新函数，启动时检查原有底层函数仍在。按原方案在新目录从头回放，[联合锁定](../validation/task/phase4_arc_transfer_v1/replay/lock.json)后才独立评分。
+
+| 同一批 96 条历史轨迹 | 达标 | 最慢读图（ms，向上取整） |
+|---|---:|---:|
+| 闭合入口 | 96/96 | 124 |
+| 张开定位 | 384/384 | 180 |
+| 自然侧壁与已切行数复核 | 480/480 | 179 |
+
+[汇总](../validation/task/phase4_arc_transfer_v1/replay/summary.json)与[逐图误差](../validation/task/phase4_arc_transfer_v1/replay/scores.json)显示，开合两种状态的每一项定位误差均与各自先前的独立读数一致，交换末刀目标的 96 次对照全部被拒绝。[测试](../scripts/tests/test_phase4_arc_transfer.py)还重算了附近位置的对照。目标偏移 0.05 mm 时，仍有 632 次误判到位。当前结果只证明两种测量可以共用读图进程。它未验证新工况中的自主动作或半切与全断分类，不改变第三轮判据。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
