@@ -1,0 +1,75 @@
+"""Receipts and design checks without opening any unreleased scene or label."""
+from collections import Counter
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'scripts/task'))
+import phase4_projected_requalification as study
+from phase4_projected_requalification import closed,read,sha,development,PART,experiment
+
+
+class ProjectedInterruption(unittest.TestCase):
+    def test_partial_group_is_never_in_the_denominator(self):
+        note = read(study.NOTE)
+        self.assertEqual(sha(study.NOTE),'039bd1b0d8bc2686d428bbef858b7047b341def0552ad72e30c3b10fc425e114')
+        self.assertEqual(note['schedule'],sha(closed.PLAN))
+        self.assertEqual(note['model'],sha(closed.MODEL))
+        self.assertEqual(note['accounting'],sha(study.ACCOUNT))
+        self.assertEqual(note['status'],'INCONCLUSIVE')
+        self.assertFalse(any(note[k] for k in ('predicted','scored','qualified','retry','online','motion_authority')))
+        self.assertEqual(note['stop']['phase'],'error')
+        self.assertEqual(note['stop']['action'],'acquire')
+        self.assertEqual(note['partial']['counted'],0)
+        self.assertEqual(Counter(note['partial']['states'].values()),dict(completed=2,infrastructure_error=2))
+        schedule = read(closed.PLAN)['groups'][PART]
+        prefix = schedule[:note['partial']['family']]
+        n = sum(len(r['jobs']) for r in prefix)
+        pairs = sum(len(r['jobs']) == 8 for r in prefix)
+        self.assertEqual((len(prefix),n,pairs),(138,744,48))
+        self.assertEqual(note['sealed'],dict(families=138,paired=pairs,episodes=n,images=10*n,
+                                             archives=276,bytes=10882578302))
+        self.assertEqual(len(schedule)-len(prefix)-1,note['unattempted'])
+        self.assertEqual(set(note['partial']['states']),set(schedule[138]['jobs']))
+
+    def test_no_transfer_of_attempted_commands_or_adjustment_of_limits(self):
+        spec = study.protocol()
+        old = read(closed.PLAN)
+        groups = read(development.PLAN)['groups']
+        previous = old['groups'][PART]
+        for k in ('criteria','stopping','allocation','scope','unchanged_qualification_rule','pilot_schedule'):
+            self.assertEqual(spec[k],old['protocol'][k])
+        rows = study.design(spec,previous,groups)
+        actual = study.points(rows)
+        original = study.points(previous)
+        prior = development.pilot_points() | study.points([r for block in groups.values() for r in block])
+        self.assertEqual(len(actual),300)
+        self.assertFalse(actual & (prior | study.points(previous[:139])))
+        self.assertEqual(len(actual-original),254)
+        self.assertEqual(len(actual & study.points(previous[139:])),46)
+        self.assertEqual(Counter(experiment.tangent(p) for p in actual|prior),
+                         dict.fromkeys(experiment.modes().values(),50))
+        self.assertEqual([r['family'] for r in rows],list(range(300)))
+        self.assertEqual(Counter(len(r['jobs']) for r in rows),{4:200,8:100})
+        self.assertEqual([j['seed'] for r in rows for j in r['jobs'].values()],list(range(4224000,4225600)))
+        for j in range(4):
+            values = [job['offset_mm'] for r in rows for k,job in r['jobs'].items() if k.startswith(f'probe_{j}_')]
+            self.assertEqual(Counter(values),{.50:300,.36:100})
+        self.assertEqual(len(old['sources']),144)
+        self.assertTrue(all(sha(ROOT/k) == v for k,v in old['sources'].items()))
+
+    def test_wait_before_starting_two_workers(self):
+        n = study.LIMIT
+        with (patch.object(study,'available',side_effect=[(n-1,n),(n,n-1),(n,n)]),
+              patch.object(study.time,'sleep') as wait,patch.object(study,'ProcessPoolExecutor') as pool):
+            study.limited_pool(4)
+            pool.assert_called_once_with(max_workers=2)
+            self.assertEqual(wait.call_count,2)
+        with self.assertRaises(ValueError):
+            study.limited_pool(3)
+
+
+if __name__ == '__main__':
+    unittest.main()
