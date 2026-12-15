@@ -121,5 +121,78 @@ class IndependentCopies(unittest.TestCase):
             self.assertEqual(len(list(old.rglob('*.npz'))),44)
 
 
+
+class SealedReturnEvidence(unittest.TestCase):
+    def setUp(self):
+        self.home = study.HOME
+        self.summary = study.read(self.home/'reach/summary.json')
+        self.data = study.read(self.home/'reach/scores.json')
+
+    def test_chain_from_mechanical_reproduction_to_final_estimates(self):
+        home = self.home
+        optical,reach = home/'optical',home/'reach'
+        self.assertEqual(study.sha(home/'finish.json'),'4090048f31ab937d9b582bdec083ba3ee55f6fe2d7c62c4637343825494e4b51')
+        done = study.read(home/'finish.json')
+        self.assertEqual(done['start'],study.sha(home/'start.json'))
+        self.assertEqual(list(done['matched']),seq.SLOTS)
+        for slot,pin in done['matched'].items():
+            p = home/slot/'matched.json'
+            self.assertEqual(study.sha(p),pin)
+            self.assertEqual(len(study.read(p)['originals']),44)
+        self.assertEqual(study.read(optical/'start.json')['finish'],study.sha(home/'finish.json'))
+        for folder,key in ((optical,'optical'),(reach,'lock')):
+            lock = study.read(folder/'lock.json')
+            self.assertEqual(study.sha(folder/'lock.json'),self.summary[key])
+            self.assertEqual(study.sha(folder/'start.json'),lock['start'])
+            self.assertEqual(list(lock['files']),seq.SLOTS)
+        self.assertEqual(study.read(reach/'start.json')['optical'],self.summary['optical'])
+        self.assertEqual(study.read(optical/'lock.json')['negatives'],study.sha(optical/'negatives.json'))
+        self.assertEqual(study.sha(reach/'scores.json'),self.summary['scores'])
+        self.assertEqual(study.sha(reach/'summary.json'),'7ec242ecfc83e2eb8549ae93948caeb6b2c925b241c9ce404eb955b963e1560a')
+        self.assertFalse(any(self.summary[k] for k in ('online','qualification','closure_authority','new_families')))
+
+    def test_complete_exposures_reproduce_result_without_dropping_worse_estimates(self):
+        controls = study.read(self.home/'optical/negatives.json')
+        computed = study.summarize(self.data,controls)
+        self.assertTrue(all(self.summary[k]==v for k,v in computed.items()))
+        self.assertEqual(self.data['digests'],208)
+        self.assertTrue(computed['passed'] and all(computed['negatives'].values()))
+        self.assertEqual((computed['matched'],computed['ok'],computed['improved']),(32,32,17))
+        rows = self.data['new']
+        for row in rows:
+            self.assertTrue(row['same_joints'] and row['agreement'] and row['ok'])
+            self.assertLessEqual(row['ms'],200.)
+            self.assertLess(row['estimate']['error_mm'],.05)
+            self.assertLess(max(row['measurement'][k+'_mm'] for k in ('tip','target','vector')),.05)
+        missed, = [x for x in rows if not x['previous_ok']]
+        self.assertEqual((missed['slot'],missed['station']),('view_5',7))
+        self.assertGreater(missed['previous_mm'],.05)
+        self.assertLess(missed['estimate']['error_mm'],.024)
+        worst = max(rows,key=lambda x:x['estimate']['error_mm'])
+        self.assertEqual((worst['slot'],worst['station']),('view_0',5))
+        self.assertGreater(worst['estimate']['error_mm'],worst['previous_mm'])
+        self.data['new'].pop()
+        with self.assertRaises(ValueError):
+            study.summarize(self.data,controls)
+
+    def test_posthoc_material_changes_match_both_exposures(self):
+        import phase4_return_drift as drift
+        p = self.home/'reach/drift.json'
+        self.assertEqual(study.sha(p),'b65d08f8ca91c37390251f9c425f22e0114eab21e9674ded6f2301256c89bb1e')
+        report = study.read(p)
+        self.assertEqual(report['source'],study.sha(Path(drift.__file__)))
+        self.assertEqual(report['summary'],study.sha(self.home/'reach/summary.json'))
+        self.assertEqual(report['stats'],drift.summarize(report['rows']))
+        self.assertEqual(report['stats']['reduced_drift'],31)
+        for item,x in zip(self.data['new'],report['rows'],strict=True):
+            self.assertEqual(x['error_mm'],item['estimate']['error_mm'])
+            self.assertAlmostEqual(x['new_age_s'],.75)
+            # The uncut baseline precedes the five post-closure hold steps.
+            self.assertAlmostEqual(x['old_age_s'],3.25 if x['station']==3 else 3.5)
+        report['rows'][0]['optical'][0] += .5
+        with self.assertRaises(ValueError):
+            drift.summarize(report['rows'])
+
+
 if __name__=='__main__':
     unittest.main()
