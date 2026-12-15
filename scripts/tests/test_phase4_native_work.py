@@ -127,5 +127,110 @@ class Comparison(unittest.TestCase):
         self.assertFalse(audit.compare(fresh,old)['passed'])
 
 
+class Receipts(unittest.TestCase):
+    home = audit.HOME
+    folder = home/'audit'
+
+    def test_binding(self):
+        plan = read(self.home/'start.json')
+        lock = read(self.home/'shadow-lock.json')
+        done = read(self.home/'finish.json')
+        start = read(self.folder/'start.json')
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        self.assertEqual(sha(self.folder/'summary.json'),'7f1ff391cedea0f94c6a6fb9277b285d39c0f658b588da8d5e9a0557d96c0b50')
+        self.assertEqual(sha(self.folder/'scores.json'),report['scores'])
+        self.assertEqual(sha(self.folder/'start.json'),report['start'])
+        self.assertEqual(start['lock'],sha(self.home/'shadow-lock.json'))
+        self.assertEqual(start['capture'],lock['capture'])
+        self.assertEqual(lock['capture'],sha(self.home/'finish.json'))
+        self.assertEqual(lock['start'],done['start'])
+        self.assertEqual(done['start'],sha(self.home/'start.json'))
+        self.assertEqual(start['analysis'],sha(Path(audit.__file__)))
+        self.assertEqual(start['replay'],sha(Path(audit.previous.__file__)))
+        self.assertEqual(start['settling'],sha(Path(audit.reference.__file__)))
+        self.assertEqual(start['transport'],sha(live.stepped.HOME/'summary.json'))
+        self.assertEqual(start['plan'],sha(live.SPEC))
+        self.assertEqual(plan['protocol'],read(live.SPEC))
+        self.assertEqual(start['previous'],plan['protocol']['previous'])
+        for file,pin in plan['sources'].items():
+            self.assertEqual(sha(ROOT/file),pin,file)
+        self.assertEqual(list(lock['files']),audit.SLOTS)
+        for slot in audit.SLOTS:
+            receipt = done['slots'][slot]
+            self.assertEqual(receipt['uncut'],receipt['final'])
+            self.assertEqual(receipt['preload'],plan['preloads'][slot])
+            self.assertEqual(list(lock['files'][slot]),audit.KEYS)
+            for record in data[slot]['measurements']:
+                self.assertEqual(lock['files'][slot][record['key']],record['shadow'])
+        for k,v in audit.summarize(data).items():
+            self.assertEqual(report[k],v,k)
+        self.assertTrue(report['live_observations'])
+        self.assertEqual(start['previous'],sha(audit.BASELINE/'summary.json'))
+        self.assertEqual(report['n'],18)
+        for k in ('new_families','online_control','motion_authority','qualification','proposed_stage_executed'):
+            self.assertFalse(report[k],k)
+
+    def test_changed_record_or_missing_clock_is_rejected(self):
+        for field in ('stamp','image','cost','delay','missing'):
+            group = read(self.folder/'scores.json')
+            case = group[audit.SLOTS[0]]
+            measures = case['measurements']
+            if field=='stamp':
+                measures[1]['finished_stamp'] += .05
+            elif field=='image':
+                measures[2]['image'] = measures[1]['image']
+            elif field=='cost':
+                measures[3]['host_ns']['total'] -= 1
+            elif field=='delay':
+                case['rows'][1]['horizons']['lag'] += 1
+            else:
+                measures.pop()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.summarize(group)
+
+    def test_report_binds_the_paired_time_and_unchanged_deadlines(self):
+        from statistics import median
+        report = read(self.folder/'summary.json')
+        data = read(self.folder/'scores.json')
+        old = read(audit.BASELINE/'scores.json')
+        pair = report['comparison']
+        self.assertEqual(report['passed'],bool(
+            pair['passed'] and report['settled'] and report['within_100ms'] == report['memory_100ms'] == 18))
+        self.assertEqual(pair['passed'],bool(
+            pair['equivalent'] and pair['buffers']['faster'] >= 15 and
+            pair['buffers']['ordinary_ms'] > pair['buffers']['native_ms']))
+        def times(source,keys):
+            return [sum(m['host_ns'][k] for k in keys)
+                    for s in audit.SLOTS for m in source[s]['measurements']]
+        for action,keys in [('buffers',('rgb','depth')),('host',('total',))]:
+            left,right = times(old,keys),times(data,keys)
+            self.assertEqual(len(left),18)
+            savings = [x-y for x,y in zip(left,right,strict=True)]
+            self.assertEqual(pair[action],dict(ordinary_ms=median(left)/1.e6,
+                             native_ms=median(right)/1.e6,paired_saving_ms=median(savings)/1.e6,
+                             faster=sum(ns>0 for ns in savings)))
+        for limit in (100,200):
+            self.assertEqual(report[f'within_{limit}ms'],sum(ns <= limit*1_000_000 for ns in times(data,('total',))))
+
+    def test_matched_pixels_do_not_entitle_the_robot_to_move(self):
+        summary = read(self.folder/'summary.json')
+        pair = summary['comparison']
+        self.assertTrue(pair['equivalent'] and pair['passed'])
+        self.assertEqual((pair['identical_motion'],pair['same_pixels'],pair['same_outputs']),(2,18,18))
+        self.assertEqual((pair['buffers']['faster'],pair['host']['faster']),(17,14))
+        self.assertEqual((summary['spatial'],summary['matched'],summary['memory_100ms']),(18,18,18))
+        self.assertEqual((summary['within_100ms'],summary['within_200ms']),(0,0))
+        self.assertFalse(summary['settled'] or summary['passed'])
+        self.assertEqual(summary['status'],'FAIL')
+        case = read(self.folder/'scores.json')['view_5']['rows'][-1]
+        self.assertEqual((case['index'],case['tick'],case['horizons']['lag']),(2,160,8))
+        self.assertTrue(case['horizons']['paused'])
+        self.assertFalse(case['horizons']['continuous'])
+        self.assertLess(max(case['errors_mm'][:22]),.05)
+        self.assertGreaterEqual(case['errors_mm'][22],.05)
+        self.assertAlmostEqual(case['horizons']['continuous_mm'],.05100214,places=8)
+
+
 if __name__ == '__main__':
     unittest.main()
