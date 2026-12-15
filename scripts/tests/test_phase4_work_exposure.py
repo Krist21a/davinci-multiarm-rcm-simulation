@@ -95,5 +95,21 @@ class Camera(unittest.TestCase):
             live.validate_clock(ns,dict(timing,blade_ms=6.))
 
 
+class ClientIsolation(unittest.TestCase):
+    def test_client_main_guard_cannot_replace_exposure_guard(self):
+        import run_phase4_work_exposure_v2 as runner
+        with patch.object(sys.modules['__main__'],'require',lambda name:None,create=True):
+            with runner.revision():
+                self.assertIs(live.require,runner.ensure)
+                self.assertEqual(live.OUT,runner.OUT)
+                with self.assertRaisesRegex(ValueError,'clock gap'):
+                    live.validate_clock({}, {})
+        self.assertEqual(live.OUT,runner.FIRST)
+        self.assertEqual(sha(runner.SPEC),runner.PIN)
+        cfg = read(runner.SPEC)
+        self.assertEqual(cfg,dict(read(live.SPEC),id=runner.ID,recovery=cfg['recovery']))
+        self.assertEqual(cfg['recovery']['plan'],sha(live.SPEC))
+
+
 if __name__ == '__main__':
     unittest.main()
