@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts/task'))
 import run_phase4_work_exposure as live
 from run_phase4_work_exposure import read, sha
+import phase4_work_exposure as audit
 
 
 class Sim:
@@ -109,6 +110,25 @@ class ClientIsolation(unittest.TestCase):
         cfg = read(runner.SPEC)
         self.assertEqual(cfg,dict(read(live.SPEC),id=runner.ID,recovery=cfg['recovery']))
         self.assertEqual(cfg['recovery']['plan'],sha(live.SPEC))
+
+
+class Deferred(unittest.TestCase):
+    def test_latency_includes_both_results_and_rounds_up(self):
+        timing = live.refresh.window(np.zeros((16,3)),np.zeros(3),np.zeros(3))
+        for ns,tick in [(1,1),(50_000_000,1),(50_000_001,2),(100_000_001,3),(200_000_000,4)]:
+            x = audit.delay_test(timing,1,ns,True)
+            self.assertEqual(x['ticks'], tick)
+            self.assertTrue(x['passed'])
+            self.assertEqual(x['boundary'],8+tick)
+        for a,b in [(1,200_000_001),(200_000_001,1)]:
+            self.assertFalse(audit.delay_test(timing,a,b,True)['passed'])
+        self.assertFalse(audit.delay_test(timing,1,1,False)['passed'])
+        timing['fixed_mm'][11] = .05
+        self.assertTrue(audit.delay_test(timing,1,100_000_000,True)['passed'])
+        self.assertFalse(audit.delay_test(timing,1,100_000_001,True)['passed'])
+        for bad in (0, -1, True, 1.5):
+            with self.assertRaises(ValueError):
+                audit.delay_test(timing,bad,1,True)
 
 
 if __name__ == '__main__':
