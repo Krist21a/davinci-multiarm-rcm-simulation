@@ -1200,6 +1200,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [几何与计时均未通过](../validation/task/phase4_noise_work_v1/audit/summary.json)。18 次主曝光完整耗时的中位数为 214.19 ms，最大值为 412.85 ms，0 次在 100 ms 内，5 次在 200 ms 内。18 次主曝光的内存计算、270 次额外内存计算均在 100 ms 内。额外计算没有独立渲染和传输时间。计入预测后 6 次主曝光末帧也全部超过 100 ms。[回归测试](../scripts/tests/test_phase4_noise_work.py)包括中途越界、时钟变化、观测重复和拒绝计数。后续保留末帧法作为对照，本次三帧方案不进入控制器。
 
+### 相机设定、渲染和读取的单次调用预检
+
+在[合并试验的 18 帧](../validation/task/phase4_mapped_work_v1/audit/scores.json)和[噪声对照的 18 帧](../validation/task/phase4_noise_work_v1/audit/scores.json)上，按原时钟逐帧扣除镜头设定、渲染、彩色与深度传输，保留其余全部耗时。前者仍有 16 帧超过 100 ms，后者仍有 8 帧超过 100 ms。这是基于既有计时的条件估算。即使这些相机操作不耗时，其他环节沿用实测耗时也无法全部达标。另需检查噪声合成、图像校验和位置求解能否并行，保持首帧、同步保护和数据绑定。
+
+[相机脚本](../scripts/task/phase4_camera_shutter.lua)在一次仿真端调用内设定视角、渲染一帧、读取两种缓冲区并恢复视角。原有分辨率一致时略过重复设定。[主机端](../scripts/task/phase4_camera_shutter.py)验证传感器、时间、流水号、帧响应和恢复后的设置。任一环节失败后主机停止接收新帧，重新建立通道前不复用读数。
+
+[登记方案](../config/task/phase4_camera_shutter_v1.json)要求资格任务终止后才允许[独立相机对照](../scripts/task/run_phase4_camera_shutter.py)运行。工作与复核视角各 20 对，每对同一时刻分别渲染，交替先后顺序，逐字节比对原始输出和带噪观测。[统计规则](../scripts/analysis/phase4_shutter_check.py)分别考察传感器调用与包含噪声和校验的主机耗时。两者都不包含定位求解和机械保护。[离线测试](../scripts/tests/test_phase4_camera_shutter.py)覆盖 13 类脚本故障、单字节差异、乱序、时钟前进、设置恢复失败和并行启动拦截。当前仅有替身测试和历史计时分析，没有新方法在仿真器上的计时结果，未接入运动控制。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
