@@ -11,7 +11,8 @@ from phase4_return_replay import ROOT,archive,history,legacy,projection,read,rea
 import run_phase4_entry_offset as fixture
 
 OUT, SLOTS, KEYS = fixture.OUT,fixture.SLOTS,fixture.KEYS
-LIGHT, JOINTS = OUT/'optical', OUT/'reach'
+LIGHT, JOINTS = OUT/'optical-recovery', OUT/'reach'
+RECOVERY = ROOT/'config/learn/phase4_entry_offset_recovery_v1.json'
 ANGLES = ROOT/'config/task/phase4_work_capture_v2.json'
 ARMS = ('psm1','psm3')
 
@@ -46,6 +47,15 @@ def calibration():
 
 def setup(pin):
     require(sha(OUT/'finish.json')==pin,'incorrect capture')
+    repair = read(RECOVERY)
+    initial = OUT/'optical/start.json'
+    require(pin==repair['capture'] and repair['unavailable']==['view_0']
+            and list(initial.parent.iterdir())==[initial] and sha(initial)==repair['original_start']
+            and read(initial)['capture']==pin,'unverified interruption')
+    old = read(initial)
+    script = Path(__file__).relative_to(ROOT).as_posix()
+    require(old['sources'][script]==repair['original_analysis'] and all(
+            sha(ROOT/k)==v for k,v in old['sources'].items() if k!=script),'different observer')
     done,start = read(OUT/'finish.json'),read(OUT/'start.json')
     require(done['start']==sha(OUT/'start.json') and list(done['slots'])==start['slots']==SLOTS
             and start['keys']==KEYS and start['protocol']==read(fixture.SPEC)
@@ -65,8 +75,9 @@ def setup(pin):
                  history.camera.original.work,history.camera.original.closed,archive))
     probes = read(OUT/'registration.json')['probes']
     require([probes[s]['yaw_deg'] for s in SLOTS]==read(ANGLES)['yaw_deg'],'different camera calibration')
+    require(old['rotations']==calibration() and old['yaw']==read(ANGLES)['yaw_deg'],'calibration drift')
     return dict(capture=pin,protocol=sha(fixture.SPEC),sources={p.relative_to(ROOT).as_posix():sha(p)
-                for p in files},rotations=calibration(),yaw=read(ANGLES)['yaw_deg'])
+                for p in files+[RECOVERY]},rotations=old['rotations'],yaw=old['yaw'],interruption=repair)
 
 
 def seal(folder,files):
@@ -97,6 +108,21 @@ def expose(reader,inputs):
     return dict(issue=None,ms=ms,call=call)
 
 
+def pixel_digest(inputs):
+    # The packet packs inverted simulator rows before IPC. Hash the same logical pixels.
+    return seq.optics.work.bridge.optics.fingerprint(tuple(np.ascontiguousarray(v) for v in inputs))
+
+
+def first_read(plan,reader,folder,slot,key,log):
+    if slot in plan['interruption']['unavailable']:
+        return dict(issue='interrupted_slot',ms=None)
+    inputs = seq.frame(folder,key,log)
+    rec = expose(reader,inputs)
+    if rec['issue'] is None:
+        require(rec['call']['observation']['digest']==pixel_digest(inputs),'incorrect pixel digest')
+    return rec
+
+
 def predict(pin):
     plan = setup(pin)
     LIGHT.mkdir(exist_ok=False)
@@ -111,11 +137,7 @@ def predict(pin):
                 image = log[key]['sha256']
                 require(image not in seen,'duplicate entry image')
                 seen.add(image)
-                inputs = seq.frame(folder,key,log)
-                rec = expose(reader,inputs)
-                if rec['issue'] is None:
-                    require(rec['call']['observation']['digest']==seq.optics.work.bridge.optics.fingerprint(inputs),
-                            'incorrect pixel digest')
+                rec = first_read(plan,reader,folder,slot,key,log)
                 records[key] = dict(rec,sha256=image)
             file = LIGHT/(slot+'.json')
             write(file,records)
@@ -260,7 +282,7 @@ def audit_slot(slot,config,registered,seen):
         if rec['issue'] is None:
             call = rec['call']
             obs = call['observation']
-            require(obs['digest']==seq.optics.work.bridge.optics.fingerprint(legacy.sensor(folder/(key+'.npz')))
+            require(obs['digest']==pixel_digest(legacy.sensor(folder/(key+'.npz')))
                     and call['bound'] and not call['late'] and 0.<=call['reader_ms']<=call['ms']==rec['ms']<=200.,
                     'unverified optical call')
             axes = frame[:2]@np.asarray(log['captures'][key]['cam_R'])
@@ -281,10 +303,11 @@ def summarize(rows):
             and len({r['sha256'] for r in rows})==56,'incomplete entry series')
     def group(items):
         return dict(n=len(items),physical=sum(x['actual']['ok'] for x in items),
+                    unavailable=sum(x['issue']=='interrupted_slot' for x in items),
                     read=sum(x['issue'] is None for x in items),usable=sum(x['usable'] for x in items),
                     aligned=sum(x['valid'] and x['aligned']['ok'] for x in items),
                     optical=sum(x['valid'] and x['optical']['ok'] for x in items),
-                    worst_ms=max(x['ms'] for x in items),
+                    worst_ms=max((x['ms'] for x in items if x['ms'] is not None),default=None),
                     maximum_mm=max((x['optical']['error_mm'] for x in items
                                     if 'error_mm' in x['optical']),default=None),
                     maximum_deg=max((x['optical']['angle_deg'] for x in items

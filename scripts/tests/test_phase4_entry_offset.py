@@ -103,6 +103,24 @@ class OpticalEntry(unittest.TestCase):
         self.assertEqual(result['issue'],'late')
         self.assertNotIn('call',result)
 
+    def test_integrity_check_handles_the_native_inverted_row_view(self):
+        rgb = np.arange(36,dtype=np.uint8).reshape(3,4,3)
+        z = np.arange(12,dtype=np.float32).reshape(3,4)
+        inputs = (rgb[::-1],z,z>0.)
+        packed = (rgb[::-1].copy(),z,z>0.)
+        self.assertFalse(inputs[0].flags.c_contiguous)
+        self.assertEqual(entry.pixel_digest(inputs),entry.seq.optics.work.bridge.optics.fingerprint(packed))
+        self.assertNotEqual(entry.pixel_digest(inputs),entry.pixel_digest((rgb,z,z>0.)))
+
+    def test_interrupted_slot_never_invokes_reader_or_fetches_pixel_data(self):
+        plan = dict(interruption=entry.read(entry.RECOVERY))
+        with patch.object(entry.seq,'frame') as load,patch.object(entry,'expose') as read:
+            for key in fixture.KEYS:
+                rec = entry.first_read(plan,None,None,'view_0',key,None)
+                self.assertEqual(rec,dict(issue='interrupted_slot',ms=None))
+            load.assert_not_called()
+            read.assert_not_called()
+
 
 if __name__=='__main__':
     unittest.main()
