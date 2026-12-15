@@ -71,5 +71,27 @@ class ProjectedInterruption(unittest.TestCase):
             study.limited_pool(3)
 
 
+class RegisteredCohort(unittest.TestCase):
+    def test_schedule_preserves_all_old_sources_and_the_same_classifier(self):
+        import run_phase4_requalification as runner
+        pin = 'd49a0a8227b3a4a7375419810cee50ec317edfabd20afd31832427b3dc36ee57'
+        runner.verify(pin)
+        old = read(closed.PLAN)
+        reg = read(study.PLAN)
+        self.assertEqual(len(reg['sources']),151)
+        self.assertEqual(study.protocol(),reg['protocol'])
+        self.assertTrue(all(reg['sources'][k] == h for k,h in old['sources'].items()))
+        self.assertEqual(reg['sources'][closed.PLAN.relative_to(ROOT).as_posix()],sha(closed.PLAN))
+        self.assertEqual(reg['sources'][study.NOTE.relative_to(ROOT).as_posix()],sha(study.NOTE))
+        self.assertEqual(reg['protocol']['model'],sha(closed.MODEL))
+        for k in set(old)-{'sources','groups','protocol'}:
+            self.assertEqual(reg[k],old[k])
+        self.assertEqual(list(reg['groups']),[PART])
+        self.assertEqual(reg['groups'][PART],study.design(study.protocol(),old['groups'][PART],
+                                                          read(development.PLAN)['groups']))
+        with self.assertRaises(ValueError):
+            runner.verify(sha(closed.PLAN))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -532,6 +532,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [中断凭据](../validation/task/phase4_projected_qualification_v1/interruption.json)记录了两次报错、原始进程状态和最后一条完整记录。[只读复核](../scripts/analysis/phase4_projected_interruption.py)逐一校验 276 个图像和机械压缩包的 SHA-256，未解包评分。第 139 组保留在原处，全部四条均不计入完成量。其后 161 组未运行。按照原方案停止，不补跑、替换或外推。结论为证据不足，没有资格通过率或撤回许可。
 
+### 投影距离法的独立新批次
+
+[新方案](../config/learn/phase4_projected_qualification_v2.json)使用已锁定的投影距离分类器。原资格试验永久记为证据不足。新批次不会补齐旧表或合并两个分母。它不读取中断试验的图像或结构标签，也不重新拟合分类器。
+
+[新工况表](../validation/task/phase4_projected_qualification_v2/schedule.json)排除预检和开发的 100 个工况，以及中断批次已尝试的 139 个工况，包括整组出错工况。剩余 417 个可选组合中，256 个从未排入原表。为了保持八种牵拉组合各 37 或 38 组的原有配额，优先取从未排入原表的 254 组，另 46 组来自旧表中从未执行过的部分。每条轨迹都使用新种子。物理差异仍按已有 900 个同档参考工况和新批次此前工况检验，不能据此推断与中断批次实际形变的最小距离。
+
+[采集程序](../scripts/task/phase4_projected_requalification.py)保留四路原始任务分配，每次最多并行两个仿真实例。每组开始前要求物理内存和系统可提交内存各剩至少 6 GiB，低于此值时等待。其他相机试验与资格采集错开。[调度程序](../scripts/task/run_phase4_requalification.py)按核验、采集、预测、独立评分顺序执行，任何一步中断都不会进入下一步。[回归测试](../scripts/tests/test_phase4_projected_requalification.py)核对中断分母、151 项输入、模型、分层、种子、判据及资源限制。
+
 ### 两种视角的相机输入与交替回放
 
 仿真相机从底行开始返回像素。原采集程序翻转行序后直接存盘，回读时颜色数组已连续。若直接在内存中发送这个翻转视图，数组行跨度为负，读图进程会拒收。[相机接口](../scripts/vision/phase4_camera_packet.py)保持翻转后的像素顺序，整理为连续数组，只发送 RGB、带噪深度和有效掩码。工作视角和复核视角分别使用独立读图进程。时间未前进、相机输入错误或任一读图进程超时时，两边都停止提供新证据，直至显式重置。
