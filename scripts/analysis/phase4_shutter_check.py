@@ -12,6 +12,8 @@ SEED = 4149640
 
 def after_qualification(events,pin):
     """Allow the standalone bench only after the registered supervisor has terminated."""
+    if not events or events[-1].get('phase') == 'started':
+        raise ValueError('qualification is still active or its terminal record is missing')
     require(events and all(e['part'] == 'qualification' for e in events))
     require(all(type(e['time_ns']) is int and e['time_ns'] > 0 for e in events))
     require(all(a['time_ns'] < b['time_ns'] for a,b in zip(events,events[1:])))

@@ -18,7 +18,6 @@ class Request:
     def __init__(self,reply=None,time=.25):
         self.reply,self.time = reply,time
         self.calls = 0
-        self.pages = []
 
     def getSimulationTime(self):
         return self.time
@@ -308,7 +307,7 @@ class PublishedClocks(unittest.TestCase):
                       dict(part='qualification',action='verify',phase='finished',time_ns=2,schedule=schedule),
                       dict(part='qualification',action='acquire',phase='started',time_ns=3)]
             log.write_text('\n'.join(map(json.dumps,events)),encoding='utf8')
-            with patch.object(bench,'EVENTS',log), self.assertRaises(ValueError):
+            with patch.object(bench,'EVENTS',log), self.assertRaisesRegex(ValueError,'qualification is still active'):
                 bench.run(None)
             self.assertEqual(len(list(Path(directory).iterdir())),2)
 
