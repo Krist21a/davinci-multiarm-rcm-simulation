@@ -71,5 +71,71 @@ class NoiseArchive(unittest.TestCase):
             storage.encode(anchor,(rgb+1,*other[1:]),a,a)
 
 
+class NoiseWindows(unittest.TestCase):
+    @staticmethod
+    def example():
+        images = ['image'+str(i) for i in range(3)]
+        stamps = [1.9,7.2,8.]
+        stage = dict(ok=True,error_mm=.01)
+        records = [dict(compatible=True,ok=True,stamp=t,pixels=p,stage=stage)
+                   for p,t in zip(images,stamps,strict=True)]
+        forecast = dict(images=images,stamps=stamps,elapsed_ns=1,compatible=True,
+                        offset_mm=[0.,0.,.01],jump_mm=.02)
+        return dict(observations=records,proposal=forecast,stage=stage,jump_mm=.02,
+                    drift_mm=[0.]+[.04]*31,fixed_mm=[.01]+[.03]*31,trend_mm=[.01]+[.04]*31)
+
+    def test_prefix_threshold_recovery_and_overrun(self):
+        import phase4_noise_score as score
+        x = self.example()
+        x['fixed_mm'][16] = .05
+        active = score.eligibility(x)
+        self.assertEqual(active,(True,True))
+        self.assertTrue(score.window(x,active,15)['fixed'])
+        for end in (16,21,31):
+            row = score.window(x,active,end)
+            self.assertFalse(row['fixed'])
+            self.assertTrue(row['gain'])
+            self.assertEqual(row['fixed_mm'],.05)
+        row = score.window(x,active,32)
+        self.assertTrue(row['overrun'])
+        self.assertFalse(row['trend'] or row['fixed'])
+        self.assertIsNone(row['trend_mm'])
+
+    def test_two_frames_for_fixed_three_for_trend(self):
+        import phase4_noise_score as score
+        x = self.example()
+        x['observations'][0]['ok'] = False
+        self.assertEqual(score.eligibility(x),(True,False))
+        self.assertTrue(score.window(x,score.eligibility(x),31)['loss'])
+        x['observations'][0]['ok'] = True
+        x['proposal']['jump_mm'] = .05
+        self.assertEqual(score.eligibility(x),(True,False))
+        x['proposal']['jump_mm'] = .01
+        x['proposal']['offset_mm'] = [.05,0.,0.]
+        self.assertEqual(score.eligibility(x),(True,False))
+        x['jump_mm'] = .05
+        self.assertEqual(score.eligibility(x),(False,False))
+
+    def test_unbound_history_or_impossible_trace(self):
+        import phase4_noise_score as score
+        for field,value in [('fixed_mm',.1),('trend_mm',float('nan')),('drift_mm',-.001)]:
+            x = self.example()
+            x[field][-1] = value
+            with self.assertRaises(ValueError):
+                score.eligibility(x)
+        for field in ('images','stamps'):
+            x = self.example()
+            x['proposal'][field].reverse()
+            with self.assertRaises(ValueError):
+                score.eligibility(x)
+
+    def test_solve_times_do_not_substitute_for_a_host_measurement(self):
+        import phase4_noise_score as score
+        x = score.clocks([100_000_000,100_000_001,200_000_000,200_000_001])
+        self.assertEqual((x['within_100'],x['within_200']),(1,3))
+        with self.assertRaises(ValueError):
+            score.clocks([1,0])
+
+
 if __name__ == '__main__':
     unittest.main()
