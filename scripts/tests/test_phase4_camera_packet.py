@@ -1,4 +1,6 @@
 """Exercise the packed, unlabelled camera boundary without simulating a controller."""
+from hashlib import sha256
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
@@ -78,6 +80,29 @@ def historical(sim, role):
 
 
 class CameraPacket(unittest.TestCase):
+    def test_paired_camera_ledger(self):
+        folder = ROOT/'validation/task/phase4_camera_packet_v1'
+        def digest(path):
+            return sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(digest(folder/'summary.json'), '01f40f13e94a6733378b3d3480b1b97fdbca26e4084cc83f566106c0eee8847d')
+        report = json.loads((folder/'summary.json').read_bytes())
+        lock = json.loads((folder/'lock.json').read_bytes())
+        stage = json.loads((folder/'start.json').read_bytes())
+        self.assertEqual(report['lock'], digest(folder/'lock.json'))
+        self.assertEqual(lock['start'], digest(folder/'start.json'))
+        self.assertEqual(list(lock['files']), [f'family_{i:03d}' for i in range(4)])
+        for name,pin in stage['sources'].items():
+            self.assertEqual(digest(ROOT/name),pin)
+        self.assertTrue(report['passed'] and report['posthoc'])
+        self.assertFalse(report['online'] or report['qualification'] or report['new_families'])
+        self.assertEqual(report['digests'],320)
+        self.assertFalse(report['issues'])
+        for role in ('work','review'):
+            metrics = report['timing'][role]
+            self.assertEqual(metrics['n'],160)
+            self.assertEqual(metrics['late'],0)
+            self.assertLessEqual(metrics['max_ms'],200.)
+
     def test_matches_native_capture_for_both_views(self):
         for role in ('work','review'):
             sim = Lens()
