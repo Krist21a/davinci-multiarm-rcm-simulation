@@ -77,5 +77,55 @@ class Combined(unittest.TestCase):
                 self.assertEqual(v,cfg[key],key)
 
 
+class Comparison(unittest.TestCase):
+    @staticmethod
+    def sample():
+        import phase4_mapped_work as audit
+        data = read(audit.BASELINE/'scores.json')
+        for slot in audit.SLOTS:
+            group = data[slot]
+            group.update(same_usage=True,same_script=True,
+                         settings={k:dict(before=False,during=True,after=False) for k in audit.KEYS})
+            for m in group['measurements']:
+                m['host_ns']['rgb'] //= 2
+        return data,read(audit.BASELINE/'scores.json')
+
+    def test_required_sensor_saving_counts_real_combined_time(self):
+        import phase4_mapped_work as audit
+        data,old = self.sample()
+        self.assertTrue(audit.compare(data,old)['passed'])
+        for i,m in enumerate(data['view_5']['measurements'][:4]):
+            m['host_ns']['render'] += 500_000_000
+            report = audit.compare(data,old)
+            self.assertEqual(report['buffers']['faster'],18)
+            self.assertEqual(report['combined']['faster'],17-i)
+            self.assertEqual(report['passed'],i<3)
+        self.assertFalse(audit.compare(data,old)['camera_passed'])
+
+    def test_changed_sensing_or_mechanics_denies_equivalence(self):
+        import phase4_mapped_work as audit
+        data,old = self.sample()
+        for field in ('same_usage','same_script'):
+            data['view_7'][field] = False
+            result = audit.compare(data,old)
+            self.assertFalse(result['equivalent'] or result['passed'])
+            data['view_7'][field] = True
+        data['view_7']['settings']['001_work']['during'] = False
+        with self.assertRaises(ValueError):
+            audit.compare(data,old)
+
+    def test_speed_alone_cannot_pass_elapsed_time_or_drift(self):
+        import phase4_mapped_work as audit
+        data,old = self.sample()
+        for slot,group in data.items():
+            for m,ref in zip(group['measurements'],old[slot]['measurements'],strict=True):
+                h = m['host_ns']
+                h['lens'] += ref['host_ns']['rgb']-h['rgb']
+        result = audit.summarize(data)
+        self.assertTrue(result['comparison']['passed'])
+        self.assertEqual(result['within_100ms'],0)
+        self.assertFalse(result['passed'])
+
+
 if __name__ == '__main__':
     unittest.main()
