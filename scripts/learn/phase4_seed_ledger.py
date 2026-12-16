@@ -131,13 +131,64 @@ def shutter_seeds(prior, rows):
     return seeds | occupied, spans+[(base,base+n)], preloads, files
 
 
+def paired_seeds(prior, rows, raw=None):
+    """Account for the two P1 triplet streams and the four closed support runs."""
+    seeds, spans, preloads, files = prior
+    spans = list(spans)
+    names = [f'probe_{i}_{j}' for i in range(4) for j in range(2)]
+
+    def verified(study, pin):
+        home = ROOT/'validation/task'/study
+        spec = 'config/task/'+study+'.json'
+        program = 'scripts/task/run_'+study.removesuffix('_v1')+'.py'
+        plan = read(ROOT/spec)
+        start, summary = read(home/'start.json'), read(home/'summary.json')
+        require(digest(home/'summary.json') == pin and summary['lock'] == digest(home/'lock.json')
+                and read(home/'lock.json')['start'] == digest(home/'start.json')
+                and summary['scores'] == digest(home/'scores.json')
+                and start['sources'][program] == digest(ROOT/program)
+                and plan == start['protocol'] and plan['id'] == study and files[spec] == digest(ROOT/spec),
+                'changed P1 acquisition')
+        return start,plan
+
+    triplet = 'b2b8a79fd70f831b2d468d85bef66d4359bdf753a069a1a67fccdc36653dbedf'
+    old,photo = verified('phase4_triplet_v1',triplet)
+    require(photo['seeds']==[4149700,4149710] and list(old['frames'])==names and all(
+        sum(k.startswith('aux/') for k in images)==12 and sum(k.startswith('wide/') for k in images)==5
+        for images in old['frames'].values()),'incomplete triplets')
+    study = 'phase4_native_support_v1'
+    start,plan = verified(study,'286301b044a0ab226c3751394a8f0225f48142b607bc80f56ae89ac29fb136fe')
+    receipt = ROOT/'validation/task'/study/'seed-use.json'
+    require(digest(receipt)=='83ce8a07a000f0672027d8897f9427c1e283cef713fcdffe8c7c3f576a4f1cb4'
+            and plan['prior']==triplet and plan['slots']==list(start['inputs'])==names[::2]
+            and start['sources']['config/task/'+study+'.json']==files['config/task/'+study+'.json']
+            and rows==read(receipt) and len(rows)==4,'incomplete support runs')
+    base = plan['seed_base']
+    for i,(slot,row) in enumerate(zip(plan['slots'],rows,strict=True)):
+        item = start['inputs'][slot]
+        require(row==dict(slot=slot,seed=base+i,run=item['run'],exposures=6)
+                and len(item['frames'])==6,'changed support run')
+        if raw is not None:
+            log = raw/study/slot/'run.json'
+            require(digest(log)==row['run'] and read(log)['seed']==row['seed'],'wrong archived seed')
+    default = (base,base+512)
+    require('n' not in plan and spans.count(default)==1,'ambiguous support reservation')
+    spans.remove(default)
+    ranges = [(s,s+len(names)) for s in photo['seeds']]+[(base,base+len(rows))]
+    occupied = {s for a,b in ranges for s in range(a,b)}
+    require(len(occupied)==20 and seeds & occupied=={a for a,_ in ranges}
+            and all(not any(a<=s<b for s in occupied) for a,b in spans),'overlapping P1 streams')
+    return seeds | occupied, spans+ranges, preloads, files
+
+
 def inventory(raw=None):
     require(digest(LEDGER) == PIN, 'ledger changed')
     entries = read(LEDGER)
     if raw is not None:
         require(evidence(raw) == entries, 'archived seeds differ')
     records = read(ROOT/'validation/task/phase4_camera_shutter_v1/pairs.json')
-    return shutter_seeds(reconcile(entries, legacy.inventory()),records)
+    prior = shutter_seeds(reconcile(entries, legacy.inventory()),records)
+    return paired_seeds(prior,read(ROOT/'validation/task/phase4_native_support_v1/seed-use.json'),raw)
 
 
 if __name__ == '__main__':

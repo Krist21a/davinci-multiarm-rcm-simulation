@@ -44,12 +44,35 @@ class Families(unittest.TestCase):
         seeds, spans, prior, sources = ledger.inventory()
         reservations.remove((4149640,4150152))
         reservations.append((4149640,4149680))
+        reservations.remove((4149720,4150232))
+        streams = [(4149700,4149708),(4149710,4149718),(4149720,4149724)]
+        reservations.extend(streams)
         self.assertCountEqual(spans,reservations)
-        self.assertEqual(seeds,old | occupied | set(range(4149640,4149680)))
+        paired = {s for a,b in streams for s in range(a,b)}
+        self.assertEqual(seeds,old | occupied | set(range(4149640,4149680)) | paired)
         self.assertEqual((prior,sources),(previous,files))
         for a, b in [(dev.BASE-1, dev.BASE+1), (dev.BASE+767, dev.BASE+768)]:
             with self.assertRaisesRegex(ValueError, 'reused seed'):
                 dev.validate(dev.matrix(prior), seeds, spans+[(a, b)], prior)
+
+    def test_paired_streams_require_all_four_support_receipts_and_no_overlap(self):
+        prior = ledger.reconcile(ledger.read(ledger.LEDGER),dev.inventory())
+        prior = ledger.shutter_seeds(prior,ledger.read(dev.ROOT/'validation/task/phase4_camera_shutter_v1/pairs.json'))
+        seeds,spans,loads,files = prior
+        rows = ledger.read(dev.ROOT/'validation/task/phase4_native_support_v1/seed-use.json')
+        for change in (lambda r:r.pop(),lambda r:r.reverse(),lambda r:r[0].update(seed=4149723),
+                       lambda r:r[2].update(exposures=5),lambda r:r[3].update(run='unbound')):
+            variant = deepcopy(rows)
+            change(variant)
+            with self.assertRaises(ValueError):
+                ledger.paired_seeds(prior,variant)
+        for seed in (4149707,4149713,4149721,4149723):
+            with self.assertRaises(ValueError):
+                ledger.paired_seeds((seeds|{seed},spans,loads,files),rows)
+            with self.assertRaises(ValueError):
+                ledger.paired_seeds((seeds,spans+[(seed,seed+1)],loads,files),rows)
+        with self.assertRaises(ValueError):
+            ledger.paired_seeds((seeds,spans+[(4149720,4150232)],loads,files),rows)
 
     def test_shutter_pairs_cannot_erase_overlaps_or_change_the_draws(self):
         earlier = ledger.reconcile(ledger.read(ledger.LEDGER),dev.inventory())
