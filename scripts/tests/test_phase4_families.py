@@ -3,16 +3,39 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'learn'))
 import phase4_families as dev
 import phase4_seed_ledger as ledger
+import phase4_numeric_ranges as streams
+
+
+class RegisteredTree(type(dev.ROOT)):
+    """Read the original public source set by name. Every byte is checked against its receipt."""
+    def walk(self):
+        dev.require(self==dev.ROOT/'config','unexpected source directory')
+        folders = {}
+        for key in ledger.read(streams.HISTORY/'schedule.json')['sources']:
+            path = dev.ROOT/key
+            dev.require(path.is_relative_to(self),'non-public path')
+            folders.setdefault(path.parent,[]).append(path.name)
+        for folder,names in sorted(folders.items()):
+            yield folder,[],sorted(names)
 
 
 class Families(unittest.TestCase):
     def test_public_registry_and_mechanical_separation(self):
-        seeds, spans, prior, _ = ledger.inventory()
+        # Reproduce registration with the exact public inputs available at that time.
+        self.assertEqual(ledger.digest(streams.HISTORY/'schedule.json'),streams.HISTORIC)
+        schedule = ledger.read(streams.HISTORY/'schedule.json')
+        with patch.object(dev,'ROOT',RegisteredTree(dev.ROOT)):
+            seeds,spans,prior,files = dev.inventory()
+        self.assertEqual(files,schedule['sources'])
+        self.assertEqual((len(seeds),len(spans),len(prior)),
+                         (schedule['checked_seeds'],schedule['spans'],schedule['prior_preloads']))
         jobs = dev.matrix(prior)
+        self.assertEqual(jobs,schedule['jobs'])
         self.assertTrue({(165,177),(199,199),(165,199),(199,177)} <= prior)
         self.assertTrue(all(j['preload_um'][1]>=178 for j in jobs))
         self.assertEqual(dev.validate(jobs, seeds, spans, prior),
@@ -23,6 +46,25 @@ class Families(unittest.TestCase):
             for b in range(0, a, 8):
                 self.assertGreaterEqual(max(abs(x-y) for x,y in zip(jobs[a]['preload_um'],
                                                                 jobs[b]['preload_um'])), 2)
+
+    def test_live_registry_rejects_reuse_and_bounds_the_historic_conflict(self):
+        seeds,spans,prior,files = ledger.inventory()
+        jobs = dev.matrix(prior)
+        self.assertEqual(jobs,ledger.read(streams.HISTORY/'schedule.json')['jobs'])
+        with self.assertRaisesRegex(ValueError,'reused seed'):
+            dev.validate(jobs,seeds,spans,prior)
+        collision = streams.quarantine()
+        self.assertFalse(collision['independent'] or collision['qualification'])
+        reserved = {j['seed'] for j in jobs}
+        conflict = collision['occupied']
+        self.assertEqual(reserved & seeds,{conflict[0]})
+        overlaps = [(a,b) for a,b in spans if a<dev.BASE+768 and b>dev.BASE]
+        self.assertEqual(overlaps,[(conflict[0],conflict[-1]+1)])
+        explicit = streams.explicit(files)
+        self.assertEqual([k for k,(a,b) in explicit.items() if a<dev.BASE+768 and b>dev.BASE],
+                         ['config/learn/phase4_narrow_development_v1.json'])
+        with self.assertRaisesRegex(ValueError,'overlapping explicit range'):
+            streams.check_registration(streams.REVIEW_SPEC)
 
     def test_exact_coverage_replaces_only_documented_reservations(self):
         old, reservations, previous, files = dev.inventory()
