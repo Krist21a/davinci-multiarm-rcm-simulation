@@ -64,6 +64,20 @@ class Audit(unittest.TestCase):
         self.assertEqual(tuple(cfg['slots']),review.SLOTS)
         self.assertEqual(tuple(cfg['hold_ticks']),review.TICKS)
 
+    def test_sealed_comparison_keeps_pair_count_separate_from_hash(self):
+        home = trial.HOME.parent/trial.bench.ID
+        result = trial.read(home/'summary.json')
+        self.assertEqual(trial.sha(home/'start.json'),trial.receipt.START)
+        self.assertEqual(trial.sha(home/'pairs.json'),trial.receipt.PAIRS)
+        self.assertEqual(result['pairs'],40)
+        self.assertEqual(result['pairs_sha256'],trial.receipt.PAIRS)
+        self.assertEqual(result['recovery']['additional_exposures'],0)
+        self.assertIsNone(result['recovery']['pid'])
+        self.assertEqual(result,trial.receipt.summary(trial.read(home/'pairs.json')))
+        self.assertTrue(result['passed'])
+        self.assertFalse(result['online_control'] or result['qualification'] or result['motion_authority'])
+
+
     def test_live_qualification_blocks_both_entry_points_before_loading(self):
         with (patch.object(trial.bench,'supervisor',side_effect=ValueError('still active')) as gate,
               patch.object(trial,'read',side_effect=AssertionError('opened a file too early'))):

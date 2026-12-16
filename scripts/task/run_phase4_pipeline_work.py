@@ -9,6 +9,7 @@ import run_phase4_camera_shutter as bench
 from run_phase4_camera_shutter import ROOT,check,shutter
 import phase4_work_pipeline as host
 import phase4_pipeline_review as review
+import phase4_shutter_receipt as receipt
 
 ID = 'phase4_pipeline_work_v1'
 DATA = bench.EVENTS.parents[1]
@@ -42,11 +43,10 @@ def preflight(pin):
           'wrong volume, input or shutter comparison')
     result = read(COMPONENT/'summary.json')
     rows = read(COMPONENT/'pairs.json')
-    check(result['start'] == sha(COMPONENT/'start.json') and result['pairs'] == sha(COMPONENT/'pairs.json')
-          and result['instance']['exited'] and result['instance']['ports_free']
+    check(result['start'] == sha(COMPONENT/'start.json') and result['pairs_sha256'] == sha(COMPONENT/'pairs.json')
           and rows == [read(COMPONENT/(role+'_'+str(i)+'.json')) for i in range(bench.paired.COUNT)
                        for role in ('work','review')]
-          and all(result[k] == v for k,v in bench.paired.summarize(rows).items()),
+          and result == receipt.summary(rows),
           'unverified shutter pairs or cleanup')
     return ledger
 
@@ -70,6 +70,7 @@ def registration(pin):
     check(all(cfg[k] == v for k,v in start['protocol'].items() if k not in allowed),
           'unregistered mechanical or optical change')
     files = (SPEC,Path(__file__),Path(host.__file__),Path(review.__file__),Path(mapped.__file__),
+             Path(receipt.__file__),
              ROOT/'scripts/analysis/phase4_mapped_work.py',CONTROL/'start.json',CONTROL/'finish.json',
              CONTROL/'shadow-lock.json',BASELINE/'summary.json',BASELINE/'scores.json')
     sources = {**component['sources'],**{p.relative_to(ROOT).as_posix():sha(p) for p in files}}
