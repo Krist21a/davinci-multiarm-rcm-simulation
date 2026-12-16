@@ -2306,6 +2306,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 
 [原读数全部复现](../validation/task/phase4_span_plane_v1/summary.json)，最慢整帧光学处理为 49.26 ms。各帧分别给单侧测量坐标注入正负 0.65 mm 深度变化，892 项均被原检查拦下。这是坐标层的反例，不能代替实际滑移试验。[逐帧记录](../validation/task/phase4_span_plane_v1/scores.json)和[回归测试](../scripts/tests/test_phase4_span_plane.py)保留了现场拒绝。本批不补跑，局部平面结果尚未用于运动。进入新批次前还需核对完整闭刀决策和异常情况下的停止行为。本次开发未新增独立机械工况，未更改任何签署状态。
 
+### 更换边界深度后回放闭刀决策
+
+[闭刀读图模块](../scripts/task/phase4_span_control.py)只接受原像素射线上的拟合深度。图像绑定、支撑点数、深度改变量或计时核对失败时，当前序列终止。[回放](../scripts/analysis/phase4_span_sequence.py)重新读取上述七批全部原图，在独立进程处理后[封存预测](../validation/task/phase4_span_sequence_v1/lock.json)，再使用原控制器、每次的相机标定和关节反馈逐步复算。
+
+[28 条序列的结果](../validation/task/phase4_span_sequence_v1/summary.json)中，223 张图与前次封存的光学输出一致。原先执行的 111 次移动和 111 次保持均复现，除边界变化量外所有决策字段相同。原有 27 条完成对准的序列仍通过。0.5 mm 档第 176 步的观测通过了检查，决策为保持原位。回放在此结束，没有消费这条决策或推算下一帧。现场停止记录不变。
+
+每条序列分别在第二张图注入重复图像标识、超时、缺失绑定、左侧和右侧各 0.65 mm 的深度变化，共 140 项。全部在首条移动指令前停止，之后再提交原图也未恢复。[逐次结果](../validation/task/phase4_span_sequence_v1/scores.json)中，重新读图和求解合计最慢 55.43 ms，另核对了现场原始指令时钟。[测试](../scripts/tests/test_phase4_span_sequence.py)还覆盖错位射线和不完整的拟合依据。这次回放不含实时曝光、相机往返或新动作，不增加独立工况数。新方法仍需在新的四档仿真中验证。
+
 ## 无标记开发和验收约束
 
 - 试片不印行号、标尺和索引图案，不给工具添加视觉定位球。导轨是试片的物理条件，三种宽度与无导轨档分开报告。工作视角定位和复核视角判停分别考核。复核模型只用 RGB、带噪深度及其有效性，禁止用仿真节点、连接表、原生无噪声深度或回合顺序推断答案。
