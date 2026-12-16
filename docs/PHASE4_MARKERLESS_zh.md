@@ -13,7 +13,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调](../validation/task/phase4_first_stage_v2/audit/summary.json)和[加拍广角的复核](../validation/task/phase4_hold_approach_v1/audit/summary.json)均完成 4/4，微调后第一刀静态推演各通过 8/8。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍 0/8，[相机响应对照](../validation/task/phase4_native_balance_v1/summary.json)最高 6/8，均未连续通过。[实时双钳广角反馈](../validation/task/phase4_hold_transport_v1/transport/summary.json)与独立回放一致 32/32，仅 8/32 按时，近距缺失 16/16。[对照诊断](../validation/task/phase4_hold_channels_v1/summary.json)指出近距彩色图可复现偏差。张刀复核、连续切割和撤回尚待在线验证 |
+| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调](../validation/task/phase4_first_stage_v2/audit/summary.json)和[加拍广角的复核](../validation/task/phase4_hold_approach_v1/audit/summary.json)各完成 4/4。加入[实时并行判读](../validation/task/phase4_hold_pipeline_v1/transport/summary.json)后，闭刀返回 3/4，双钳反馈 19/29 按时，近距缺失 14/14。[微调机位](../validation/task/phase4_station_offsets_v1/observer/summary.json)后连续跟踪和切前两路首拍各最高 3/4，出现在不同机位。张刀复核、连续切割和撤回尚待在线验证 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -1838,6 +1838,14 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 [逐次读数](../validation/task/phase4_station_offsets_v1/observer/scores.json)显示，两个连续通过 3/4 的机位均在 0.10 mm 导轨上首次靠近时失去读数，后续三次近距观测也缺失。首次靠近时第 14 列分别只有 2 个和 1 个有效深度位置，第 22 列均为零。两路首拍表现最好的机位仍在 0.50 mm 档因广角看不清开口拒读。重复的 −3°、0°、80 mm 机位从 1/4 变为 2/4，不能把两批差异全部归因于位姿。
 
 [没有一个机位同时通过](../validation/task/phase4_station_offsets_v1/observer/summary.json)。已加载图像的判读全部按时，广角采集中位数 129.96 ms，超时 2/512，窄角采集中位数 365.71 ms，超时 64/64。[闭刀重放](../scripts/task/run_phase4_station_offsets.py)和[回归测试](../scripts/tests/test_phase4_station_offsets.py)保留原门槛及首次停止位置，未提交参考图或改变控制器。
+
+### 同步执行双钳读图和拍后检查
+
+[已登记的实时试验](../config/task/phase4_hold_pipeline_v1.json)继续使用原工作位。广角曝光后，[独立线程](../scripts/task/run_phase4_hold_pipeline.py)处理同一次曝光，仿真线程复查相机、试片、剪刀和双钳，两边结束后再次核对时刻和序号。计时从拍前检查开始，直到两边返回并完成最后核对。[计时核验](../scripts/analysis/phase4_hold_pipeline_audit.py)防止重复扣除重叠时间。双钳广角只记录，不控制动作。
+
+- [工作位闭刀控制](../validation/task/phase4_hold_pipeline_v1/audit/summary.json)完成 3/4，33 次观测均被独立回放复现，32 次按时。0.50 mm 档在近距复拍时收到有效图像，读图 32.76 ms，整次决策 212.54 ms，超出 200 ms 上限。控制器在第 161 步拒绝动作，该轨迹停止，未补拍。其余三条各完成 207 步，合计 782 步均有双钳支撑。仅获得 6 次微调后静态推演，均通过，原计划需要 8 次。
+- [实时双钳反馈](../validation/task/phase4_hold_pipeline_v1/transport/summary.json)与独立回放一致 29/29。全流程中位数从前批 212.69 ms 降至 179.60 ms，最长 274.80 ms，本批仅 19/29 按时。按工况和停点对齐，前批对应 29 次中位数为 212.53 ms，8 次按时，本批 23 次更快。两批噪声不同，结果只描述耗时分布。拍后检查和图像处理重叠时间中位数为 51.04 ms。
+- [近距双钳反馈](../validation/task/phase4_hold_pipeline_v1/hold/summary.json)仍缺失 14/14。1.50 mm 工况从入口就发生双钳反馈超时，另三条到近距时失去读数。后续有效帧不计为恢复，4 次空深度对照均已拒绝。原计划 32 次完整双钳反馈和 36 次工作位决策均未达到。时间及连续性两项均未通过，[回归测试](../scripts/tests/test_phase4_hold_pipeline.py)保留三条返回和一条提前停止的实际分母。
 
 ## 无标记开发和验收约束
 
