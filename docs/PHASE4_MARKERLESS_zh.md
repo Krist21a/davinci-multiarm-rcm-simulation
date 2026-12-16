@@ -13,7 +13,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [闭刀方向复核](../validation/task/phase4_bisector_v1/audit/summary.json)四档均完成，8 次刀刃偏角最大 4.261°。[四刀静态推演](../validation/task/phase4_visual_projection_v1/summary.json)同批开发快照通过 64/64。每次从历史状态独立计算，尚无连续自主切割。[原广角复核](../validation/task/phase4_triplet_v1/summary.json)切前首拍仍为 0/8。牵拉反馈、张刀复核和撤回待验证 |
+| **4.6 开发中** | 如何接回双钳闭环 | [闭刀对准及返回](../validation/task/phase4_bisector_v1/audit/summary.json)四档均完成。[四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)在历史摆位下通过 64/64。自主到位后[旧读图程序拒读 16/16](../validation/task/phase4_arrival_work_v1/summary.json)，[固定相机方案](../validation/task/phase4_arrival_surface_v1/summary.json)第一刀静态推演通过 16/16。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍仍为 0/8。张刀复核、牵拉反馈、连续切割和撤回仍待在线验证 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -1549,6 +1549,23 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 [联合求解](../scripts/analysis/phase4_visual_projection.py)沿理想闭刀起点到原候选终点的线段，取最靠近理想起点的可达位置。每刀行程上限仍为 3、2、2、2 mm，为两次逆解共留 0.002 mm。起点偏移最多 0.35 mm，必要时允许终点回收至多 0.15 mm，超出即拒绝。上述第一处失败的终点回收了 0.0804 mm，第二处只调整起点。[同批重算](../validation/task/phase4_visual_projection_v1/summary.json)固定和偏转视角分别通过 32/32，中心外损伤均为零。两组最小余量分别为 0.1854 和 0.1905 mm。[逐项记录](../validation/task/phase4_visual_projection_v1/scores.json)中的耗时相加只包含历史读图和本次求解，未包括曝光、通信和运动。
 
 这些方案均在看过旧失败后提出，未增加独立工况，也没有验证闭刀调整路径或连续四刀的形变。[回归测试](../scripts/tests/test_phase4_visual_series.py)保留行程、起点和结构核对。下一步应在自主到达 1 mm 后的图像上复核工作视角读数，再单独验证张刀复核、牵拉反馈及原广角拒读问题。没有任何推演结果可单独授权进刀或撤回。
+
+### 自主到位后能否从工作视角算出第一刀
+
+取两次闭刀往返试验在第 160、161 步拍摄的图像。平面对准和偏置平分各 8 张，共 16 张，来自相同的四个已知工况。两组深度噪声也不同，不能把结果差异全部归因于姿态。以下推演仅使用闭刀画面。没有重新摆放试片或拍照。
+
+**[原读图程序在自主到位后拒读 16/16](../validation/task/phase4_arrival_work_v1/summary.json)。** [读图进程](../scripts/vision/phase4_stationary_window.py)使用实际拍到的 1152 × 1088 窗口，保留原焦距和像素坐标，窗口外的取样直接拒绝。[复核程序](../scripts/analysis/phase4_arrival_work.py)在预测封存后定位拒读位置。[逐张记录](../validation/task/phase4_arrival_work_v1/scores.json)显示平面对准的 8 张均未通过金属截面完整性或边界检查，偏置平分的 8 张均未通过轮廓拟合的秩或位移检查。全部保留为失败。原位对照的试片均完整。
+
+[入口专用读图](../scripts/vision/phase4_near_landmark.py)沿用闭刀靠近时已标定的近距刀尖、连续入口轮廓、固定端方向和局部表面拟合。只考察工作图测得进度为零的入口假设。两种计算均要求视觉刀尖和关节推算的刀尖分别通过近距检查，且两者相距不超过 0.40 mm。[对照程序](../scripts/analysis/phase4_arrival_surface.py)同时封存两组结果，不按图片选择或补算。
+
+| 起点和目标的计算方法 | 平面对准 | 偏置平分 | 中心外损伤 | 最慢读图加求解 |
+|---|---|---|---|---|
+| 用图像目标减去图像刀尖，得到相对位移 | 3/8 | 8/8 | 0/16 | 80.78 ms |
+| 按同一固定相机标定转换图像目标，从关节推算位置出发 | 8/8 | 8/8 | 0/16 | 79.54 ms |
+
+[两组对照](../validation/task/phase4_arrival_surface_v1/summary.json)都能读取全部图像。[相对位移的五次失败](../validation/task/phase4_arrival_surface_v1/scores.json)仅切到预期六条连接中的五条，第三行仍保留一条连接。固定相机方案在原位和拟议闭刀起点都未损伤试片，模拟闭合恰好覆盖前三行。拟议起点相对实际到达位置的最大平移为 0.24114 mm，第一刀行程均未超过 3 mm，扣除半径后的最小余量为 0.23554 mm。计时不含曝光、磁盘、仿真通信和运动。
+
+这是查看拒读后在原图上做的开发对照，没有新增独立工况。[测试](../scripts/tests/test_phase4_arrival_work.py)同时保留 16 次原始拒读和 5 次不完全切断。固定相机方案的结果不能外推到偏转镜头、下一刀或张刀状态。仍需验证闭刀微调后的新画面、张刀后的独立复核和切前广角拒读。此处没有发送任何运动指令。
 
 ## 无标记开发和验收约束
 
