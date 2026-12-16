@@ -13,7 +13,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调首批](../validation/task/phase4_first_stage_v1/audit/summary.json)完成 1/4，[第二批](../validation/task/phase4_first_stage_v2/audit/summary.json)完成 4/4，微调后第一刀静态推演通过 8/8。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍仍为 0/8。[独立广角诊断](../validation/task/phase4_wide_curve_v2/summary.json)在原位八条轨迹上分清表面状态 40/40，[跨视角](../validation/task/phase4_wide_gap_stations_v1/summary.json)为 146/180。张刀复核、牵拉反馈、连续切割和撤回仍待在线验证 |
+| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调首批](../validation/task/phase4_first_stage_v1/audit/summary.json)完成 1/4，[第二批](../validation/task/phase4_first_stage_v2/audit/summary.json)完成 4/4，微调后第一刀静态推演通过 8/8。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍仍为 0/8。[按切口定位](../validation/task/phase4_wide_mouth_v1/summary.json)后，表面判断在九个位姿从 146/180 提高到 171/180，在原八条轨迹从 40/40 降到 39/40。张刀复核、牵拉反馈、连续切割和撤回仍待在线验证 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -1641,6 +1641,23 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 **[跨位置复核未通过](../validation/task/phase4_wide_gap_stations_v1/summary.json)。** 设计时看过的原位通过 19/20，八个偏移位置通过 127/160。全部 180 张缺背景深度的对照图均被拒绝。只有第 6 号位置的 20 张原图均判对。该位置在[原模型诊断](../validation/task/phase4_wide_landmarks_v1/offsets.json)中仍只有 1/4 次确认未切，16 次切后检查全部触发前景否决。未据此切换相机位置。
 
 对照[封存记录](../validation/task/phase4_wide_gap_stations_v1/scores.json)逐张追查，34 次拒读中 28 次停在侧壁范围及其与表面交界的几何检查，另 6 次未通过深度拟合。下一步应从小切口的两侧分别跟踪连续侧壁，防止把邻近的外缘算入同一段。还需要验证原广角许可、双钳反馈和张刀后的测量。所有新方法均为已知工况下的只读诊断，保留原广角首拍拒绝和所有停刀、撤回条件。[回归测试](../scripts/tests/test_phase4_native_gap.py)分别覆盖原图、缺测对照、两侧矛盾、标定失败及各位姿的分母。
+
+### 让广角测量区域跟随可见切口
+
+[定位程序](../scripts/vision/phase4_wide_mouth.py)在固定边推算位置附近取三列，测量表面和侧壁合起来的前缘高度。中位数达到 25 个像素时，沿用原位置且只接受表面连续。低于该值时，在前缘外 1 至 4 个像素处找左右两侧的试片。要求开口宽度为 4 至 24 个像素，中心相对原位置偏移最多 2 个像素。只在得到的中心测量一次，必须看见切口。不换图、不放宽曲面深度和侧壁范围检查。
+
+[同图对照](../scripts/analysis/phase4_wide_mouth_replay.py)预先规定九个相机位置和原来八条三视角轨迹都要全部通过。[结果仍未达到要求](../validation/task/phase4_wide_mouth_v1/summary.json)。
+
+| 对照 | 原中心 | 按可见切口定位 | 原先拒读、这次正确 | 原先正确、这次拒读 |
+|---|---|---|---|---|
+| 九个相机位置 | 146/180 | 171/180 | 26 | 1 |
+| 固定视角三视角轨迹 | 40/40 | 39/40 | 0 | 1 |
+
+九个位姿中，切前识别仍为 35/36。3 mm 从 14/36 提高到 31/36，5 mm 从 25/36 提高到 33/36。7 mm 和末次复核均保持 36/36。第 0、3、4、5、6 号位置全部通过。两组都没有把完整与有切口两种状态互判，220 次缺少背景的对照全部拒读，最慢为 22.66 ms。
+
+[逐张记录](../validation/task/phase4_wide_mouth_v1/scores.json)显示两次新增拒读均在 1.5 mm 引导带、5 mm 进度处。核对原始图像后，两帧的固定边深度拟合偏移分别为 0.491 和 0.501 mm，均超过 0.45 mm 限制。十次拒读中共五次未通过曲面拟合，四次中心偏移超限，一次未通过侧壁几何检查。不能逐图选择旧算法或新算法来消除拒读。[测试](../scripts/tests/test_phase4_wide_mouth.py)保留了这两次新失败和 26 次恢复。
+
+本组根据同批旧失败设计，只检验图像上能否看见切口。尚未验证移动测量区域后的距离精度、原广角许可和在线运动。下一步应核对固定边的局部深度估计和镜头偏转产生的中心偏移，继续保留原位与各偏移位置的独立对照。
 
 ## 无标记开发和验收约束
 
