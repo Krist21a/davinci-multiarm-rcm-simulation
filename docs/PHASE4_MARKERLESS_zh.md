@@ -13,7 +13,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | 双路否决和末次限步已经接入。原广角在[四组入口回放](../validation/task/phase4_dual_review_v1/summary.json)中均拒读。[小视场实拍](../validation/task/phase4_window_work_v1/audit/summary.json)定位正确 18/18，完整耗时中位数 128.10 ms，仍未达到 100 ms。在线对准、进刀和撤回待验证 |
+| **4.6 开发中** | 如何接回双钳闭环 | 双路否决和末次限步已经接入。原广角在[四组入口回放](../validation/task/phase4_dual_review_v1/summary.json)中均拒读。[连续工作位拍摄](../validation/task/phase4_retained_work_v1/audit/summary.json)定位正确 18/18，完整耗时中位数 94.19 ms，13/18 在 100 ms 内完成。在线对准、进刀和撤回待验证 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -1316,6 +1316,21 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 [18 帧配对耗时](../validation/task/phase4_window_work_v1/audit/scores.json)均缩短，配对差的中位数 34.85 ms。最短一次仍需 105.99 ms。小视场采集中位耗时 67.54 ms，读图和求解的内部中位耗时 29.30 ms。**[空间和抓持检查通过，完整时限未通过](../validation/task/phase4_window_work_v1/audit/summary.json)**。未执行视觉进刀、闭合或撤回。
 
 直接改变渲染尺寸后，视场内的图像仍存在细微差异。逐帧最低彩色像素一致率 99.9966%，有效性一致率 99.9998%，两边都有效的像素中至少 99.9988% 的深度差在 0.01 mm 内。最大深度差却达到 137.108 mm。[事后追踪读图取样](../scripts/analysis/phase4_window_rays.py)发现，超过 1 mm 的三处差异均位于第一组最初三帧的同一像素（927，240），邻域内存在超过 137 mm 的深度跳变。[逐点记录](../validation/task/phase4_window_work_v1/diagnostics/rays.json)确认三路几何计算均未访问深度差超过 0.01 mm 或有效性改变的位置。它们访问了 308 个颜色不同的像素。最终求解位置最大相差约 0.0000573 mm。[检查结果](../validation/task/phase4_window_work_v1/diagnostics/summary.json)只适用于这 18 张图，不能据此推断运动中的遮挡边界也无影响。[回归测试](../scripts/tests/test_phase4_work_window.py)保留了跨帧、越界、时限、接触和异常深度检查。
+
+### 连续工作位拍摄时保持镜头设置
+
+12 月 16 日，[连续拍摄方案](../config/task/phase4_retained_work_v1.json)使用与上次相同的两组闭刀停靠轨迹。每组仅使用工作位相机，共拍九张。[采集程序](../scripts/task/run_phase4_retained_work.py)在首张曝光计时内设置分辨率、视角和统计选项，在最后一张计时内恢复原设置。[相机脚本](../scripts/task/phase4_retained_work.lua)逐张核对镜头、时刻和序号，异常时尝试恢复并停止。没有预热曝光或剔除首张。
+
+[机械记录](../validation/task/phase4_retained_work_v1/finish.json)与[光学输出](../validation/task/phase4_retained_work_v1/shadow-lock.json)封存后，按[核验记录](../validation/task/phase4_retained_work_v1/audit/start.json)独立回放。两组各 891 步的轨迹与对照一致，18 次图像摘要、关节位置、保护检查输入、定位及判断与上次小视场逐张相同。两个钳子分别至少保留 9、13 个原始接触点，深达 2.5 mm 的双面受压点至少有 2、5 个。最后六个停留窗口全部达标。1.90 秒处仍只有 2/6 个窗口达标。
+
+| 工作位拍摄方法 | 采集耗时中位数 | 完整耗时中位数 | 最大值 | 100 ms 内 |
+|---|---:|---:|---:|---:|
+| 每张切换后恢复 | 67.54 ms | 128.10 ms | 145.14 ms | 0/18 |
+| 每组切换一次 | 33.01 ms | 94.19 ms | 137.12 ms | 13/18 |
+
+[逐张对照](../validation/task/phase4_retained_work_v1/audit/scores.json)中有 17 张加快，配对节省时间的中位数为 32.80 ms。两组首张分别用时 137.12 和 127.76 ms，其中仿真器内渲染分别约 58 和 54 ms，全部 18 张的渲染中位数约 21 ms。其余三次超时分别为 102.74、102.84、112.31 ms，分别伴随较长的初始检查、定位求解或图像渲染。仿真器内部计时只用于诊断，完整计时仍用主机时钟。
+
+**[连续工作位测试未通过](../validation/task/phase4_retained_work_v1/audit/summary.json)**。原要求是每张都在 100 ms 内完成。[回归测试](../scripts/tests/test_phase4_retained_work.py)保留首帧和超时结果，并检验镜头恢复、重复帧和时钟漂移。连续停靠没有交替使用广角和工作位镜头，也没有视觉进刀、闭合或撤回。后续仍须处理首次渲染和后续耗时波动，另行验证切换视角及运动中定位。
 
 ## 无标记开发和验收约束
 
