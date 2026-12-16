@@ -13,7 +13,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调](../validation/task/phase4_first_stage_v2/audit/summary.json)和[加拍广角的复核](../validation/task/phase4_hold_approach_v1/audit/summary.json)均完成 4/4，微调后第一刀静态推演各通过 8/8。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍 0/8，[相机响应对照](../validation/task/phase4_native_balance_v1/summary.json)最高 6/8，均未连续通过。[双钳广角反馈](../validation/task/phase4_hold_approach_v1/hold/summary.json)在 1 mm 近距处缺失 16/16。张刀复核、连续切割和撤回尚待在线验证 |
+| **4.6 开发中** | 如何接回双钳闭环 | [历史四刀独立推演](../validation/task/phase4_visual_projection_v1/summary.json)通过 64/64。[闭刀微调](../validation/task/phase4_first_stage_v2/audit/summary.json)和[加拍广角的复核](../validation/task/phase4_hold_approach_v1/audit/summary.json)均完成 4/4，微调后第一刀静态推演各通过 8/8。[原广角](../validation/task/phase4_triplet_v1/summary.json)切前首拍 0/8，[相机响应对照](../validation/task/phase4_native_balance_v1/summary.json)最高 6/8，均未连续通过。[实时双钳广角反馈](../validation/task/phase4_hold_transport_v1/transport/summary.json)与独立回放一致 32/32，仅 8/32 按时，近距缺失 16/16。[对照诊断](../validation/task/phase4_hold_channels_v1/summary.json)指出近距彩色图可复现偏差。张刀复核、连续切割和撤回尚待在线验证 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -1759,6 +1759,32 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 [55 组均未通过](../validation/task/phase4_hold_rays_v1/summary.json)。最好的设置能保留四次入口和四次入口复拍，但在 1 mm 附近，所有设置均未得到一次有效的双钳测量。第 14 列在每组 64 个近距位置中最多仅 1 个通过一致性检查。原广角切前参考最多取得 6/8，后续没有一次取得合格的切口进度。共完成 1,540 次双钳判读、486 次切口判读，最慢 99.68 ms 以内，不含相机采集。
 
 [判读和独立评分](../scripts/analysis/phase4_hold_rays.py)逐组保留[原始分母与首次拒读](../validation/task/phase4_hold_rays_v1/scores.json)。[测试](../scripts/tests/test_phase4_hold_rays.py)检查原视角逐像素复现、深度投影、无效点及两路判定必须采用同一设置。此结果只排除了已试过的视线变换，不能推断真正改变相机位置后的效果。
+
+### 在仿真停点实时复查双钳
+
+[四组新运行](../config/task/phase4_hold_transport_v1.json)复用原有四个开发工况，改变深度噪声种子。无标记试片、无定位球、剪刀禁用。每个指定停点先做广角双钳测量，再做原来的闭刀工作位定位。广角只记录，第一次拒读或超时后不再累计成功。工作位控制器独立负责闭刀动作。两个时钟分别报告，均不代表一次完整切割循环。
+
+[相机本机传输](../scripts/analysis/verify_phase4_hold_camera.py)在两种分辨率下分别通过了[逐字节检查和四个异常包测试](../validation/task/phase4_hold_transport_v1/build/summary.json)。[镜头程序](../scripts/task/phase4_hold_shutter.lua)在同一相机上拍摄一次广角后恢复原设置，保持仿真时间不变。[现场判读进程](../scripts/learn/phase4_hold_session.py)只接收原彩色图和带噪深度的中心区域及焦距。只有参考图像素完全相同才复用其推理结果。[运行程序](../scripts/task/run_phase4_hold_transport.py)记录广角采集开始至判读和时刻复查结束的完整时间。
+
+- [闭刀运动](../validation/task/phase4_hold_transport_v1/audit/summary.json)完成 4/4。36 次工作位读数均按时并通过复核，最慢 171.08 ms。四组共 828 个监测步，双钳各自始终保留至少 9 和 10 个相同接触点。两侧最深咬入点的深度下限分别约 2.72 和 3.63 mm，满足 2.5 mm 要求。微调后 8 次第一刀静态推演均通过，没有张刀或实际切割。
+- [现场广角](../validation/task/phase4_hold_transport_v1/transport/summary.json)与[不复用参考结果的独立回放](../validation/task/phase4_hold_transport_v1/hold/summary.json)逐项一致 32/32。5 mm 入口和复拍各有 4/4 读数在范围内，但计入现场时限后仅 2 组通过入口，1 组通过复拍。1 mm 附近 16/16 缺失，退回时 4/4 重新可读，不恢复此前已经中断的记录。
+- **现场时限未通过**。完整读数 8/32 在 200 ms 内，中位数 212.69 ms，最大值 271.52 ms。采集中位数 160.43 ms，判读中位数 50.84 ms。镜头渲染和传输的中位数分别为 35 和 8 ms。按[逐次记录](../validation/task/phase4_hold_transport_v1/transport/scores.json)扣除镜头准备、渲染、传输和恢复，剩余采集中位数仍有 108.69 ms，含状态核查、调用往返、噪声与图像处理。尚未测出各项占比。
+
+[复核程序](../scripts/analysis/phase4_hold_transport_audit.py)沿用原机械与光学评分，再比较现场完整时钟和所有测量结果。[测试](../scripts/tests/test_phase4_hold_transport.py)覆盖镜头恢复、失效后停止、参考图不匹配、错帧和超时。原始数据留在 F 盘。该组开发结果未增加独立工况，不授予动作权限。
+
+### 近距位置偏差更受彩色图还是深度图影响
+
+[诊断方案](../validation/task/phase4_hold_channels_v1/start.json)沿用之前四条轨迹。每条取 5 mm 入口复拍，分别与四张近距照片对照。原入口参考保持不变。先复现两张原图的所有坐标和判读，再检查四种合成输入。以下为第 14 列的 64 个位置，距离单位为像素，取中位数。“变化区”指两图深度差大于 3 mm 或有效性变化的区域，占 512 × 512 画面约 2.4%。其余像素保持入口复拍值。
+
+| 换入的近距内容 | 距近距原图预测 | 距入口复拍预测 | 单帧与跟踪相差超过 4 像素 |
+|---|---:|---:|---:|
+| 原图全部 | 0 | 8.052 | 64/64 |
+| 仅彩色 | 0.111 | 8.031 | 64/64 |
+| 仅深度及有效性 | 8.110 | 0.062 | 0/64 |
+| 仅变化区的彩色和深度 | 0.245 | 7.831 | 64/64 |
+| 仅变化区外的彩色和深度 | 8.025 | 0.065 | 0/64 |
+
+[结果](../validation/task/phase4_hold_channels_v1/summary.json)表明，近距单帧预测对彩色外观非常敏感，差异集中在深度发生明显变化的区域。这两组互补对照尚未区分前景移入和背景露出，也不能把变化区直接等同于剪刀。距离比较针对原图预测，不代表物理真值。合成图可能不符合实际成像，任何结果均不能作为有效抓持证据。[诊断程序](../scripts/analysis/phase4_hold_channels.py)与[测试](../scripts/tests/test_phase4_hold_channels.py)独立于现场控制器。
 
 ## 无标记开发和验收约束
 
