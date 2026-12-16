@@ -54,6 +54,20 @@ class Qualified(unittest.TestCase):
             for arm in ('psm1','psm3'):
                 self.assertGreaterEqual(mech['minima'][field][arm],bound)
 
+    def test_independent_reconstruction_is_bound_to_the_published_summary(self):
+        audit = result.read(result.HOME/'reconciliation.json')
+        self.assertEqual(audit['receipt'],result.RECEIPT)
+        self.assertEqual(audit['schedule'],result.PIN)
+        self.assertEqual(audit['verifier'],result.sha(Path(result.__file__)))
+        self.assertEqual(audit['rebuild'],result.sha(Path(result.original.__file__)))
+        self.assertEqual(audit['archives'],2*audit['families'])
+        self.assertEqual(audit['reviews'],5*audit['episodes'])
+        self.assertEqual(audit['bound_probabilities'],8*audit['episodes'])
+        self.assertEqual(audit['status'],self.r['status'])
+        self.assertTrue(audit['qualification'])
+        self.assertFalse(audit['online'] or audit['motion_authority'])
+
+
     def test_gate_requires_completed_audit_and_unchanged_schedule(self):
         events = [dict(part='qualification',time_ns=i,action=action,phase=phase,schedule=result.PIN)
                   for i,(action,phase) in enumerate((a,p) for a in ('verify','acquire','predict','audit')

@@ -78,6 +78,39 @@ class Audit(unittest.TestCase):
         self.assertFalse(result['online_control'] or result['qualification'] or result['motion_authority'])
 
 
+    def test_live_grasp_and_geometry_do_not_override_the_clock(self):
+        home = trial.HOME
+        audit = home/'audit'
+        result = trial.read(audit/'summary.json')
+        lock = trial.read(home/'shadow-lock.json')
+        self.assertEqual(trial.sha(audit/'summary.json'),'0f73114b62d202da7bfbc96e48cd0b7af898a7716d37b9b62b463d966bdea685')
+        self.assertEqual(trial.sha(home/'start.json'),lock['start'])
+        self.assertEqual(trial.sha(home/'finish.json'),lock['capture'])
+        self.assertEqual(trial.sha(home/'shadow-lock.json'),trial.read(audit/'start.json')['lock'])
+        self.assertEqual(trial.sha(audit/'start.json'),result['start'])
+        self.assertEqual(trial.sha(audit/'scores.json'),result['scores'])
+        self.assertEqual(trial.read(home/'start.json')['protocol'],trial.read(trial.SPEC))
+        data = trial.read(audit/'scores.json')
+        old = trial.read(trial.BASELINE/'scores.json')
+        metrics = review.summarize(data,old,trial.read(home.parent/trial.bench.ID/'summary.json')['passed'])
+        self.assertTrue(all(result[k] == v for k,v in metrics.items()))
+        self.assertTrue(result['settled'] and result['equivalent'])
+        self.assertEqual((result['matched'],result['spatial'],result['replayed']),(18,18,18))
+        self.assertEqual(result['windows']['38']['continuous'],2)
+        self.assertEqual(result['windows']['160']['continuous'],6)
+        self.assertFalse(result['timely'] or result['passed'] or result['motion_authority'])
+        self.assertEqual(result['status'],'FAIL')
+        self.assertEqual(result['clocks']['total']['within_100'],0)
+        self.assertEqual(result['clocks']['total']['within_200'],18)
+        for item in data.values():
+            for obs,row in zip(item['measurements'],item['rows'],strict=True):
+                ticks = (obs['host_ns']['total']+49_999_999)//50_000_000
+                self.assertEqual(len(row['errors_mm']),32)
+                worst = max(row['errors_mm'][:16+ticks])
+                self.assertEqual(row['horizons']['continuous_mm'],worst)
+                self.assertEqual(row['horizons']['continuous'],row['ok'] and worst < .05)
+
+
     def test_live_qualification_blocks_both_entry_points_before_loading(self):
         with (patch.object(trial.bench,'supervisor',side_effect=ValueError('still active')) as gate,
               patch.object(trial,'read',side_effect=AssertionError('opened a file too early'))):
