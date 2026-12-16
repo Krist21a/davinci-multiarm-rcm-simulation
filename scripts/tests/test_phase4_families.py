@@ -29,7 +29,7 @@ class Families(unittest.TestCase):
         self.assertIn((4149520, 4150032), reservations)
         with self.assertRaisesRegex(ValueError, 'reused seed'):
             dev.validate(dev.matrix(previous), old, reservations, previous)
-        seeds, spans, prior, sources = ledger.inventory()
+        seeds, spans, prior, sources = ledger.reconcile(ledger.read(ledger.LEDGER),dev.inventory())
         self.assertEqual((prior, sources), (previous, files))
         expected = [(4149100, 8), (4149300, 8), (4149400, 4),
                     (4149500, 1), (4149510, 1), (4149520, 2)]
@@ -41,9 +41,32 @@ class Families(unittest.TestCase):
                 reservations.remove((base, base+512))
             reservations.append((base, base+n))
         self.assertCountEqual(spans, reservations)
+        seeds, spans, prior, sources = ledger.inventory()
+        reservations.remove((4149640,4150152))
+        reservations.append((4149640,4149680))
+        self.assertCountEqual(spans,reservations)
+        self.assertEqual(seeds,old | occupied | set(range(4149640,4149680)))
+        self.assertEqual((prior,sources),(previous,files))
         for a, b in [(dev.BASE-1, dev.BASE+1), (dev.BASE+767, dev.BASE+768)]:
             with self.assertRaisesRegex(ValueError, 'reused seed'):
                 dev.validate(dev.matrix(prior), seeds, spans+[(a, b)], prior)
+
+    def test_shutter_pairs_cannot_erase_overlaps_or_change_the_draws(self):
+        earlier = ledger.reconcile(ledger.read(ledger.LEDGER),dev.inventory())
+        seeds,spans,prior,files = earlier
+        rows = ledger.read(dev.ROOT/'validation/task/phase4_camera_shutter_v1/pairs.json')
+        for change in (lambda r:r.pop(),lambda r:r[1].update(seed=r[0]['seed']),
+                       lambda r:r[-1].update(role='work'),
+                       lambda r:r[3]['readings']['mapped'].update(rng='changed')):
+            different = deepcopy(rows)
+            change(different)
+            with self.assertRaises(ValueError):
+                ledger.shutter_seeds(earlier,different)
+        for span in ((4149640,4150152),(4149679,4149680),(4149639,4149641)):
+            with self.assertRaises(ValueError):
+                ledger.shutter_seeds((seeds,spans+[span],prior,files),rows)
+        with self.assertRaises(ValueError):
+            ledger.shutter_seeds((seeds|{4149679},spans,prior,files),rows)
 
     def test_bad_certificates_and_competing_reservations_still_fail(self):
         registry = dev.inventory()

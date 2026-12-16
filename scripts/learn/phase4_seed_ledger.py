@@ -96,12 +96,48 @@ def reconcile(entries, prior):
     return seeds | occupied, spans, preloads, files
 
 
+def shutter_seeds(prior, rows):
+    """Resolve the default reservation only for the completed, digest-bound shutter comparison."""
+    seeds, spans, preloads, files = prior
+    spans = list(spans)
+    home = ROOT/'validation/task/phase4_camera_shutter_v1'
+    spec = 'config/task/phase4_camera_shutter_v1.json'
+    program = 'scripts/task/run_phase4_camera_shutter.py'
+    start = read(home/'start.json')
+    result = read(home/'summary.json')
+    plan = read(ROOT/spec)
+    require(digest(home/'summary.json') == 'aa7df41ab9ce4b80ce1ed089fe6a1d7d59fa40d4d57307ecf72fecb6eff46ff1'
+            and result['start'] == digest(home/'start.json')
+            and result['pairs_sha256'] == digest(home/'pairs.json')
+            and start['sources'][spec] == files[spec] == digest(ROOT/spec)
+            and start['sources'][program] == digest(ROOT/program)
+            and start['protocol'] == plan and 'n' not in plan, 'changed shutter registration')
+    base = plan['seed_base']
+    n = plan['positions']*2
+    default = (base,base+512)
+    require(n == result['pairs'] == len(rows) == 40 and result['exposures'] == 2*n
+            and base in seeds and spans.count(default) == 1,'incomplete shutter reservation')
+    spans.remove(default)
+    for i,row in enumerate(rows):
+        readings = row['readings']
+        require(type(row['seed']) is int and row['seed'] == base+i and row['index'] == i//2
+                and row['role'] == ('work','review')[i%2] and row['bytes_equal'] is True
+                and set(readings) == {'shutter','mapped'}
+                and readings['shutter']['rng'] == readings['mapped']['rng'],
+                'missing, changed or reused shutter seed')
+    occupied = set(range(base,base+n))
+    require(rows == read(home/'pairs.json') and not (occupied-{base}) & seeds
+            and all(hi <= base or lo >= base+n for lo,hi in spans),'overlapping shutter reservation')
+    return seeds | occupied, spans+[(base,base+n)], preloads, files
+
+
 def inventory(raw=None):
     require(digest(LEDGER) == PIN, 'ledger changed')
     entries = read(LEDGER)
     if raw is not None:
         require(evidence(raw) == entries, 'archived seeds differ')
-    return reconcile(entries, legacy.inventory())
+    records = read(ROOT/'validation/task/phase4_camera_shutter_v1/pairs.json')
+    return shutter_seeds(reconcile(entries, legacy.inventory()),records)
 
 
 if __name__ == '__main__':
