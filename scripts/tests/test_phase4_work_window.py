@@ -31,6 +31,60 @@ def fixture():
 
 
 class OpticalWindow(unittest.TestCase):
+    def test_live_bindings_and_failed_deadline(self):
+        folder = trial.HOME
+        result = read(folder/'audit/summary.json')
+        post = read(folder/'audit/start.json')
+        lock = read(folder/'shadow-lock.json')
+        self.assertEqual(sha(folder/'audit/summary.json'),'f1abb5779823cc1ac479b94a23ecdafd4284d00e6f4600eedf89d80db71359c2')
+        self.assertEqual(sha(folder/'start.json'),lock['start'])
+        self.assertEqual(sha(folder/'finish.json'),lock['capture'])
+        self.assertEqual(sha(folder/'shadow-lock.json'),post['lock'])
+        self.assertEqual(sha(folder/'build/summary.json'),post['build'])
+        self.assertEqual(sha(folder/'build/start.json'),read(folder/'build/summary.json')['start'])
+        self.assertEqual(read(folder/'start.json')['module'],read(folder/'build/summary.json')['binary'])
+        self.assertEqual(sha(Path(audit.__file__)),post['analysis'])
+        self.assertEqual(sha(Path(audit.replay.__file__)),post['replay'])
+        self.assertEqual(sha(folder/'audit/start.json'),result['start'])
+        self.assertEqual(sha(folder/'audit/scores.json'),result['scores'])
+        self.assertEqual(sha(audit.BASE/'summary.json'),post['control'])
+        self.assertEqual(read(folder/'start.json')['protocol'],read(trial.SPEC))
+        for name,pin in read(folder/'start.json')['sources'].items():
+            self.assertEqual(sha(ROOT/name),pin,name)
+        control = read(audit.BASE/'scores.json')
+        rebuilt = audit.summarize(read(folder/'audit/scores.json'),control)
+        self.assertTrue(all(result[k] == v for k,v in rebuilt.items()))
+        self.assertTrue(result['settled'] and result['matched_trajectory_and_rays'])
+        self.assertEqual([result[k] for k in ('matched_window','spatial','replayed','host_faster')],[18]*4)
+        self.assertEqual(result['windows']['160']['continuous'],6)
+        self.assertEqual(result['clocks']['total']['within_100'],0)
+        self.assertEqual(result['clocks']['total']['within_200'],18)
+        self.assertFalse(result['passed'] or result['timely'] or result['motion_authority'])
+
+    def test_discontinuity_does_not_hide_a_large_depth_lookup(self):
+        import phase4_window_rays as rays
+        d = trial.HOME/'diagnostics'
+        start,result,rows = (read(d/name) for name in ('start.json','summary.json','rays.json'))
+        self.assertEqual(sha(d/'summary.json'),'b3cea7fd4638665914af3bf340d4703f39e80bb64725d007ea905090b00f278f')
+        self.assertEqual(sha(d/'start.json'),result['first'])
+        self.assertEqual(sha(d/'rays.json'),result['results'])
+        self.assertEqual(sha(Path(rays.__file__)),start['source'])
+        self.assertEqual(sha(trial.HOME/'audit/summary.json'),start['summary'])
+        self.assertEqual([(r['slot'],r['key']) for r in rows],[(s,k) for s in audit.SLOTS for k in audit.KEYS])
+        self.assertEqual(sum(r['depth_or_mask_queried'] for r in rows),0)
+        self.assertTrue(all(r['depth_samples'] > 0 and r['max_queried_mm'] < .01 for r in rows))
+        severe = [v for row in rows for v in row['above_1mm']]
+        self.assertEqual(len(severe),3)
+        self.assertTrue(all((v['x'],v['y']) == (927,240) and not v['queried']
+                            and v['span_mm'] > 137 and v['delta_mm'] > 137 for v in severe))
+        self.assertEqual(max(r['pose_delta_mm'] for r in rows),result['max_pose_delta_mm'])
+        z = np.ones(window.SHAPE,np.float32)
+        z.flags.writeable = False
+        tracked = rays.Tracked(z)
+        tracked[240,927]
+        self.assertTrue(tracked.accessed[64,543])
+        self.assertEqual(tracked.accessed.sum(),1)
+
     def test_physical_rays_and_principal_point(self):
         p = read(trial.SPEC)
         self.assertEqual(sha(trial.SPEC),trial.PIN)
