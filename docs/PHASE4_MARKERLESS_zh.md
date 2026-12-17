@@ -1,8 +1,8 @@
 # Phase 4 · 无标记视觉与双钳协同切割
 
-2026 年 12 月 13 日启动。**截至 12 月 17 日，第三轮独立资格评估通过。4.6 最近一批无标记仿真四档均完成自主首刀，切后复核通过 3/4，相机往返按时 0/8。第二刀尚未放行。** 第三轮 1,200 个半切全部识别并拦截，400 个全断全部识别，其中 395 个满足终点候选条件。前两轮资格评估均未通过，弦长方案有 6 次半切拒读，中线方案有 1 次，两轮均未误放行。
+2026 年 12 月 13 日启动。**截至 12 月 17 日，第三轮独立资格评估通过。4.6 最近一批三种导轨档均完成自主首刀和切后复核，无导轨档在切前停止，相机往返按时 0/7。第二刀尚未放行。** 第三轮 1,200 个半切全部识别并拦截，400 个全断全部识别，其中 395 个满足终点候选条件。前两轮资格评估均未通过，弦长方案有 6 次半切拒读，中线方案有 1 次，两轮均未误放行。
 
-[接入切前局部深度估计的四档仿真](../validation/task/phase4_surface_review_v1/audit/summary.json)使用无印记试片，剪刀定位球已移除。所有首刀均只切开中央前三行。0.1 mm 导轨档切后广角和窄角的复核值相差 1.056 mm，超过 0.80 mm 上限，流程停止。相机往返耗时 262.52 至 370.31 ms，均超过 200 ms 时限。[上一批首刀仿真](../validation/task/phase4_route_review_v1/audit/summary.json)的无导轨档曾在切前拒读。两批噪声不同。尚未完成双钳视觉反馈、连续切割、终点判停和撤回。任务对象为非解剖 PBD 仿真试片。
+[两路判读更新后的四档仿真](../validation/task/phase4_paired_optics_v1/audit/summary.json)使用无印记试片，剪刀定位球已移除。三种导轨档均只切开中央前三行。无导轨档的广角入口有一个深度读数比预期远 90.36 mm，未能确认完整参考。7 次相机往返耗时 280.29 至 329.75 ms，超过 200 ms 时限。[上一批首刀仿真](../validation/task/phase4_surface_review_v1/audit/summary.json)四档均切开前三行，0.1 mm 档因两路读数不一致停止。两批使用不同噪声。尚未完成双钳视觉反馈、连续切割、终点判停和撤回。任务对象为非解剖 PBD 仿真试片。
 
 [Phase 3](PHASE3_CLOSED_LOOP_zh.md) 的双钳抓持、牵拉反馈和独立核验可作为对照。原来的视觉判据依赖印记，四次有标记成功不计入任何无标记分母。以下为开发计划，具体采集、留出评估和放行各按单独协议执行。[已有 Q 路线](S2C_Q_PLAN.md)、原始结构判定和签署状态保持不变。
 
@@ -15,7 +15,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [串行复核](../validation/task/phase4_first_review_v2/audit/summary.json)完成首刀与退回 4/4，[首批并行复核](../validation/task/phase4_review_pipeline_v1/audit/summary.json)为 3/4，[局部深度拟合批次](../validation/task/phase4_span_live_v1/audit/summary.json)、[合并读取批次](../validation/task/phase4_station_packet_v1/audit/summary.json)和[双窗口批次](../validation/task/phase4_dual_window_v1/audit/summary.json)均为 4/4。[切后广角取景对齐批次](../validation/task/phase4_aligned_review_v1/audit/summary.json)实际首刀 4/4、切后双视角复核 4/4、原地张刀精测 3/4、往返按时 0/8。[联合标定现场批次](../validation/task/phase4_joint_review_v1/audit/summary.json)与早期训练编号重叠，仅作诊断。[无重叠编号的新批次](../validation/task/phase4_guard_cost_v1/audit/summary.json)首刀和切后复核 4/4，张刀及到位精测各 4/4，往返按时 0/8。[固定分辨率批次](../validation/task/phase4_resident_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[局部取景校正批次](../validation/task/phase4_canonical_review_v1/audit/summary.json)首刀和切后复核各 4/4，往返按时 0/8。[接入相机运动筛选后](../validation/task/phase4_route_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[加入切前局部深度估计后](../validation/task/phase4_surface_review_v1/audit/summary.json)首刀 4/4、复核 3/4、往返按时 0/8。仍需双钳视觉反馈、连续切割、停刀和撤回 |
+| **4.6 开发中** | 如何接回双钳闭环 | [串行复核](../validation/task/phase4_first_review_v2/audit/summary.json)完成首刀与退回 4/4，[首批并行复核](../validation/task/phase4_review_pipeline_v1/audit/summary.json)为 3/4，[局部深度拟合批次](../validation/task/phase4_span_live_v1/audit/summary.json)、[合并读取批次](../validation/task/phase4_station_packet_v1/audit/summary.json)和[双窗口批次](../validation/task/phase4_dual_window_v1/audit/summary.json)均为 4/4。[切后广角取景对齐批次](../validation/task/phase4_aligned_review_v1/audit/summary.json)实际首刀 4/4、切后双视角复核 4/4、原地张刀精测 3/4、往返按时 0/8。[联合标定现场批次](../validation/task/phase4_joint_review_v1/audit/summary.json)与早期训练编号重叠，仅作诊断。[无重叠编号的新批次](../validation/task/phase4_guard_cost_v1/audit/summary.json)首刀和切后复核 4/4，张刀及到位精测各 4/4，往返按时 0/8。[固定分辨率批次](../validation/task/phase4_resident_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[局部取景校正批次](../validation/task/phase4_canonical_review_v1/audit/summary.json)首刀和切后复核各 4/4，往返按时 0/8。[接入相机运动筛选后](../validation/task/phase4_route_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[加入切前局部深度估计后](../validation/task/phase4_surface_review_v1/audit/summary.json)首刀 4/4、复核 3/4、往返按时 0/8。[两路判读更新后](../validation/task/phase4_paired_optics_v1/audit/summary.json)首刀和切后复核各 3/4、往返按时 0/7。仍需双钳视觉反馈、连续切割、停刀和撤回 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -2871,6 +2871,59 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 | 读图超时或推理错误 | 0/173，最慢 127.33 ms |
 
 [逐图结果](../validation/task/phase4_vertical_tie_v1/scores.json)和[测试](../scripts/tests/test_phase4_vertical_tie.py)可复核等距位置、图像边界、时间及所有回合。已知冲突帧参与了方案选择，原仿真仍计为拒绝。还需用新噪声验证，未据此开放第二刀或撤回。
+
+### 广角等距取景和窄角并行判读的现场验证
+
+[四档登记](../config/task/phase4_paired_optics_v1.json)使用 4241020 至 4241023 的新噪声。先做[停止状态的安装核对](../validation/task/phase4_paired_optics_v1_install/check.json)，再由[同一程序](../scripts/task/run_phase4_paired_optics.py)执行首刀仿真、独立重放和结构评分。保留每档第一次结果，没有补拍或补刀。
+
+| [实际结果](../validation/task/phase4_paired_optics_v1/audit/scores.json) | 广角切后估计 mm | 切前往返 ms | 切后往返 ms | 结果 |
+|---|---:|---:|---:|---|
+| 0.5 mm | 2.984 | 329.75 | 291.50 | 首刀和复核完成 |
+| 0.1 mm | 3.206 | 316.49 | 321.03 | 首刀和复核完成 |
+| 1.5 mm | 3.011 | 311.78 | 280.29 | 首刀和复核完成 |
+| 无导轨 | 无 | 311.53 | 无 | 切前拒读，无张刀或闭合 |
+
+[独立评分](../validation/task/phase4_paired_optics_v1/audit/summary.json)核对了 891 个支撑步、27 次闭刀观测、3 次原地张刀和 3 次进刀到位。各档两把牵拉钳的最深接触均超过 2.5 mm。三个实际切口都只断开前三行的 6 条目标连接，原路闭刀退回共 9 段，无新增损伤。7 组双路判断与现场一致。0.1 mm 档这次复核通过，两批使用不同的噪声，未隔离每项改动的影响。
+
+窄角判读中位耗时由上一批的 31.87 ms 降至 21.04 ms。完整往返中位耗时为 311.78 ms，7 次均超时。其中相机控制器、渲染、其他曝光处理和站位读取的各自中位耗时为 79.61、76.00、36.86 和 34.62 ms。两批完整往返次数不同，不能用单项差值代替整体加速效果。[回归测试](../scripts/tests/test_phase4_paired_optics.py)固定两路现场与复算入口、已验证首刀和未切停止。整批未通过。
+
+### 无导轨首个广角采样点再次落在深度突变处
+
+[入口采样复算](../scripts/analysis/phase4_intact_trace.py)比较最近两批共 8 张完整参考图。[只读记录](../scripts/learn/phase4_intact_trace_worker.py)在同一张图、同一次网络输出上比较局部深度估计前后，不改变任何现场决定。[98 个采样位置](../validation/task/phase4_intact_trace_v1/summary.json)中有 14 次深度估计变化，8 次广角决定均与现场一致，两种方法都通过 7 张，失败位置相同。
+
+[失败点](../validation/task/phase4_intact_trace_v1/scores.json)位于无导轨图第一段的起点。投影坐标 (636.568, 473.087) 取整到 (637, 473)，该点深度比预测远 90.360 mm，上、左、右、下四个邻点的偏差分别为 +89.653、−0.052、+90.115、+0.002 mm。中心并非孤立近点，五点颜色不一致且极差超过 2 mm，原深度估计正确保留了实测值。此处与早先固定分辨率批次的拒读像素相同，局部窗口已对齐至 (183, 192)，仍未避免失败。[测试](../scripts/tests/test_phase4_intact_trace.py)核对位置、邻域条件、原始结果和拒读分母。
+
+### 相机控制器内部耗时
+
+[闭刀计时实验](../scripts/task/run_phase4_ecm_profile.py)重放既有四档支撑轨迹，保留原有相机路线、关节求解、碰撞检查和回滚，在每个工况内交替使用原检查和已核验的碰撞筛选。共 32 趟、64 条指令、576 个插值姿态，4 条轨迹合计 828 个支撑步。无拍摄、剪切或新增独立工况。
+
+| [控制器内两条指令的平均耗时](../validation/task/phase4_ecm_profile_v1/summary.json) | 原检查 ms | 筛选后 ms |
+|---|---:|---:|
+| 对象绑定与检查 | 0 | 2.56 |
+| 读取几何并计算包围盒 | 0 | 20.94 |
+| 筛选需检查的物体对 | 0 | 7.44 |
+| 原有直接碰撞检查 | 92.88 | 46.00 |
+| 包含逆运动学在内的其余工作 | 9.13 | 9.75 |
+| 控制器合计 | 102.00 | 86.69 |
+| 主机端实测两条指令合计 | 104.50 | 89.39 |
+
+[分项记录](../validation/task/phase4_ecm_profile_v1/scores.json)每种方案 16 趟。原检查没有独立筛选步骤。控制器时钟以毫秒为单位取样，和主机时钟交叉核对时允许 1.01 ms 的读数差。每条指令都核对 9 组时间戳的顺序和总时长。筛选后的 288 个姿态均从实测矩阵独立核对物体对清单。[测试](../scripts/tests/test_phase4_ecm_profile.py)检查故障回滚、计时重叠、漏记和原始分母。控制器内耗时与主机指令耗时相互包含，均未计入拍摄和完整复核往返。
+
+### 入口投影的首个像素如何选取
+
+[候选判读器](../scripts/learn/phase4_entry_raster_worker.py)只改变完整参考图第一段起点的取整方式。以投影的首个点为起点，朝下一个测量点作方向向量。若通常的最近像素中心在起点前方，沿用原选择。若在后方，在包围投影点的四个像素中心里选择位于前方且距离最近的一个，最大距离仍为半个像素对角线。没有合格点时保持原选择。选点只看二维投影坐标，不看深度、颜色、分类、回合或读数是否能通过。原有深度估计和 2.0 mm 限制、两侧连续性检查、其余中线点及全部切后判断保持不变。
+
+[回放方案](../scripts/analysis/phase4_entry_raster.py)固定 12 批共 48 个开发回合。每轮分别回放已有轨迹和另一批同档完整试片对照，两次从空历史起步。保留 4 次切前停止。44 张真实切后图还分别由原版和新版作为全新参考独立读取并立即丢弃。[选点记录](../scripts/learn/phase4_entry_raster_trace.py)只供回放后核查。
+
+| [开发图回放结果](../validation/task/phase4_entry_raster_v1/summary.json) | 结果 |
+|---|---:|
+| 48 张完整参考在两次回放中均获接纳 | 96/96 |
+| 已有真实首刀获双路确认，广角区间覆盖 3 mm | 44/44 |
+| 未切对照误报进度 | 0/48 |
+| 把真实切后图当新参考时错认完整 | 原版和新版各 0/44 |
+| 读图超时或推理出错 | 0/276，最慢 122.47 ms |
+
+[逐图结果](../validation/task/phase4_entry_raster_v1/scores.json)显示，只有上次无导轨档的首个像素发生改变，从 (637, 473) 变成 (636, 473)。该点的原始深度偏差为 −0.052 mm，整张参考图通过。其余 47 张完整参考没有换点。这张图参与了方案设计，历史拒读与缺少切后图的事实保持原样。[测试](../scripts/tests/test_phase4_entry_raster.py)核对全部实际首点、取整距离、其余点不变以及缺测分母。还没有用新噪声完成仿真验证。
 
 ## 无标记开发和验收约束
 
