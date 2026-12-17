@@ -1,8 +1,8 @@
 # Phase 4 · 无标记视觉与双钳协同切割
 
-2026 年 12 月 13 日启动。**截至 12 月 17 日，第三轮独立资格评估通过，4.6 最近一批三种导轨档均完成自主首刀、闭刀退回和切后复核，无导轨档在切前拒读，7 次相机往返全部超时，第二刀尚未放行。** 第三轮 1,200 个半切全部识别并拦截，400 个全断全部识别，其中 395 个满足终点候选条件。前两轮资格评估均未通过，弦长方案有 6 次半切拒读，中线方案有 1 次，两轮均未误放行。
+2026 年 12 月 13 日启动。**截至 12 月 17 日，第三轮独立资格评估通过。4.6 最近一批无标记仿真四档均完成自主首刀，切后复核通过 3/4，相机往返按时 0/8。第二刀尚未放行。** 第三轮 1,200 个半切全部识别并拦截，400 个全断全部识别，其中 395 个满足终点候选条件。前两轮资格评估均未通过，弦长方案有 6 次半切拒读，中线方案有 1 次，两轮均未误放行。
 
-[接入内窥镜碰撞筛选的四档复测](../validation/task/phase4_route_review_v1/audit/summary.json)中，试片没有印记，剪刀定位球已移除。三种导轨档都只切开中央前三行。无导轨档的窄角判断试片完整，广角有一个采样点的深度偏差为 2.068 mm，超过 2.0 mm 上限，因而在进刀前停止。相机往返耗时 288.07 至 375.30 ms，超过 200 ms 时限。[前一批首刀仿真](../validation/task/phase4_canonical_review_v1/audit/summary.json)四档均切开前三行，往返按时 0/8。两批使用不同噪声。尚未完成双钳视觉反馈、连续切割、终点判停和撤回。任务对象为非解剖 PBD 仿真试片。
+[接入切前局部深度估计的四档仿真](../validation/task/phase4_surface_review_v1/audit/summary.json)使用无印记试片，剪刀定位球已移除。所有首刀均只切开中央前三行。0.1 mm 导轨档切后广角和窄角的复核值相差 1.056 mm，超过 0.80 mm 上限，流程停止。相机往返耗时 262.52 至 370.31 ms，均超过 200 ms 时限。[上一批首刀仿真](../validation/task/phase4_route_review_v1/audit/summary.json)的无导轨档曾在切前拒读。两批噪声不同。尚未完成双钳视觉反馈、连续切割、终点判停和撤回。任务对象为非解剖 PBD 仿真试片。
 
 [Phase 3](PHASE3_CLOSED_LOOP_zh.md) 的双钳抓持、牵拉反馈和独立核验可作为对照。原来的视觉判据依赖印记，四次有标记成功不计入任何无标记分母。以下为开发计划，具体采集、留出评估和放行各按单独协议执行。[已有 Q 路线](S2C_Q_PLAN.md)、原始结构判定和签署状态保持不变。
 
@@ -15,7 +15,7 @@
 | **4.3 已完成** | 实际视角能否辨别残留连接 | 四档各有一组实测半切与全断，第二版工作视角在八条新轨迹上达到预设标准。仍需新工况验证和在线闭环 |
 | **4.4 窄角开发指标通过** | 判据能否在新的机械工况中复现 | 独立 32 个机械工况族，四档各 32 对合格终态。整组读图结果锁定后执行结构评分。见下文的日志暴露说明。原广角 Q3 仍未通过 |
 | **4.5 投影距离法通过** | 能否在新工况中识别半切并拦截撤回 | [第三轮独立资格评估](../validation/task/phase4_projected_qualification_v3/summary.json)四档均通过。每档 300 个半切零漏判，100 个全断全部识别，96 至 100 个获得候选。两个中断批次均不计入 |
-| **4.6 开发中** | 如何接回双钳闭环 | [串行复核](../validation/task/phase4_first_review_v2/audit/summary.json)完成首刀与退回 4/4，[首批并行复核](../validation/task/phase4_review_pipeline_v1/audit/summary.json)为 3/4，[局部深度拟合批次](../validation/task/phase4_span_live_v1/audit/summary.json)、[合并读取批次](../validation/task/phase4_station_packet_v1/audit/summary.json)和[双窗口批次](../validation/task/phase4_dual_window_v1/audit/summary.json)均为 4/4。[切后广角取景对齐批次](../validation/task/phase4_aligned_review_v1/audit/summary.json)实际首刀 4/4、切后双视角复核 4/4、原地张刀精测 3/4、往返按时 0/8。[联合标定现场批次](../validation/task/phase4_joint_review_v1/audit/summary.json)与早期训练编号重叠，仅作诊断。[无重叠编号的新批次](../validation/task/phase4_guard_cost_v1/audit/summary.json)首刀和切后复核 4/4，张刀及到位精测各 4/4，往返按时 0/8。[固定分辨率批次](../validation/task/phase4_resident_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[局部取景校正批次](../validation/task/phase4_canonical_review_v1/audit/summary.json)首刀和切后复核各 4/4，往返按时 0/8。[接入相机运动筛选后](../validation/task/phase4_route_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。仍需双钳视觉反馈、连续切割、停刀和撤回 |
+| **4.6 开发中** | 如何接回双钳闭环 | [串行复核](../validation/task/phase4_first_review_v2/audit/summary.json)完成首刀与退回 4/4，[首批并行复核](../validation/task/phase4_review_pipeline_v1/audit/summary.json)为 3/4，[局部深度拟合批次](../validation/task/phase4_span_live_v1/audit/summary.json)、[合并读取批次](../validation/task/phase4_station_packet_v1/audit/summary.json)和[双窗口批次](../validation/task/phase4_dual_window_v1/audit/summary.json)均为 4/4。[切后广角取景对齐批次](../validation/task/phase4_aligned_review_v1/audit/summary.json)实际首刀 4/4、切后双视角复核 4/4、原地张刀精测 3/4、往返按时 0/8。[联合标定现场批次](../validation/task/phase4_joint_review_v1/audit/summary.json)与早期训练编号重叠，仅作诊断。[无重叠编号的新批次](../validation/task/phase4_guard_cost_v1/audit/summary.json)首刀和切后复核 4/4，张刀及到位精测各 4/4，往返按时 0/8。[固定分辨率批次](../validation/task/phase4_resident_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[局部取景校正批次](../validation/task/phase4_canonical_review_v1/audit/summary.json)首刀和切后复核各 4/4，往返按时 0/8。[接入相机运动筛选后](../validation/task/phase4_route_review_v1/audit/summary.json)首刀和切后复核各 3/4，往返按时 0/7。[加入切前局部深度估计后](../validation/task/phase4_surface_review_v1/audit/summary.json)首刀 4/4、复核 3/4、往返按时 0/8。仍需双钳视觉反馈、连续切割、停刀和撤回 |
 | 4.7 | 遇到扰动能否稳定完成 | Q6 的 10 种工况共 20 条开发轨迹，至少 16 条独立核验完成、每种至少 1 条完成，全部扰动按计划发生，零错误停刀和越界。通过后再按 Q7 独立新批次验收，不补跑或挑选结果 |
 
 ## 4.1 已确认的起点
@@ -2817,6 +2817,36 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\restore.ps1
 | 231 次处理超时 | 0，最慢 115.32 ms |
 
 [逐次结果](../validation/task/phase4_surface_reference_v1/scores.json)中，上次无导轨拒读图在两次回放都判为完整。该次原仿真仍保留切前停止结论。两版广角对真实切后图作初始参考时都返回未知，均未提交参考。[测试](../scripts/tests/test_phase4_surface_reference.py)检查无效深度、间隙、孤立近点、最大修正、处理范围和原始分母。开发集参与了问题定位，尚不能据此推断新噪声下的成功率。该试验只测读图，不包括相机完整往返，也未新增机械工况。
+
+### 四档首刀和切后复核的新结果
+
+[预先登记的方案](../config/task/phase4_surface_review_v1.json)只改了广角完整参考帧的局部深度估计。[现场程序](../scripts/task/run_phase4_surface_review.py)在四个既有 P1 工况上分别使用 4241016 至 4241019 的噪声。原始记录封存后独立重放图像，再核查切口和抓持。四档全部保留，没有补拍或补剪。试片没有人工印记，剪刀没有定位球。
+
+| [四档实测](../validation/task/phase4_surface_review_v1/audit/scores.json) | 两把牵拉钳的最深接触 mm | 广角估计 mm | 窄角区间中点 mm | 切前 / 切后相机往返 ms | 切后判读 |
+|---|---|---:|---:|---|---|
+| 0.5 mm | 2.731 / 3.645 | 2.984 | 3.147 | 357.29 / 281.20 | 通过 |
+| 0.1 mm | 2.720 / 3.632 | 3.704 | 2.648 | 351.53 / 319.88 | 拒绝 |
+| 1.5 mm | 2.734 / 3.646 | 3.011 | 3.211 | 370.31 / 262.52 | 通过 |
+| 无导轨 | 2.734 / 3.646 | 3.011 | 3.152 | 325.29 / 303.72 | 通过 |
+
+[独立核验](../validation/task/phase4_surface_review_v1/audit/summary.json)确认 996 个支撑步、32 次闭刀观测、4 次原地张刀和 4 次进刀到位。每档只切开前三行的 6 条中央连接，12 段原路闭刀退回没有进一步损伤，8 次停靠观测均通过。两钳接触深度为每档各自的最深值。8 次双路读图都能重现现场结果，包括拒绝。无导轨在新噪声下成功，上一批的拒读保持原样。
+
+0.1 mm 档广角区间为 3.526 至 3.882 mm，未覆盖实际的 3 mm。窄角点估计 2.920 mm，区间为 2.101 至 3.195 mm。[原判据](../scripts/task/phase4_review_veto.py)取窄角区间中点做一致性检查，和广角相差 1.056 mm，超过 0.80 mm 上限。切后与停靠两次工作视角分别为 3.031 和 3.158 mm。保留这次停机和实际首刀记录。
+
+从首次检查到相机返回的中位耗时为 322.58 ms，8 次均超过 200 ms。其中渲染、相机控制、其他曝光处理和窄角判读的各自中位耗时为 90.50、85.25、39.17 和 31.87 ms。中位数分别计算。首刀结构检查通过，整批未通过。[回归测试](../scripts/tests/test_phase4_surface_review.py)固定了来源、安装记录、全部往返、切口和拒绝。当前没有连续进刀或撤回许可。
+
+### 窄角边缘拟合与图像校验并行
+
+[窄角判读器](../scripts/vision/phase4_narrow_overlap.py)在同一张只读图上同时拟合固定边缘和核对图像。历史更新、重复帧检查及决定仍在原线程执行。即使提前拒读或处理出错，也要等边缘计算结束才交还图像缓冲区。[对照程序](../scripts/analysis/phase4_narrow_overlap_replay.py)把相同图像交给两个独立进程，交替安排先后顺序，计入传输和校验时间。
+
+| [回放结果](../validation/task/phase4_narrow_overlap_v1/summary.json) | 张数 | 串行中位耗时 ms | 并行中位耗时 ms | 同图节省的中位值 ms |
+|---|---:|---:|---:|---:|
+| 全部开发图 | 241 | 29.11 | 20.11 | 8.97 |
+| 串行先处理 | 121 | 29.25 | 20.07 | 9.09 |
+| 并行先处理 | 120 | 28.95 | 20.14 | 8.89 |
+| 其中新增开发图 | 46 | 28.69 | 19.59 | 9.03 |
+
+[逐帧记录](../validation/task/phase4_narrow_overlap_v1/scores.json)覆盖原有 195 张和截至相机运动筛选批次新增的 46 张图。两版判读、概率和图像摘要全部与历史记录一致，所有图都加快，482 次处理均按时。新版最慢 30.14 ms。异常帧对照一致。[回归测试](../scripts/tests/test_phase4_narrow_overlap.py)覆盖只读限制、重复输入、异常、图像缓冲区复用和完整分母。这是离线读图耗时，尚未接入上表的相机往返。
 
 ## 无标记开发和验收约束
 
