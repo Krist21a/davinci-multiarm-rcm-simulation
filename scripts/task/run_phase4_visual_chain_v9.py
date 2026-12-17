@@ -1,0 +1,100 @@
+"""Use visual agreement to continue from closed returns to verified withdrawal in disposable P1 simulations."""
+from pathlib import Path
+from hashlib import sha256
+import shutil
+import sys
+from unittest.mock import patch
+
+import run_phase4_visual_chain_v8 as previous
+from run_phase4_second_approach import (ROOT,HOME,DATA,SLOTS,read,sha,emit,check,registry,pilot,bind,
+    sensor,lens,first,sync,KINDS,at,gate,inspect,session,original,bite,arrival,optical,single_session,
+    review,camera,entry,receipt,post_receipt,clocks,statistics,RESIDENT,timing,grade,CLOCKS,parent)
+import phase4_joint_restage as live
+import phase4_joint_restage_replay as study
+
+ID = 'phase4_visual_chain_v9'
+SPEC = ROOT/'config/task'/(ID+'.json')
+PIN = '5ba621da066bb6148d0eb9f278a1f05989bddc8c37a2abafc7509601ead3e312'
+OUT,STAGE = DATA/ID,DATA/(ID+'_stage')
+LUA = OUT/'combined.lua'
+REPORT = OUT/'audit'
+MODE = live.MODE
+
+
+def registration():
+    cfg = read(SPEC)
+    check(sha(SPEC)==PIN and cfg['id']==ID and cfg['seed_base']==4241084 and len(SLOTS)==cfg['n']==4
+          and cfg['inherit']==previous.ID,'changed protocol')
+    batch = previous.registration()
+    check(batch==read(HOME/previous.ID/'registration.json') and
+          parent.ranges.check_registration(SPEC)==batch['explicit_ranges'] and
+          sha(HOME/previous.ID/'chain/summary.json')==cfg['previous']
+          and sha256(live.session.script()).hexdigest()==batch['shutter'],'different preceding trial')
+    sources = batch['acquisition_sources']
+    path = HOME/study.ID
+    start,report = read(path/'start.json'),read(path/'summary.json')
+    check(start==study.registration() and sha(path/'summary.json')==cfg['joint_restage']
+          and cfg['previous']==study.PIN and report['new_cuts']==0
+          and report==dict(study.summarize(read(path/'scores.json')),scores=sha(path/'scores.json'),
+                           lock=sha(path/'lock.json')) and report['passed'] and report['exact']==4 and report['fallback']==1,
+          'different joint restaging comparison')
+    sources.update(start['sources'])
+    for name in ('start','lock','scores','summary'):
+        p = path/(name+'.json')
+        sources[p.relative_to(ROOT).as_posix()] = sha(p)
+    for p in (SPEC,Path(__file__),Path(live.__file__),Path(live.chain.__file__),
+              ROOT/'scripts/task/s2c_optical_fsm_v3_6.py',ROOT/'scripts/learn/s2b_m6a_policy.py',
+              ROOT/'config/learn/markerless_stage2_s2c_v3_7.json',
+              HOME/previous.ID/'chain/summary.json',HOME/previous.ID/'chain/scores.json'):
+        sources[p.relative_to(ROOT).as_posix()] = sha(p)
+    check(all(sha(ROOT/k)==v for k,v in sources.items()),'changed registered source')
+    batch.update(stage=ID,shutter=sha256(live.script()).hexdigest(),
+                 closed_stage=dict(batch['closed_stage'],id=ID,seed_base=cfg['seed_base']),
+                 binding=dict(batch['binding'],id=ID,seed_base=cfg['seed_base'],restage_protocol=cfg))
+    return batch
+
+
+def worker(port,jobs):
+    return live.worker(OUT,LUA,port,jobs)
+
+
+def seal():
+    return live.seal(OUT,LUA)
+
+
+def run(args):
+    check(args.workers==1 and args.out.resolve()==OUT and args.stage_dir.resolve()==STAGE,'wrong directories')
+    if args.predict or args.score:
+        import phase4_chain_restage_audit as audit
+        exp = sys.modules[__name__]
+        if args.predict:
+            audit.predict(exp,args.predict)
+        else:
+            audit.score(exp,args.score)
+        return
+    check(not OUT.exists() and not STAGE.exists() and shutil.disk_usage(DATA).free>5<<30,'fresh F directories')
+    batch = registration()
+    if args.check:
+        check(study.registration()==read(HOME/study.ID/'start.json'),'changed closed repositioning')
+        with patch.multiple(RESIDENT,ID=ID,script=live.script):
+            RESIDENT.installation(args,batch)
+    else:
+        dest = DATA/(ID+'_install')
+        proof = read(dest/'check.json')
+        check(sha(dest/'check.json')==args.collect and proof['exited'] and proof['script']==batch['shutter']
+              and sha(dest/'registration.json')==proof['start'] and read(dest/'registration.json')==batch,
+              'unverified installation')
+        pilot.collect(args,batch,worker)
+        check(read(OUT/'registration.json')==registration(),'changed registration')
+        emit(OUT/'lock.json',seal())
+        print('seal',sha(OUT/'lock.json'),flush=True)
+
+
+if __name__=='__main__':
+    parser = pilot.parser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--check',action='store_true')
+    mode.add_argument('--collect')
+    mode.add_argument('--predict')
+    mode.add_argument('--score')
+    run(parser.parse_args())
