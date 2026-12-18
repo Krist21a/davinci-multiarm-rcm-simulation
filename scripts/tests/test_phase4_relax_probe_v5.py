@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]/p) for p in ('analysis','task','tests','vision','learn')]
 import run_phase4_relax_probe_v5 as exp
+import phase4_relax_refusal_audit as review
 
 
 class PairedPreloadRehearsal(unittest.TestCase):
@@ -57,3 +58,43 @@ class PairedPreloadRehearsal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'route not exercised'):
                 trial.challenge()
             run.assert_called_once()
+
+    def test_no_recovery_credit_for_four_refusals(self):
+        root = exp.HOME/exp.ID
+        out = root/'recovery'
+        self.assertEqual(exp.sha(out/'summary.json'),'ed7d2a5c4ded3294c2ba688ec5c99f009d3746279b0531005b458d7a11f780ef')
+        self.assertEqual(exp.sha(root/'lock.json'),review.RAW)
+        self.assertEqual(exp.sha(out/'lock.json'),review.VISION)
+        for folder in ('audit','continuation','chain','recovery'):
+            self.assertEqual(exp.read(root/folder/'lock.json')['start'],exp.sha(root/folder/'start.json'))
+        self.assertEqual(exp.inputs(),exp.read(root/'registration.json'))
+        self.assertEqual(exp.read(root/'outcomes.json'),dict.fromkeys(exp.SLOTS,'rejected'))
+        rows = exp.read(out/'scores.json')
+        s = exp.read(out/'summary.json')
+        self.assertEqual(s,dict(review.summarize(rows,exp.inputs()),lock=review.VISION,physical=review.RAW,
+            scores=exp.sha(out/'scores.json'),scorer=exp.sha(Path(exp.audit.__file__)),
+            parent=exp.sha(Path(exp.audit.chain.__file__))))
+        self.assertEqual((s['safe'],s['injected'],s['active_requests'],s['complete_cuts']),(4,0,0,0))
+        self.assertEqual(s['unscored_tip_pose'],[[exp.SLOTS[1],'confirm']])
+        self.assertFalse(s['passed'] or s['qualification'])
+        for row in rows.values():
+            self.assertEqual((row['closures'],row['damage']['lost'],row['verified']),(0,0,False))
+        bad = deepcopy(rows)
+        bad[exp.SLOTS[1]]['entry']['confirm']['accurate'] = True
+        with self.assertRaisesRegex(ValueError,'claimed unobserved pose'):
+            review.summarize(bad,exp.inputs())
+
+    def test_last_pose_can_only_be_absent_after_a_stopped_support_check(self):
+        d = dict(observations=dict(reference={},stage={},arrival=dict(q=[0]),
+            confirm=dict(steps=145,q=[0],consumed=True)),scoring_sidecars=dict(arrival={}),
+            hold=dict(arrival={},confirm=dict(timing=dict(functional=False),
+                      reply=dict(current=dict(measurement=dict(action='missing'))))),
+            spent=False,closures=0,released=False)
+        r = dict(passed=False,error='visual support refused at confirm',outcome='rejected',
+                 moves=[dict(closed=True,accepted=True)])
+        self.assertTrue(review.refused(d,r,145))
+        for change in (dict(passed=True),dict(moves=r['moves']*2),dict(error='support alarm')):
+            with self.assertRaisesRegex(ValueError,'missing scoring pose'):
+                review.refused(d,dict(r,**change),145)
+        with self.assertRaisesRegex(ValueError,'missing scoring pose'):
+            review.refused(d,r,146)
