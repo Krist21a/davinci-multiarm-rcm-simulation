@@ -4,7 +4,7 @@
 
 Can an endoscopic image establish that a deformable sheet has been cut far enough? When the view is obstructed or the sheet slackens, does active camera motion or bilateral retraction help the robot finish? This repository provides a CoppeliaSim Edu 4.10 scene, archived observations and a scorer for those questions.
 
-**Markerless development.** In [Phase 4.6, trial 14](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十四版), three of four new runs completed four visually guided strokes, severed exactly 18 central connections, withdrew the closed scissors and released both graspers. Both runs with camera disturbances and the run without a guide completed. The 0.5 mm guide run stopped before the third opening. The sheet had no printed markers and the scissors carried no tracking sphere.
+**Markerless development.** In [Phase 4.6, trial 15](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十五版), all four runs reached row seven, three severed all 18 central connections and two completed closed withdrawal and bilateral release. All 15 executed strokes were exact. The 0.1 mm run stopped at the final optical check after cutting. The run without a guide stopped before stroke four. The sheet had no printed markers and the scissors carried no tracking sphere. [Trial 14](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十四版) remains the baseline with three of four verified completions.
 
 **Marked baseline.** The [Phase 3 nine-row trial](docs/PHASE3_CLOSED_LOOP_zh.md) passed in all four runs across two marked coupon preparations. Both graspers held the sheet during four visually guided cuts. A fresh optical decision authorized closed withdrawal before both graspers released. Fixed and feedback retraction each completed two of two runs.
 
