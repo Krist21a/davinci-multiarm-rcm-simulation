@@ -4,7 +4,7 @@
 
 [第十六版结果](#调镜续切第十六版)共 2,328 步，16 次闭剪全部准确，无偏切。两条偏镜轨迹各自主调镜三次。四条均切断 18 条中央连接，完成闭剪撤回和双钳释放。该结果用于开发，尚待大幅回松、实体遮挡及 Q6、Q7 新批次验证。
 
-4.7 的[第六版回松实验](PHASE4_RESEARCH_COMPARISON_zh.md#第六版回松开发实验与独立核验)中，初始双视角确认由第五版的 1/4 提高到 4/4。两条完成前两刀，四刀全部切准，四条均通过抓持和运动保护。两条计划回松的轨迹均在注入扰动前停止，独立通过为 0/4。第十六版仍是完整流程基线。
+4.7 的[第七版回松实验](PHASE4_RESEARCH_COMPARISON_zh.md#第七版回松开发实验与独立核验)完成四条新轨迹的独立核验。七刀均切准，三条到达第 5 行。两条受扰轨迹首次在当前抓位下完成每侧 1.50 mm 在线回松，均因外侧视觉测量不足而停止。对照通过 1/2，主动恢复通过 0/2。第十六版仍是完整流程基线。
 
 [第十五版独立核验](#调镜续切第十五版)四次第三刀全部准确，三条切断全部 18 条中央连接，0.5 mm 和受扰的 1.5 mm 两条完成闭剪撤回与双钳释放。0.1 mm 受扰试片在切完后停机，无导轨试片停在第四刀前。15 刀均切准。
 
@@ -16,7 +16,7 @@
 
 [第九批独立核验](../validation/task/phase4_visual_chain_v9/chain/summary.json)四条均切到第 7 行，三条准确切到第 9 行并完成全流程。1.5 mm 导轨试片在末刀前停止。无偏切。200 ms 继续作为独立性能对照。任务对象为非解剖 PBD 仿真试片。
 
-此前[新抓位复测](../validation/task/phase4_left_preload_v2/summary.json)四条预拉与释放均通过。[第四版回松试验](../validation/task/phase4_relax_probe_v4/recovery/summary.json)中只有一条完成前两刀，尚无完整的大幅回松和视觉恢复记录。
+此前[新抓位复测](../validation/task/phase4_left_preload_v2/summary.json)四条预拉与释放均通过。[第四版回松试验](../validation/task/phase4_relax_probe_v4/recovery/summary.json)中只有一条完成前两刀，该批没有完成大幅回松和视觉恢复。
 
 [第十批末刀对照](../validation/task/phase4_visual_chain_v10/chain/summary.json)完成 1/4，四条均切到第 7 行。0.5 mm 导轨切断 17 条中央连接，未获撤回许可。全程保留原来的几何与夹持检查，200 ms 只作对照。接下来优先验证受扰后视觉能否重新找到试片和剪刀。
 
@@ -99,7 +99,9 @@
 
 [同帧尺度复验](PHASE4_RESEARCH_COMPARISON_zh.md#完整性判读和定位精度分开核验)显示，放大提高了完整试片识别率，但改善没有转化为更准确的位置测量。仅在入口特征缺失且原图双侧分割支持、无连续切口时选择放大倍率。跟踪保留原图，动作定位不使用放大坐标。[整合回放](../validation/task/phase4_visibility_route_v1/summary.json)保持第十六版 20 次双视角结果不变，244 张切后图均未误判为完整。
 
-[第六版逐项核验](../validation/task/phase4_relax_probe_v6/recovery/scores.json)发现两条停在高清支撑缺行，一条停在第二刀退回后的过拉保护，另一条未获得连续两次正常确认。[候选确认规则](PHASE4_RESEARCH_COMPARISON_zh.md#连续两次确认的定义)已经过历史回放，尚未在线接入。下一步验证支撑特征的双侧可见性和材料点跨度误差，再做受扰闭环对照。原始限值、无标记要求与真值隔离保持不变。
+[第六版逐项核验](../validation/task/phase4_relax_probe_v6/recovery/scores.json)发现两条停在高清支撑缺行，一条停在第二刀退回后的过拉保护，另一条未获得连续两次正常确认。[静止图像偏差校正](PHASE4_RESEARCH_COMPARISON_zh.md#静止图像的光流偏差与双向校正)与[连续确认规则](PHASE4_RESEARCH_COMPARISON_zh.md#连续两次确认的定义)已在第七版开发试验中接入，68 次回松前支撑检查均通过。
+
+[第七版逐项核验](../validation/task/phase4_relax_probe_v7/recovery/scores.json)确认两条大幅回松轨迹全程保持双钳接触，首个恢复画面外侧均无有效配对行。[局部配准对照](PHASE4_RESEARCH_COMPARISON_zh.md#回松后的外侧定位与第二刀停机归因)未能恢复读数，未接入控制。下一步验证沿回松行程分段观测，单独核对 0.5 mm 对照的第二刀起点几何。原始限值、无标记要求与真值隔离保持不变。
 
 [原在线配置](../config/learn/markerless_stage2_s2c_v3_7.json)给出十种工况。按 [Q6 开发计划](S2C_Q_PLAN.md)，每种执行两条，共 20 条新轨迹。此前同四档试片的无扰动试验仅用于开发。正式登记时须单独核对新种子、扰动执行记录和评分程序。
 
