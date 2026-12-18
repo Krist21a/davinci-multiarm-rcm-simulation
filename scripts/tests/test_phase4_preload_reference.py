@@ -6,6 +6,7 @@ import unittest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]/p) for p in ('analysis','task','tests','vision','learn')]
 import phase4_preload_reference as study
+import phase4_preload_window as window
 from phase4_preload_reference import read,sha
 
 
@@ -36,3 +37,18 @@ class ReferenceStations(unittest.TestCase):
         bad[study.KEYS[4]]['stations'][0]['plane'] = [False,False]
         with self.assertRaisesRegex(ValueError,'fit after earlier refusal'):
             study.summarize(bad)
+
+    def test_one_image_is_one_exposure_across_all_nine_origins(self):
+        rows,s = self.receipt(window,'e9d7122e7d3c9bde6beeba404a5b65d466ecfcba7b1eef77be684522064b810c')
+        self.assertEqual((s['images'],s['calls']),(24,216))
+        self.assertEqual(s['groups']['post_cut']['any'],0)
+        latest = s['groups']['phase4_relax_probe_v5']
+        self.assertEqual((latest['original'],latest['majority'],latest['any']),(1,1,3))
+        bad = deepcopy(rows)
+        bad[window.CASES[0]]['accepted'].pop()
+        with self.assertRaisesRegex(ValueError,'invalid sensitivity'):
+            window.summarize(bad)
+        bad = deepcopy(rows)
+        bad[window.CASES[0]]['digest'] = rows[window.CASES[1]]['digest']
+        with self.assertRaisesRegex(ValueError,'changed cases'):
+            window.summarize(bad)
