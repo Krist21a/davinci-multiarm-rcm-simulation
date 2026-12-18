@@ -4,7 +4,9 @@
 
 Can an endoscopic image establish that a deformable sheet has been cut far enough? When the view is obstructed or the sheet slackens, does active camera motion or bilateral retraction help the robot finish? This repository provides a CoppeliaSim Edu 4.10 scene, archived observations and a scorer for those questions.
 
-**Development branch.** The [Phase 3 nine-row trial](docs/PHASE3_CLOSED_LOOP_zh.md) passed in all four runs across two marked coupon preparations. Both graspers held the sheet during four visually guided cuts. A fresh optical decision authorized closed withdrawal before both graspers released. Fixed and feedback retraction each completed two of two runs.
+**Markerless development.** In [Phase 4.6, trial 14](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十四版), three of four new runs completed four visually guided strokes, severed exactly 18 central connections, withdrew the closed scissors and released both graspers. Both runs with camera disturbances and the run without a guide completed. The 0.5 mm guide run stopped before the third opening. The sheet had no printed markers and the scissors carried no tracking sphere.
+
+**Marked baseline.** The [Phase 3 nine-row trial](docs/PHASE3_CLOSED_LOOP_zh.md) passed in all four runs across two marked coupon preparations. Both graspers held the sheet during four visually guided cuts. A fresh optical decision authorized closed withdrawal before both graspers released. Fixed and feedback retraction each completed two of two runs.
 
 ![Three instrument arms and one endoscope arm in the simulation](docs/overview_si_instruments.png)
 
@@ -53,9 +55,9 @@ For optical and structural rescoring, [restore one block](docs/GETTING_STARTED.m
 
 The table counts verified completions per scored slot. The nominal block is excluded from paired comparisons. All 14 issued targets agreed with the independent structure check. The three seeds varied disturbances on one specimen. This comparison found no completion advantage for the combined rule and does not establish general reliability. In a separate engineering check the [fixed interface](validation/task/marked_fixed_identity_v2/decision.json) matched 13/13 trajectories, including nine refusals.
 
-**Markerless development remains at Q3.** The combined rule issued no targets on 128 partially cut endpoints. At the 0.5 mm guide setting, the detector alone called 2/32 partial endpoints complete and recognized only 23/32 complete endpoints, below the required 26/32. A separate optical check blocked both incorrect calls. Q4 remains pending. [Q3 decision](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json) · [Qualification criteria](docs/S2C_Q_PLAN.md)
+**The original markerless Q3 evaluation did not pass.** The combined rule issued no targets on 128 partially cut endpoints. At the 0.5 mm guide setting, the detector alone called 2/32 partial endpoints complete and recognized only 23/32 complete endpoints, below the required 26/32. A separate optical check blocked both incorrect calls. Q4 remains pending. [Q3 decision](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json) · [Qualification criteria](docs/S2C_Q_PLAN.md)
 
-The [Phase 4 plan](docs/PHASE4_MARKERLESS_zh.md) covers unprinted stock-sheet mechanics, four exploratory partial/full pairs and a 136-frame optical tip transfer screen. The fixture still aimed the cuts mechanically. Autonomous markerless control remains under development.
+The [Phase 4 development record](docs/PHASE4_MARKERLESS_zh.md) separates early mechanically aimed trials from later cuts guided by noisy RGB-D images. Joint encoders and mechanical interlocks remain active. The scorer checks mesh nodes and broken connections independently. These runs reuse four mechanical setups and confer no qualification credit. [Research comparisons](docs/PHASE4_RESEARCH_COMPARISON_zh.md)
 
 **Subsequent marked studies.** No proposed camera action qualified on the [seven archived inputs](validation/task/phase31_v1_optical_screen/decision.json). In the [incomplete traction batch](validation/task/phase32_receipt_summary_v2.json), one trial reached 9 mm and returned, but exceeded the registered late error limit. Five slots were never run. These studies leave M7 unchanged.
 
