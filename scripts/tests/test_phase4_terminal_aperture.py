@@ -7,6 +7,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]/p) for p in ('task','analysis','vision','learn','tests','build')]
 import phase4_terminal_growth as growth
+import phase4_terminal_residual as residual
 from phase4_terminal_growth import HOME,ROOT,sha,read,prior,eye
 
 
@@ -111,3 +112,33 @@ class TerminalEvidenceTests(unittest.TestCase):
         row['result']['robust'] = not row['result']['robust']
         with self.assertRaises(ValueError):
             growth.summarize(data)
+
+    def test_slit_growth_does_not_prove_the_last_link_is_cut(self):
+        data,s = self.records(residual,'4f2b8c579ddbe7e84c0dff018f674b7aa3820148974909abade161d3e3e2a155')
+        self.assertEqual(s,dict(residual.summarize(data),lock=s['lock'],scores=s['scores']))
+        groups = s['groups']
+        self.assertEqual([v['n'] for v in groups.values()],[27,2,19])
+        self.assertEqual(groups['17']['recordings'],1)
+        self.assertEqual(groups['17']['positive'],dict(single=0,difference=2,robust=2,agreement=0))
+        self.assertEqual(groups['18']['positive'],dict(single=13,difference=19,robust=19,agreement=13))
+        self.assertFalse(any(groups['14']['positive'].values()))
+        trial = data['phase4_visual_chain_v10']['probe_0_0']
+        for k in residual.FINAL:
+            q = trial[k]
+            self.assertEqual(q['edges']['prefix_rows'],8)
+            self.assertFalse(q['exact'] or q['verified'] or q['result']['authority'])
+            self.assertEqual(q['bands']['terminal']['n'],1)
+            self.assertAlmostEqual(q['result']['median'],.26)
+            self.assertAlmostEqual(q['result']['mad'],.01)
+        trial['fourth_post']['edges']['newly_dead_edges'] = 18
+        with self.assertRaises(ValueError):
+            residual.summarize(data)
+
+    def test_missing_return_does_not_become_an_extra_vote(self):
+        data,s = self.records(residual,'4f2b8c579ddbe7e84c0dff018f674b7aa3820148974909abade161d3e3e2a155')
+        trial = data['phase4_visual_chain_v7']['probe_0_0']
+        self.assertIn('fourth_post',trial)
+        self.assertNotIn('fourth_park',trial)
+        trial['fourth_park'] = trial['fourth_post']
+        with self.assertRaises(ValueError):
+            residual.summarize(data)
