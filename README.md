@@ -1,114 +1,228 @@
-# 达芬奇式四臂机器人 · 无标记视觉自主切割仿真
+# 达芬奇式多机械臂手术机器人仿真平台
 
-[English](README.en.md) · [逐刀实录](#四刀切开九行) · [扰动实验](#大幅回松后发生了什么) · [研究代码](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless) · [快速开始](#第一次使用) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
+[English](README.en.md) · [项目历程](#项目历程) · [场景与复现](#场景与复现) · [研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) · [开发分支](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
 
-**没有印刷标尺和刀尖定位球，机器人如何判断还要剪多远？**
+项目从一个几何问题开始。**三条机械臂共用狭小的操作空间时，怎样让每根器械杆始终通过各自的腹壁穿刺点？** 在 CoppeliaSim 里解决这个问题后，我们加入了第四条内窥镜臂、带腕器械和可变形试片，逐步让机器人学会看清目标、夹稳材料、协同剪切，并判断什么时候该停手。
 
-在 CoppeliaSim 中，两把钳子拉住素面试片，剪刀臂根据内窥镜的彩色与深度图像进刀。每次闭剪后，内窥镜臂从广角和近景复核切口。第十六版的 **4/4 条开发轨迹**均完成四刀切割、视觉判停、闭剪撤回和双钳释放。
+![四臂平台全景，三条器械臂和一条内窥镜臂从手术台脚端对接](docs/overview_si_instruments.png)
 
-| 四臂仿真平台 | 内窥镜工作视角 |
+**三段演示**　[三臂绕穿刺点运动](docs/three_arm_rcm_demo.mp4)　·　[脚端对接与人体场景](docs/foot_docking_rcm_demo.mp4)　·　[四臂协同剪切，有标记版，34 秒](docs/media/marked-four-arm-replay.mp4)
+
+> 人体模型用于研究对接、穿刺点和器械可达性。切割实验在非解剖仿真试片上进行。以下记录描述仿真结果，尚未经过真机或临床验证。
+
+## 项目历程
+
+| 时间 | 当时要解决的问题 | 里程碑 |
+| --- | --- | --- |
+| 2026.11.16 | [三条臂如何在体表固定点附近运动？](#从三臂运动到脚端对接) | 软件 RCM、脚端对接、碰撞检查与回退 |
+| 11.17–18 | [怎样用内窥镜引导器械？](#内窥镜与腕部器械) | 第四臂、30° 斜视镜、视觉拾放与独立腕部关节 |
+| 11 月中下旬 | [怎样配合牵拉和剪切？](#让三把器械完成同一项任务) | 可变形试片、切割状态机、遮挡恢复与器械交接 |
+| 11 月下旬至 12 月上旬 | [能否从画面判断切到了哪里？](#从读取模型到视觉判停) | 有标记视觉停刀、四策略对照与数据开放 |
+| 12.12–13 | [如何验证抓持并复现实验？](#双钳接触与滑移恢复) | Phase 1 工程发布、Phase 2 双面接触和重抓 |
+| 12.13 | [双钳与视觉能否在同一回合协作？](#双钳牵拉与视觉切割合流) | Phase 3 有标记四刀闭环，四条均完成 |
+| 12.13 起 | [去除标记后能否继续自主操作？](#无标记切割与扰动恢复) | Phase 4 指定工况完成 4/4，大幅回松后完成 2/4 |
+
+各行对应不同试件和实验协议。早期的 M 系列记录研究问题，后来的 Phase 编号记录工程阶段。各批次的完成数分别统计。
+
+## 从三臂运动到脚端对接
+
+腹腔镜器械可以前后插入，也可以改变方向，但器械杆经过腹壁的位置要保持稳定。控制器把这个位置设为**远心运动点（RCM）**，根据目标方向和插入量反求关节姿态。提交动作前，先检查关节限位、穿刺点偏移和网格相交。候选姿态发生碰撞时，机械臂退回上一姿态。
+
+| [最初的三臂场景](scenes/davinci_three_arm_rcm.ttt) | [脚端对接场景](scenes/davinci_foot_docking_rcm.ttt) |
 | :---: | :---: |
-| <img src="docs/overview_si_instruments.png" alt="三条 PSM 器械臂与一条 ECM 内窥镜臂的整体布置" width="640"> | <img src="docs/media/phase4_plain/open.png" alt="无人工标记工作视野，左侧钳口保持抓持，右侧剪刀张开进刀" width="560"> |
-| PSM1 和 PSM3 牵拉，PSM2 剪切，ECM 取景 | [工作视野原图窗口](docs/media/phase4_plain/windows.json) · 可见钳口、刀刃和试片边缘 |
+| <img src="docs/rcm_preview.png" width="500" alt="三条器械杆分别绕各自的固定穿刺点摆动"> | <img src="docs/foot_demo_240.png" width="710" alt="从脚端对接的全身场景和体内器械杆位置"> |
+| 先单独观察杆轴和穿刺点的关系 | 加入手术台、分腿体位与 BodyParts3D 模型 |
 
-**2026 年 12 月 20 日 · 开发进展**　[Phase 4.6 第十六版](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十六版)的 16 次闭剪全部准确，两条偏镜轨迹都自主调镜并续切。另一次[大幅回松实验](docs/PHASE4_RESEARCH_COMPARISON_zh.md#大幅回松后末刀返回的四轨核验)中，两条切断全部目标连接，四条均未获准撤回。两组均使用非解剖仿真试片，结果只适用于所列开发工况。
+脚端对接演示运行 **24 秒、481 个控制步**，求解失败和碰撞回退均为零。另一次障碍注入试验中，控制器拒绝了会碰撞的动作并回退。[演示范围与逐项验证](docs/DETAILS_zh.md#本次验证范围)
 
-## 四刀切开九行
+**穿刺点决定了三把器械能在哪里会合。** 为让两把牵拉钳够到试片两侧，项目固定剪刀和内窥镜的位置，重新搜索左右钳的入路，同时检查杆间夹角、器官遮挡、视线与臂间碰撞。场景随后加入 Si 套管和模拟气腹的腹壁模型。[穿刺点规划](scripts/build/plan_psm_ports.py) · [套管来源](models/meshes/cannula/dvrk/SOURCE.json)
 
-下面四张图来自**同一条偏镜轨迹**。每张都是一次闭剪后的原始近景，点击可以放大。观察粉色试片中央的缺口，第二刀之后视角曾被外部扰动。
+<details>
+<summary>为什么画面中有人体，切割实验却使用独立试片？</summary>
+
+![不同器械入路与腕部弯折下的几何可达性对照](docs/feasibility_prostate_access_wrist.png)
+
+保留膀胱时，即使考虑腕部弯折，也没有一个受测的前列腺侧方目标能让三把器械同时到达。模拟刚体牵开膀胱后，仍未找到通过完整几何检查的方案。因此项目保留这条解剖研究线，另用试片验证控制与视觉算法。
+
+[8 个目标的可达性结果](validation/feasibility/prostate_access_wrist.json) · [牵开对照](validation/feasibility/bladder_retraction.json) · [M3 研究边界](docs/DEVELOPMENT_ROADMAP_zh.md)
+
+</details>
+
+## 内窥镜与腕部器械
+
+第四条臂带来了第一个真正由图像驱动的任务。30° 斜视内窥镜拍摄彩色和深度图，控制器估计珠子、夹爪和目标环的相对位置，再把误差换算为器械杆的摆角和插入量。
+
+在[早期拾放实验](validation/endoscope/visual_task_summary.json)中，6 次均把珠子放入目标环，终点中心误差为 **0.18–0.58 mm**。其中 5 次加入了相机位姿误差和深度噪声。这个阶段用程序将珠子挂到夹爪上，验证了视觉引导，夹持摩擦留到后面的双钳实验再研究。
+
+| 腹壁上的器械入路 | 三种 Si 器械的闭合与张开 |
+| :---: | :---: |
+| <img src="docs/ports_si_instruments.png" width="720" alt="从体表观察器械杆与各自穿刺点的关系"> | <img src="docs/si_instrument_tips.png" width="371" alt="三种器械末端在闭合与张开状态下的对比"> |
+
+| 机械臂 | 装配 | 在协同任务中的职责 |
+| --- | --- | --- |
+| PSM1 | Maryland 双极钳 · 420172 | 主抓持与牵拉 |
+| PSM2 | 单极弯剪 · 420179 | 定位、进刀、闭剪和撤回 |
+| PSM3 | ProGrasp 抓钳 · 420093 | 对侧牵拉，抓持丢失时可接手 |
+| ECM | 30° 斜视内窥镜 | 观察、调整视野和切后复核 |
+
+早期控制面板能让整根杆摆动，器械尖端仍缺少独立的腕部偏航。后续场景补上了这个关节，修正弯剪的销孔转轴，并让 ProGrasp 铰点随开度后移。控制器还会检查实际安装的器械几何和任务所需能力，防止把抓钳当作剪刀使用。
+
+[视觉伺服程序](scripts/vision/visual_servo_task.py) · [腕部运动学](docs/SI_KINEMATICS_AND_SAFETY_zh.md) · [器械角色](config/instruments/roles.json) · [关节核验](validation/safety/articulation_verified.json)
+
+## 让三把器械完成同一项任务
+
+从拾放转向切割后，目标本身也在变形。两把钳子向外拉，试片边缘随之移动。剪刀合拢，切口张开，下一刀的目标位置也跟着变化。
+
+| 试片怎样被剪开 | 三把器械怎样配合 |
+| :---: | :---: |
+| <img src="docs/tissue_cut_demo.png" width="445" alt="早期试片切割前后，分别从外部和内窥镜观察"> | <img src="docs/bilateral_adaptive_v3/08_before_9.png" width="500" alt="后续双钳实验中，两侧牵拉钳撑开试片，中间的弯剪准备进刀"> |
+| 早期试片的切前与切后对照 | 后续双钳实验中的末刀准备位 |
+
+[试片模型](src/tissue/tissue.lua)用位置动力学（PBD）模拟相连的材料节点。两片刀刃闭合时，模型断开扫过区域内的连接，并单独记录牵拉造成的撕裂。早期完整三臂仿真在正常工况下剪开 **10 mm**，没有撕裂。这个长度直接从模型连接计算。
+
+[13 状态任务控制器](scripts/task/cut_fsm.py)负责决定何时可以合刀。视线被挡时先暂停，持续遮挡时调整内窥镜，抓持丢失时尝试重抓或交接。恢复后必须重新对准。下面的灰球模拟持续遮挡，内窥镜转动 3° 后重新取得视野，三臂随后完成切割。
+
+![早期三臂任务遭遇灰球遮挡，暂停、调整内窥镜后恢复执行](docs/fsm_full_occlusion_persistent.png)
+
+[任务状态与故障试验](docs/DETAILS_zh.md#切割任务状态机) · [仿真运行入口](scripts/task/run_cut_task.py)
+
+## 从读取模型到视觉判停
+
+早期程序可以直接数出断开的连接。要让机器人自己决定什么时候停刀，必须让它从内窥镜画面中识别切口前缘，还要分清“已经切到终点”和“最后一行只断了一半”。
+
+最初的感知程序只随任务运行，记录刀尖、试片平面和切口位置，不发送运动指令。随后项目将视觉估计接入控制器，引入停靠复核视角，把**控制时看到的图像**与**事后评分使用的结构记录**分开。[视觉终点的演进](docs/M5_ENDPOINT.md) · [切缝分割实验](docs/VISIBLE_SLIT_TRAINING_zh.md)
+
+![M5 有标记试片的正常剪切、遮挡恢复和九毫米视觉终点核验](docs/m5_v4_hinge_closed_loop_v3_overview.png)
+
+| 实验 | 研究问题 | 结果 |
+| --- | --- | --- |
+| [M5-v4](docs/M5_V4_HINGE_CLOSED_LOOP_V3.md) | 能否看见 9 mm 终点并闭剪撤回？ | 标称、深度噪声、短时遮挡、松弛、滑脱重抓共 **5/5** 完成 |
+| [M6](docs/M6_HINGE_DEV.md) | 更强扰动下，规则控制还能否完成？ | 两版分别通过部分工况，持续和移动遮挡均停在 5 mm |
+| [M7](docs/M7_MARKED_HINGE_V1.md) | 同时调镜和牵拉能否提高完成率？ | 四种策略共 **14/52** 完成。12 组扰动配对中，联合策略对全固定为 0 胜、11 平、1 负 |
+
+M7 给出一个重要反例。有一回合已经剪到 9 mm，但视觉没有确认终点，系统保留停机。此后项目把**材料切断、视觉确认、撤回释放**分开记录，避免只凭切口长度报告成功。
+
+<details>
+<summary>查看 M7 的四策略配对结果</summary>
+
+| 工况 | 全固定 | 仅主动调镜 | 仅主动牵拉 | 两者都启用 |
+| --- | ---: | ---: | ---: | ---: |
+| 无扰动（基线核验） | 1/1 | 1/1 | 1/1 | 1/1 |
+| 视角偏置 | 3/3 | 2/3 | 3/3 | 2/3 |
+| 大幅松弛 | 0/3 | 0/3 | 0/3 | 0/3 |
+| 持续遮挡 | 0/3 | 0/3 | 0/3 | 0/3 |
+| 移动遮挡 | 0/3 | 0/3 | 0/3 | 0/3 |
+
+同一行的四种策略共用初态与扰动。表内只统计同时取得视觉终点、结构确认 9 mm 并闭剪撤回的回合。[配对方案](config/task/m7_marked_hinge_v1.json) · [逐组判定](validation/task/m7_marked_hinge_v1/decision.json) · [独立核验](validation/task/m7_marked_hinge_v1/audit.json)
+
+</details>
+
+### Phase 1 · 让其他人能复查结果
+
+2026 年 12 月，项目将场景、实验方案、评分脚本和验证记录整理成可复现的版本。[v0.9.0](docs/RELEASE_0_9_0.md) 提供统一命令入口，能从仓库里的 52 份封存记录重建上表。另从 [Zenodo 公开数据](https://doi.org/10.5281/zenodo.25055325) 恢复第 11 组的 146 个文件，在干净环境中重算四种策略，结果均与原记录一致。[公开回放核验](validation/task/marked_bench_zenodo_public_replay_v1.json)
+
+## 双钳接触与滑移恢复
+
+**Phase 2 从一个容易看错的现象开始。** 试片看起来夹在钳口里，牵拉时却未必跟着走。早期试验中，主钳按指令深入 2.50 mm，实际最深受压点却只有 1.853 mm。重新张开、调整到 3.20 mm 再夹紧，受压深度才达到 2.786 mm。
+
+| 报警时，材料仍在两片钳口之间 | 重抓后，两侧钳面重新压住材料 |
+| :---: | :---: |
+| ![右钳张开，片边仍在钳口内](docs/bilateral_adaptive_v3/psm3_alarm_side.png) | ![右钳闭合，材料贴合两侧齿面](docs/bilateral_adaptive_v3/psm3_recovered_side.png) |
+| PSM3 双面受压点 **0 个** | PSM3 持续受压点 **17 个**，最深 **3.681 mm** |
+
+[双面接触模型](src/tissue/bilateral_contact_v1.lua)从两片钳口的三角网格计算材料受压情况，允许摩擦不足时发生滑移。控制器先小幅试拉，再核对同一批材料点是否持续受压、是否跟随钳口移动。抓持丢失时，一侧卸载退出，另一侧保持支撑，待重新夹稳后才继续。
+
+- [自适应抓持对照](docs/BILATERAL_ADAPTIVE_V1_zh.md)在同一组 12 个开发工况中，从固定夹持的 9/12 提高到 12/12，11 次人为施加的脱落或滑移均被检出并恢复。
+- [三臂剪切演示](docs/BILATERAL_DEMO_V2_zh.md)复现 8/8 个已知工况。[4 个新准备条件](docs/BILATERAL_HOLDOUT_V1_zh.md)中只完成 2 个，另两个因右钳牵拉时材料跟随不足而停止。
+- [同期视觉实验](docs/PHASE2_VISUAL_zh.md)在另一套印刷试片上通过 6/6。[v0.10.0](docs/RELEASE_0_10_0.md) 将两套实验分别发布，保留了各自的失败工况。
+
+## 双钳牵拉与视觉切割合流
+
+**Phase 3 把双面接触、内窥镜取像和图像引导剪切放进同一个仿真实例。** 第一次联合试验中，两组配对都在第一刀偏切。修正刀位后，刀尖又挡住了切口入口。团队逐刀检查每次失败，把进刀前的可见性、闭合后的切通范围和双钳支撑放在同一条时间线上核验。
+
+| 进度 | 发生过的问题 | 后续验证 |
+| --- | --- | --- |
+| [第一刀 · 3 行](docs/PHASE3_FIRST_CONFIRMATION_zh.md) | 刀尖遮住入口，无法确定切通范围 | 无遮挡 5/5 确认，受挡 5/5 拒绝继续 |
+| [第二刀 · 5 行](docs/PHASE3_SECOND_BITE_zh.md) | 出现只切开一半的真实仿真样本 | 保留失败记录，后续两组均确认五行 |
+| [第三刀 · 7 行](docs/PHASE3_THIRD_BITE_zh.md) | 回松时试片折面改变，剪到入口外侧 | 限制回松速度并修正深度拟合，四组均确认七行 |
+| [第四刀 · 9 行](docs/PHASE3_CLOSED_LOOP_zh.md) | 既要切通九行，又要保留后两行 | 4/4 完成四刀、判停、闭剪撤回和释放 |
+
+![双钳反馈控制期间的模型应变与左右牵拉量随时间变化](docs/bilateral_tension_v1.png)
+
+*上图来自[早期牵拉反馈实验](docs/BILATERAL_TENSION_V1_zh.md)，展示控制器如何根据模型应变调节钳位。应变是仿真量，不能换算成实测组织受力。*
+
+在 [Phase 3 四轨核验](validation/task/phase3_closed_loop_v1/summary.json)中，固定牵拉和反馈牵拉各完成 2/2。反馈组每条调节 15 次，模型应变与目标值的平均绝对偏差低约 6.8%。两组完成率持平。
+
+## 无标记切割与扰动恢复
+
+**Phase 4 去掉了试片上的印刷标记和剪刀上的可见定位球。** 工作视角用刀刃轮廓和材料表面确定相对位置，切后从广角与窄角分别测量切口。初始抓持和上料仍由预设程序完成。关节编码器与机械保护可以否决动作，视觉控制不读取仿真材料节点或断边表。
+
+| 进刀前看刀刃与材料 | 切口底部仍有斜向连接 | 目标行完全分离 |
+| :---: | :---: | :---: |
+| ![素面试片与张开的剪刀](docs/media/phase4_plain/open.png) | ![半切窗口中可见暗红侧壁和残余连接](docs/media/phase4_plain/partial.png) | ![全断窗口中两侧完全分离](docs/media/phase4_plain/complete.png) |
+
+上图来自[早期光学对照](docs/media/phase4_plain/windows.json)。半切和全断都能看见暗红色侧壁。早期 [Q3 评估](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json)中，0.5 mm 导轨档有 2/32 个半切被检测头判成全断，另一个检查拦住了误放行。后来改用素面试片和新的光学判据，单独开展识别评估。
+
+### 识别能否支持连续切割
+
+[Phase 4.5 第三轮](validation/task/phase4_projected_qualification_v3/summary.json)覆盖 300 组机械条件、1,600 条轨迹。1,200 个半切全部拦截，400 个全断均识别，其中 395 个满足终点候选条件。剩下 5 个的测量区间未覆盖目标，系统保留未知判断。这一轮只检验识别能力。
+
+[Phase 4.6 第十六版](docs/PHASE4_MARKERLESS_zh.md#调镜续切第十六版)随后把读图、进刀、闭剪和撤回串起来。下图是同一条 0.1 mm 导轨轨迹的四次原始近景。第二刀后相机受到扰动，内窥镜自主调整三次，画面偏移从 **66.2 → 34.9 → 4.5 → 0.0 像素**。重新确认切口后，机器人继续第三刀。
 
 | 第一刀 · 3 行 | 第二刀 · 5 行 | 第三刀 · 7 行 | 第四刀 · 9 行 |
 | :---: | :---: | :---: | :---: |
 | ![第一刀切开前三行](docs/media/phase4_v16/cut-1.png) | ![第二刀后切口达到第五行](docs/media/phase4_v16/cut-2.png) | ![相机恢复后第三刀达到第七行](docs/media/phase4_v16/cut-3.png) | ![第四刀后九行完整切通](docs/media/phase4_v16/cut-4.png) |
 | 6 / 18 条连接 | 10 / 18 条连接 | 14 / 18 条连接 | 18 / 18 条连接 |
 
-**相机如何找回切口？** 这条 0.1 mm 导轨轨迹中，第二刀后的画面偏移了 66.2 像素。视觉反馈驱动内窥镜调整三次，偏移依次降至 **34.9 → 4.5 → 0.0 像素**。两张新近景确认切口仍在第五行，机器人随后继续第三刀。
+四条开发轨迹均完成视觉判停、闭剪撤回和双钳释放。**16/16 次闭剪准确，136/136 次支撑检查通过**。共两条偏镜轨迹，均自主调镜后续切。四种机械初态曾用于此前开发，尚未进入独立泛化验收。
 
-| 第十六版的四条轨迹 | 独立核验结果 |
-| --- | --- |
-| 全流程 | **4/4** 完成视觉判停、闭剪撤回和双钳释放，共 2,328 个仿真步 |
-| 切割精度 | **16/16** 次闭剪准确，偏切 0 次。四条轨迹各切断全部 18 条中央连接 |
-| 双钳抓持 | **136/136** 次支撑检查通过。监测期间，每侧最深接触点的深度均不低于 2.72 mm |
-| 相机恢复 | 两条偏镜轨迹各自主调镜 3 次，两条对照轨迹未调镜 |
-| 200 ms 性能对照 | 双视角处理 20/20 达标，耗时 70–182 ms。计入采集和相机往返后为 0/20，耗时 244–472 ms |
-
-[实验方案](config/task/phase4_visual_resume_v16.json) · [控制器](scripts/task/run_phase4_visual_resume_v16.py) · [逐轨评分](validation/task/phase4_visual_resume_v16/resume/scores.json) · [结果汇总](validation/task/phase4_visual_resume_v16/resume/summary.json) · [图像来源](validation/task/phase4_visual_resume_v16/lock.json)
+[实验方案](config/task/phase4_visual_resume_v16.json) · [控制器](scripts/task/run_phase4_visual_resume_v16.py) · [逐轨评分](validation/task/phase4_visual_resume_v16/resume/scores.json) · [结果汇总](validation/task/phase4_visual_resume_v16/resume/summary.json)
 
 <details>
-<summary>这四张图能证明什么？</summary>
+<summary>逐刀原图、独立核验与 200 ms 性能对照</summary>
 
-图像来自 `phase4_visual_resume_v16 / probe_1_0` 的四次窄角复核，在仿真时间 19.55、24.75、30.25、35.45 秒采集。对应文件为 `sweep/01_park_narrow.npz` 至 `04_park_narrow.npz`。这里展示的是[原图浏览器](scripts/analysis/phase4_resume_gallery.py)导出的 RGB 画面，未叠加定位信息。
+图片来自 [第十六版采集记录](validation/task/phase4_visual_resume_v16/lock.json)中的 `probe_1_0`，仿真时刻依次为 19.55、24.75、30.25、35.45 秒。可用[原图浏览器](scripts/analysis/phase4_resume_gallery.py)核对对应的四张窄角图。先封存原图和动作，再独立复读并封存视觉预测，最后用材料结构和动作记录评分。
 
-行数是独立核对的切割进度。控制器从带噪 RGB-D 画面估计刀刃与切口位置，关节编码器和机械保护可以否决动作。采集结束后先独立复读并封存视觉预测，再用仿真结构连接验证切断范围。撤回与释放由动作记录核验。
-
-初始抓持和上料采用预设程序。四种机械初态沿用此前开发条件，不能据此估计新工况的成功率。完整原始轨迹与模型不在仓库内。
+双视角处理耗时 70–182 ms，20/20 在 200 ms 内。计入采集与相机往返后耗时 244–472 ms，0/20 达标。持钳复核 91/136 达标，工作视角 50/144 达标。
 
 </details>
 
-## 大幅回松后发生了什么
+### 大幅回松后发生了什么
 
-在 Phase 4.7 中，第二刀后向仿真施加大幅回松扰动。机器人需要恢复两侧支撑才能续切。下图按实际执行顺序比较两批独立记录，菱形标出第一次未通过的检查。
+第二刀后放松试片，机器人必须先恢复支撑。最初有两条轨迹切断了全部 18 条中央连接，但广角无法确认终点，剪刀停在复核位。调整相机曝光响应并利用末刀前的切口外缘重新标定测距后，我们先重读存档图像，再从头运行四条仿真。
 
-![第十六版四条均完成。大幅回松后两条在第二刀后停止，另两条切到九行却未通过终点复核](docs/media/phase4_v16/outcomes.svg)
-
-- **两条停在第五行。** 0.5 mm 导轨组的两路观测出现冲突，0.1 mm 导轨组在主动回拉后触发过拉保护。两条都没有执行第三刀。
-- **两条切到第九行。** 1.5 mm 导轨组和无导轨组均切断 18/18 条中央连接，广角相机却无法可靠确认切口末端。两条都停在第 692 步，剪刀未撤回，双钳未释放。
-
-这批实际仿真中，12 次闭剪都切准了，**完整任务仍为 0/4**。[逐轨停机记录](validation/task/phase4_passive_resume_v1/dual/scores.json) · [物理核验](validation/task/phase4_passive_resume_v1/recovery/summary.json) · [大幅回松结果](validation/task/phase4_passive_resume_v1/dual/summary.json)
-
-### 最后一条连接有多难辨认
-
-| 仍有斜向连接 | 目标行完全切开 |
-| :---: | :---: |
-| ![半切样本，切口底部留有斜向连接](docs/media/phase4_plain/partial.png) | ![全断样本，切口底部两侧已经分离](docs/media/phase4_plain/complete.png) |
-
-观察缺口最深处的暗红色侧壁。这两张[早期光学对照图](docs/media/phase4_plain/windows.json)采用相同窗口。试片厚度形成的侧壁在两种状态下都可见，单凭颜色很难判断是否还连着。
-
-对 60 组存档画面做了 [1,020 次光学对照](validation/task/phase4_distal_diagnosis_v1/summary.json)后，我们用末刀前的图像标定侧壁宽度，并结合统一的曝光响应重新估计切口终点。下表比较同一批 **97 张存档画面**。
-
-| 离线指标 | 原方案 | 新方案 |
-| --- | ---: | ---: |
-| 全断图中识别终点，且估计区间覆盖 9 mm | 45/47 | **47/47** |
-| 有独立近景的全断图中，广角与近景判断一致 | 41/43 | **43/43** |
-| 残余连接图误放行 | 0/5 | 0/5 |
-| 较早切口图误放行 | 0/45 | 0/45 |
-
-新方案补回了两次漏判，已判为全断的样本平均绝对误差从约 0.015 mm 增至 0.061 mm。两组纳入计算的样本分别为 45 张和 47 张。**离线结果不计入实际完成率**，仍需从抓持开始重跑并独立核验撤回和释放。
-
-[对照方案](validation/task/phase4_rim_transfer_v1/start.json) · [五种方法的评分](validation/task/phase4_rim_transfer_v1/summary.json) · [测距实现](scripts/vision/phase4_rim_transfer.py) · [研究对照与失败记录](docs/PHASE4_RESEARCH_COMPARISON_zh.md)
-
-## 从双钳抓持到自主判停
-
-| 研究阶段 | 已验证的能力 | 适用范围 |
+| 实验 | 结果 | 如何解读 |
 | --- | --- | --- |
-| [Phase 2 · 双钳接触](docs/BILATERAL_DEMO_V2_zh.md) | 钳口双面接触，双钳牵拉与三臂剪切在 8 个已知工况复现 | [新机械条件](docs/BILATERAL_HOLDOUT_V1_zh.md)中 2/4 完成，另测的[有标记视觉闭环](docs/PHASE2_VISUAL_zh.md)通过 6/6 |
-| [Phase 3 · 有标记协同](docs/PHASE3_CLOSED_LOOP_zh.md) | 视觉引导四刀、判停、撤回与释放，4/4 完成 | 两种初态，固定与反馈牵拉各 2/2 |
-| [Phase 4.5 · 无标记识别](validation/task/phase4_projected_qualification_v3/summary.json) | 1,200 个半切全部拦截，400 个全断均识别，其中 395 个满足终点候选条件 | 四档共用 300 组机械条件，只评估识别能力 |
-| [Phase 4.6–4.7 · 无标记闭环](docs/PHASE4_MARKERLESS_zh.md) | 已完成指定工况下的自主切割，正在验证扰动后的恢复 | 后续需验证双钳独立牵拉、实体遮挡及 Q6、Q7 新批次 |
+| [原控制器的四条轨迹](validation/task/phase4_passive_resume_v1/dual/summary.json) | 2/4 全断，**0/4** 完成 | 两条早停，两条在终点复核时停机 |
+| [97 组存档图像对照](validation/task/phase4_rim_transfer_v1/summary.json) | 全断且区间覆盖目标从 45/47 提高到 47/47 | 5 个残留、45 个较早切口均未误放行。这是离线读图 |
+| [新标尺的四条轨迹](validation/task/phase4_rim_return_v1/dual/summary.json) | 2/4 全断，**2/4** 完成 | 1.5 mm 导轨与无导轨两条完成撤回和释放，另外两条仍在第五行停机 |
 
-## 第一次使用
+[两轮逐步对照](docs/PHASE4_RESEARCH_COMPARISON_zh.md#大幅回松后首次完成闭剪撤回和双钳释放)确认，新旧控制器在原停机前的 2,331 步与 266 份图像一致。改进发生在末刀复核。两条成功轨迹共用同一种初始材料状态，因此不能把 2/4 当作未知工况的成功率。
 
-[有标记演示视频 · 34 秒](docs/media/marked-four-arm-replay.mp4) · [三臂回放](docs/BILATERAL_DEMO_V2_zh.md) · [安装与架构](docs/GETTING_STARTED.md) · [研究预览说明](docs/RELEASE_0_10_0.md) · [技术报告](docs/TECHNICAL_REPORT_V0_zh.md)
+**当前研究集中在第三刀前。** 左右钳回松量不同时，试片形状会改变。即使两钳间距恢复，原来的刀位也可能误剪旧切口入口。10 次存档进刀到位时，左侧入口都被器械挡住。正在研究能否在刀具前移前测量两侧入口，并将支撑变化纳入下一刀规划。[入口可见性](docs/PHASE4_RESEARCH_COMPARISON_zh.md#进刀时旧切缘的实际可见性) · [第三刀回放](docs/PHASE4_RESEARCH_COMPARISON_zh.md#为停靠后重新进刀留出完整时长) · [Phase 4 研究日志](docs/PHASE4_MARKERLESS_zh.md)
 
-**选择版本。** [开发分支](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless)包含上面的无标记控制器和评分记录。[v0.10.0 研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0)保留早期基线。下载该版本的 `three-arm-replay.html` 并用浏览器打开，即可从侧面和片边检查双钳，无需安装模拟器。
+## 场景与复现
 
-在包含 `scripts/project.py` 的版本根目录打开 PowerShell。以下示例假定 `python` 指向 Python 3.13。若已有项目虚拟环境，可将 `python` 换成 `.\.venv\Scripts\python.exe`。
+### 第一次使用
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 不安装仿真器，查看抓持和重抓 | 从 [v0.10.0](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) 下载 `three-arm-replay.html`，用浏览器打开，切换钳口侧面和片边视角 |
+| 查看四臂与独立腕关节 | 用 CoppeliaSim Edu 4.10 打开[已核验主场景](scenes/davinci_si_articulated_verified.ttt)。播放场景可以看机构，任务由脚本启动 |
+| 查看内窥镜拾放 | [拾放场景](scenes/davinci_endoscope_task.ttt) · [控制流程](docs/DETAILS_zh.md#视觉闭环) |
+| 配置 Python、Lua 和仿真器 | [安装与架构](docs/GETTING_STARTED.md) · [本机配置模板](project.example.toml) |
+| 查阅近期研究代码与结果 | [开发分支](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless) · [研究路线图](docs/DEVELOPMENT_ROADMAP_zh.md) · [技术报告](docs/TECHNICAL_REPORT_V0_zh.md) |
+
+### 不启动仿真器，复核 M7 的结果
+
+在仓库根目录使用 Python 3.13 运行以下两条命令。第一条核对评分器依赖和回执，第二条重建 52 条历史记录的对照表。它们不需要原始图像，也不会执行新的切割。
 
 ```powershell
 python -B scripts/project.py check-replay
 python -B scripts/project.py report
 ```
 
-这两条命令用于核对历史 M7 有标记基线，仅使用标准库和仓库文件。第一条核对评分器依赖及回执，第二条重建 52 条记录的结果表。两者均不启动模拟器。预期联合策略相对全固定为 0 胜、11 平、1 负。
-
-| 目的 | 入口 | 所需环境 |
-| --- | --- | --- |
-| 查看场景 | 打开 [主场景](scenes/davinci_si_articulated_verified.ttt) | CoppeliaSim Edu 4.10 |
-| 安装或检查离线依赖 | `python -B scripts/project.py setup` | Python 3.13，新环境需联网或有缓存 |
-| 运行离线回归 | `python -B scripts/project.py test` | 锁定依赖和 Lua 5.4，缺失数据会单独标明 |
-| 从图像和结构记录复核第 11 组 | `python -B scripts/project.py score --block 11` | [M7 数据包及恢复步骤](docs/GETTING_STARTED.md#replay) |
-
-若本机需要独立的模拟器设置目录，使用 [本机配置模板](project.example.toml) 和 `sim-python` 入口。直接修改旧脚本会使冻结的 SHA-256 校验失败。可按[路线图](docs/DEVELOPMENT_ROADMAP_zh.md)查阅研究阶段，最新开发结果见[无标记实验记录](docs/PHASE4_MARKERLESS_zh.md)。
+[公开数据集](https://doi.org/10.5281/zenodo.25055325)覆盖有标记 M7 和 M5-v4/M6 的重放。无标记实验在 Git 中提供协议、代码、评分记录和选取的示例图。完整重算还需要对应的原始 RGB-D、模型及评分文件。
 
 <details>
 <summary>早期技术报告、回放范围与失败记录</summary>
@@ -124,46 +238,6 @@ python -B scripts/project.py report
 **3.2 大幅松弛：** [旧回合](docs/PHASE32_RELAX_EVIDENCE_zh.md)与[离线指令筛查](validation/task/phase32_third_pull_screen_v1/decision.json)均保留。[新开发批](docs/PHASE32_TRACTION_DEV_V1_zh.md)首槽实际执行了较小的第三次牵拉，读到 `TARGET(9)` 并闭钳撤回，但后段工作视角误差超过冻结上限，未获核实完成。汇总器报错后封停为 `INCOMPLETE`；余五槽未启动。
 
 </details>
-
-## 历史基线与复现
-
-<details>
-<summary>有标记基线 · M5、M6、M7 的判停结果与策略对照</summary>
-
-**M5-v4：5/5 个预注册工况完成。** 在横向铰链导轨试件上，标称、0.5 mm 深度噪声、短时遮挡、松弛、滑脱重抓五种工况都由视觉读到 `TARGET(9)`，随后闭钳撤回。独立边表确认连续切开长度、最远完整损伤和最远局部损伤均为 9 mm，撤回没有新增损伤。[闭环报告](docs/M5_V4_HINGE_CLOSED_LOOP_V3.md) · [封存回执](validation/task/m5_v4_hinge_closed_loop_v3/completion.json)
-
-**M6：规则基线封存，不是五工况验收通过。** v2 通过标称和视角偏置；v3 通过标称和大幅松弛，其中 `relax_large` 实际触发三次双臂光学比例牵拉，取得 `TARGET(9)` 并闭钳撤回。持续遮挡和移动遮挡都停在 5 mm，未通过。三个通过工况分布在两个版本，不合并成单一控制器的成绩。[M6 冻结记录与复现入口](docs/M6_HINGE_DEV.md)
-
-**M7：52/52 条轨迹已评分，不等于 52 次任务成功。** 一个无扰动区块核对四种策略的起点；其余 12 个扰动区块各用同一初态和扰动比较四种策略。表中分子只计算取得视觉终点、结构确认 9 mm 且闭钳撤回的回合。
-
-| 工况 | 全固定 | 仅主动调镜 | 仅主动牵拉 | 两者都启用 |
-| --- | ---: | ---: | ---: | ---: |
-| 无扰动（基线核验） | 1/1 | 1/1 | 1/1 | 1/1 |
-| 视角偏置 | 3/3 | 2/3 | 3/3 | 2/3 |
-| 大幅松弛 | 0/3 | 0/3 | 0/3 | 0/3 |
-| 持续遮挡 | 0/3 | 0/3 | 0/3 | 0/3 |
-| 移动遮挡 | 0/3 | 0/3 | 0/3 | 0/3 |
-
-在 12 个扰动区块中，联合策略对全固定是 **0 胜、11 平、1 负**。松弛时主动牵拉曾使切割达到 9 mm，但没有终点回执、未获准撤回，仍计失败。全部 14 次目标签发经边表核实，无误签。三个种子改变的是同一试件上的扰动幅度；这次比较不构成 M6/M7 正式验收。[配对协议](config/task/m7_marked_hinge_v1.json) · [逐区块判定](validation/task/m7_marked_hinge_v1/decision.json) · [独立核验](validation/task/m7_marked_hinge_v1/audit.json) · [结果解读](docs/M7_MARKED_HINGE_V1.md)
-
-</details>
-
-<details>
-<summary>早期无标记 Q3 为什么未通过</summary>
-
-开发评估先锁定 RGB-D 预测，再打开独立结构标签。第 9 行的 **128 个半切终态没有误发目标证书**，但这不等于检测头能可靠识别半切：在 `0.0005 m` 导轨档，**2/32 个半切被检测头明确判为全断**，两次都是另一道冻结光学判据拦住了签发。同一档还有 9 个全断回合的未切参考被拒读；全断只识别出 **23/32**，低于要求的 **26/32**。`UNKNOWN` 不算识别正确，也不授权补闭合。[Q3 协议](config/learn/s2q3_development_read_v1.json) · [开发判定](validation/task/markerless_stage2_v1/s2q3_development_read_v1/decision.json)
-
-现有证据也不支持放宽入口门限。在 11 对已释放的训练／标定参考中，没有一对在距入口中心 2 像素以内同时具备足够的留出深度观测，无法据此判断中心平面预测是否准确。[入口留出验证](validation/task/markerless_stage2_v1/s2q3_entry_near_v1/decision.json) 的结论是 `NEAR_COVERAGE_LIMITED`，不是修订版通过。
-
-原 Q3 的失败结论保留。后续 Phase 4 的测试片、评估批次和分母另行报告。[早期封存](docs/MARKERLESS_STAGE1_CLOSEOUT_zh.md) · [Q 路线与备选条件](docs/S2C_Q_PLAN.md)
-
-</details>
-
-## 系统和研究边界
-
-- **机械臂分工：** PSM1 主牵拉，PSM2 持剪刀切割，PSM3 辅助牵拉，ECM 提供内窥镜 RGB-D。软件 RCM（远心运动点）、EndoWrist、关节限位与碰撞检查约束动作。[运动学与护栏](docs/SI_KINEMATICS_AND_SAFETY_zh.md)
-- **视觉和评分分离：** 工作视角定位器械与材料，闭钳复核视角读取终点；看见刀尖或达到某个机械位置，不等于看见材料已经切断。结构真值用于独立评分及规定的保护性否决，不代替视觉终点证据。
-- **非临床：** 测试片不是人体组织；PBD 应变是模型量，不是测得的组织受力。M3 解剖定位仍受阻，场景中的人体网格不证明切割位置具有解剖意义。[路线图与定位限制](docs/DEVELOPMENT_ROADMAP_zh.md)
 
 <details>
 <summary>复现实验、原始数据与离线回归</summary>
