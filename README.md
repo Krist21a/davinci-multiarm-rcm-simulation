@@ -1,6 +1,6 @@
 # 达芬奇式多机械臂手术机器人仿真平台
 
-[English](README.en.md) · [项目历程](#项目历程) · [场景与复现](#场景与复现) · [研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) · [开发分支](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
+[English](README.en.md) · [键盘双手遥操作](docs/TELEOP_zh.md) · [项目历程](#项目历程) · [场景与复现](#场景与复现) · [研究预览版](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) · [开发分支](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/phase4-markerless) · [开放数据](https://doi.org/10.5281/zenodo.25055325)
 
 项目从一个几何问题开始。**三条机械臂共用狭小的操作空间时，怎样让每根器械杆始终通过各自的腹壁穿刺点？** 在 CoppeliaSim 里解决这个问题后，我们加入了第四条内窥镜臂、带腕器械和可变形试片，逐步让机器人学会看清目标、夹稳材料、协同剪切，并判断什么时候该停手。
 
@@ -204,6 +204,8 @@ M7 给出一个重要反例。有一回合已经剪到 9 mm，但视觉没有确
 ## 场景与复现
 
 ### 第一次使用
+
+**键盘操作四臂仿真**　在已配置环境的 Windows 电脑上双击 [StartTeleop.cmd](StartTeleop.cmd)。内窥镜画面出现后按空格开始，左手按 F 夹持，按 2 启用辅助牵拉，右手按 O 进给、H 开合剪刀。按 Esc 暂停。[完整按键与验证说明](docs/TELEOP_zh.md)列出了模型真值的用途。此入口独立于下方的研究评测。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
