@@ -4,15 +4,30 @@ CoppeliaSim da Vinci-style multi-arm simulation (3 PSM + ECM, software RCM, Endo
 PBD tissue cutting, task FSM). Research simulation, not a clinical system. Never claim clinical safety,
 fascia/NVB preservation, or measured tissue force (PBD strain is a model quantity).
 
-## Current entry points (2026-12-12)
+## Current entry points (2026-12-24)
 
-Use [the launcher guide](docs/GETTING_STARTED.md) and [release notes](docs/RELEASE_0_9_0.md).
+Active work branch is `phase4-markerless` (`system-p0-baseline` was v0.9.0, `phase2-marked-late-error` was v0.10.0,
+and `phase3-bilateral-vision` completed the 4/4 marked bilateral visual loop). Use
+[the launcher guide](docs/GETTING_STARTED.md), [v0.9.0 notes](docs/RELEASE_0_9_0.md),
+[v0.10.0 notes](docs/RELEASE_0_10_0.md), [Phase 4 log](docs/PHASE4_MARKERLESS_zh.md), and
+[Phase 4.7 closeout & Q6 gates](docs/PHASE47_CLOSEOUT_AND_Q6_GATES_zh.md).
+The standalone keyboard bimanual teleoperation console (`StartTeleop.cmd` / [docs/TELEOP_zh.md](docs/TELEOP_zh.md))
+is an interactive practice entry separate from research evaluations.
 Read the historical development log below in date order. The marked hinge, the earlier
 M5b sheet and the markerless track have different protocols and acceptance criteria.
 
 - M5-v4 passed five registered marked cases. M6 v2 and v3 have different schedules.
   M7 scored 52 trajectories, with 14 verified completions. In the 12 disturbed pairs,
   both vs fixed yielded 0 wins, 11 ties and 1 loss. See [report v0](docs/TECHNICAL_REPORT_V0_zh.md).
+- Phase 2 (v0.10.0): bilateral contact dev 8/8; independent holdouts were 2/4 mechanical and 3/4 marked visual.
+  Phase 3: marked bilateral + visual four-bite loop completed 4/4 development runs.
+- Phase 4 (markerless, active): 4.5 round-3 offline qualification passed (1,200/1,200 partial intercepted,
+  400/400 complete recognized, 395 candidate-eligible). 4.6 v16 completed 4/4 nominal/view-steered dev loops.
+  4.7 symmetric `relax_large` reached 2/4 complete withdrawal/release (shared initial state); asymmetric recovery
+  remains 0/4 double-confirmed (right grasper occluded in 212 frames). On post-steering third cut,
+  `phase4_field_bite_v2` (`9b2bbd0a`) achieved 1/4 actual third cut (14/18 nominal, post pair confirmed offline only),
+  two occluded stops at 10/18, and one view-bias stop at 10/18 (351 px < 360 px span). `phase4_field_bite_v3` is
+  staged/hash-pinned and awaits mounting `F:\davinci_m5_learn`. Q6 (`4130000+`) and Q7 have not started.
 - The marked 3.1 screen closed without live trials. The 3.2 batch remains incomplete,
   with one scored slot and zero verified completions. Do not resume sealed runs.
 - Markerless Q3 failed its development criteria. P2 is a candidate for screening only.
@@ -32,7 +47,7 @@ M5b sheet and the markerless track have different protocols and acceptance crite
   `scripts/tests/live_cut_safety_check.py --launch-simulator` worked for the review. Shut down the
   dedicated instance after live runs.
 - Line endings: LF (`.gitattributes`). PowerShell writes may produce CRLF; normalise.
-- Git identity is configured (Krist21a). Work branch: `system-p0-baseline`. Do not push unless asked.
+- Git identity is configured (Krist21a). Work branch: `phase4-markerless` (`system-p0-baseline` is the v0.9.0 release baseline). Do not push unless asked.
 
 ## Verification
 
