@@ -7,6 +7,7 @@ import numpy as np
 from ..kinematics import ARMS
 from ..safety import JawAction
 from ..safety.shield import Readings
+from ..tissue.pbd import H, NV, centre_band, constraint_table
 from .backend import SensorObservation, SimBackend
 
 
@@ -55,6 +56,14 @@ class _FakeEngine:
         s = self.signals
         return dict(torn=s.torn, cut_m=s.cut_m, median_strain=s.median_strain,
                     grasped=dict(zip(("psm1", "psm3"), s.contacts, strict=True)))
+
+    def score_structure(self):
+        # An explicitly supplied fake length represents complete centre rows only.
+        rows = round(self.signals.cut_m / H)
+        if not 0 <= rows < NV or abs(rows * H - self.signals.cut_m) > 1e-12:
+            raise ValueError("Fixture requires an integral number of rows")
+        broken = {edge for row in range(rows) for edge in centre_band(row)}
+        return dict(constraints=constraint_table(broken), torn=self.signals.torn)
 
     def begin(self, action):
         if self.checkpoint is not None:

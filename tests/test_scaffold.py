@@ -25,10 +25,11 @@ class ScaffoldTests(unittest.TestCase):
         for name in COMMANDS:
             with self.subTest(command=name):
                 self.assertIn(name, overview)
-                self.assertIn("Placeholder", self.help_output(name, "--help"))
+                self.assertEqual("Placeholder" in self.help_output(name, "--help"),
+                                 name not in ("bench", "doctor"))
 
     def test_placeholders_never_report_success(self):
-        for name in COMMANDS:
+        for name in ("teleop", "demo", "replay"):
             with self.subTest(command=name), redirect_stderr(StringIO()) as error:
                 self.assertEqual(cli.main([name]), 1)
                 self.assertIn("not implemented", error.getvalue())

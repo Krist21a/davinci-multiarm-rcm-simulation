@@ -1,1 +1,5 @@
-"""Reserved for independent structural scoring, offline replay and M7 reports."""
+"""Independent coupon scoring and sealed historical results."""
+
+from .scorer import EpisodeScore, EpisodeScorer
+
+__all__ = ["EpisodeScore", "EpisodeScorer"]

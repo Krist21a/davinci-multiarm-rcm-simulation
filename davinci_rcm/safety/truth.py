@@ -20,6 +20,10 @@ class Veto(str, Enum):
     OVERCUT = "overcut"
     STRAIN = "strain"
     WEAK = "weak_grasp"
+    SLIP_PRIMARY = "slip_psm1"
+    SLIP_ASSIST = "slip_psm3"
+    SLIP_BOTH = "slip_both"
+    SLACK = "low_tension"
     UNKNOWN = "missing_reading"
 
 
@@ -52,12 +56,15 @@ def _snapshot(value):
 class GroundTruth:
     """Construct only in the independent scorer or inside the trusted safety boundary."""
 
-    def __init__(self, source):
+    def __init__(self, source, *, scorer_only=False):
+        self.__scorer_only = scorer_only
         self.__source = source
 
     @contextmanager
     def purpose(self, name):
         current = _scope.get()
+        if self.__scorer_only and name != "scorer":
+            raise TruthReadInControl("This channel is restricted to independent scoring")
         if name not in ("scorer", "safety_monitor", "control", "policy"):
             raise TruthReadInControl("Unknown truth purpose")
         # A shield called from a policy may obtain a veto, never a scorer view.
@@ -74,7 +81,7 @@ class GroundTruth:
             raise TruthReadInControl("Structural data is restricted to the scorer")
         return _snapshot(self.__source())
 
-    def monitor(self, *, minimum, maximum_m, max_strain, require_support):
+    def monitor(self, *, minimum, maximum_m, max_strain, require_support, low_strain=None):
         """Expose only an enum, never raw coordinates, counts or exception text."""
         if _scope.get() != (self, "safety_monitor"):
             raise TruthReadInControl("Safety monitor purpose required")
@@ -94,6 +101,16 @@ class GroundTruth:
                 return Veto.STRAIN
             if require_support and min(counts) < minimum:
                 return Veto.WEAK
+            if low_strain is not None:
+                # One contact of reserve for planned recovery. The hard minimum
+                # during actuation remains unchanged, including across all ticks.
+                left, right = (n <= minimum for n in counts)
+                if left and right:
+                    return Veto.SLIP_BOTH
+                if left or right:
+                    return Veto.SLIP_PRIMARY if left else Veto.SLIP_ASSIST
+                if strain < low_strain:
+                    return Veto.SLACK
             return Veto.CLEAR
         except Exception:
             return Veto.UNKNOWN

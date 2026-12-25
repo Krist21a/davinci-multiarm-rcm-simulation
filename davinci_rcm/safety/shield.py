@@ -77,7 +77,16 @@ class SafetyShield:
         self.__awaiting_tick = False
         self.__fault = False
 
-    def __state(self, support):
+    def support_status(self, *, cutting: bool) -> SafetyDecision:
+        """Advisory only. Expose recovery signals without numerical tissue telemetry."""
+        with self.__lock:
+            key = "low_strain_after_cut_start" if cutting else "low_strain"
+            low = self.__rig.task["tension"].get(key)
+            if type(cutting) is not bool or not number(low) or not 0 <= low < self.__max_strain:
+                return _deny("missing_reading")
+            return self.__state(self.__support_required, low_strain=low)
+
+    def __state(self, support, *, low_strain=None):
         if self.__fault:
             return _deny("reset_required")
         try:
@@ -98,7 +107,8 @@ class SafetyShield:
                 return _deny("instrument_role")
             with self.__truth.purpose("safety_monitor"):
                 veto = self.__truth.monitor(minimum=self.__minimum, maximum_m=self.__maximum,
-                                            max_strain=self.__max_strain, require_support=support)
+                                            max_strain=self.__max_strain, require_support=support,
+                                            low_strain=low_strain)
             return _OK if veto is Veto.CLEAR else _deny(veto.value)
         except Exception:
             return _deny("missing_reading")

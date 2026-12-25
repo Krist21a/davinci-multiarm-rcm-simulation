@@ -7,9 +7,17 @@ davinci --version
 davinci --help
 davinci teleop --help
 davinci demo --help
-davinci bench --help
+davinci bench report
 davinci replay --help
-davinci doctor --help
+davinci doctor
 ```
 
-当前五个子命令仅提供帮助。直接执行会返回退出码 1，不连接仿真器、不运行实验，也不会写入历史记录。现有入口见[项目上手指南](../docs/GETTING_STARTED.md)。
+运行 `davinci bench report` 可只读核验 M7 历史回执。`davinci doctor` 检查本地环境与资源。两者都不会启动或连接仿真器。`teleop`、`demo`、`replay` 仍为占位命令，直接执行返回 1。
+
+在仓库根目录运行合成标记试片的离线闭环，示例使用交接后松弛场景。
+
+```powershell
+python -B -c "from davinci_rcm.episode import run_episode; print(run_episode('handover_tension'))"
+```
+
+[离线闭环与证据边界](../docs/V1_EPISODE.md) · [项目上手指南](../docs/GETTING_STARTED.md)

@@ -127,6 +127,12 @@ class _CoppeliaEngine:
         return dict(grasped=stats["grasped"], torn=stats["torn"], median_strain=stats["median_strain"],
                     cut_m=damage_extent(self.call("tissueConstraints")))
 
+    def score_structure(self):
+        stats = self.call("tissueStats")
+        if stats["exists"] is not True or stats["nodes"] != NU * NV:
+            raise ValueError("Missing PBD coupon")
+        return dict(constraints=self.call("tissueConstraints"), torn=stats["torn"])
+
     def readings(self):
         q = dict(zip(self.rig.encoders, self.call("v1Encoders"), strict=True))
         drifts, clear, valid = [], True, all(number(x) for x in q.values())

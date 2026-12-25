@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from ..kinematics import Rig
 from ..paths import Assets
-from ..safety import Action, JawAction, SafetyDecision, SafetyShield
+from ..safety import Action, GroundTruth, JawAction, SafetyDecision, SafetyShield
 from ..safety.shield import Readings
 
 
@@ -41,6 +41,7 @@ class _Engine(Protocol):
     def observe(self) -> SensorObservation: ...
     def readings(self) -> Readings: ...
     def structure(self) -> dict: ...
+    def score_structure(self) -> dict: ...
     def begin(self, action) -> bool: ...
     def write(self, action) -> bool: ...
     def commit(self) -> bool: ...
@@ -74,6 +75,7 @@ class SimBackend(ABC):
             try:
                 engine.open()
                 self.__shield = SafetyShield(self.__rig, engine, self.__lock)
+                self.__vetoes = 0
                 self.__engine = engine
                 return self.observe()
             except BaseException:
@@ -92,6 +94,30 @@ class SimBackend(ABC):
             return obs
 
     @final
+    def scoring_channel(self) -> GroundTruth:
+        """Bind an independent read-only source to this reset, never expose the port."""
+        def snapshot():
+            with self.__lock:
+                if self.__engine is None or self.__engine is not bound:
+                    raise RuntimeError("Expired scoring channel")
+                return dict(self.__engine.score_structure(), safety_vetoes=self.__vetoes,
+                            joint_positions=self.observe().joint_positions)
+
+        channel = GroundTruth(snapshot, scorer_only=True)
+        with channel.purpose("scorer"), self.__lock:
+            if self.__engine is None:
+                raise RuntimeError("Call reset() before scoring")
+            bound = self.__engine
+        return channel
+
+    @final
+    def support_status(self, *, cutting: bool) -> SafetyDecision:
+        with self.__lock:
+            if self.__shield is None:
+                return SafetyDecision(False, "reset required", "reset_required")
+            return self.__shield.support_status(cutting=cutting)
+
+    @final
     def check_command(self, action: Action | JawAction) -> SafetyDecision:
         with self.__lock:
             if self.__shield is None:
@@ -103,7 +129,9 @@ class SimBackend(ABC):
         with self.__lock:
             if self.__shield is None:
                 return SafetyDecision(False, "reset required", "reset_required")
-            return self.__shield.guard_step(action)
+            decision = self.__shield.guard_step(action)
+            self.__vetoes += int(not decision.allowed)
+            return decision
 
     @final
     def step(self, n=1) -> SafetyDecision:
@@ -112,7 +140,9 @@ class SimBackend(ABC):
         with self.__lock:
             if self.__shield is None:
                 return SafetyDecision(False, "reset required", "reset_required")
-            return self.__shield._advance(n)
+            decision = self.__shield._advance(n)
+            self.__vetoes += int(not decision.allowed)
+            return decision
 
     @final
     def close(self) -> None:

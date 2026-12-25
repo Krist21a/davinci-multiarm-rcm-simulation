@@ -4,8 +4,9 @@ from ..safety import Action, JawAction
 from .backend import SensorObservation, SimBackend
 from .coppelia import CoppeliaBackend
 from .fake import FakeBackend, FakeSignals
+from .offline import OfflineBackend
 
 __all__ = [
     "Action", "JawAction", "SensorObservation", "SimBackend",
-    "CoppeliaBackend", "FakeBackend", "FakeSignals",
+    "CoppeliaBackend", "FakeBackend", "FakeSignals", "OfflineBackend",
 ]

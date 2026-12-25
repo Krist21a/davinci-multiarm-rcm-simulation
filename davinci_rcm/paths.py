@@ -29,7 +29,7 @@ class Assets:
         object.__setattr__(self, "root", Path(root).expanduser().resolve(strict=True))
 
     def path(self, area: str, name: str | Path) -> Path:
-        if area not in ("config", "scenes", "src", "models"):
+        if area not in ("config", "scenes", "src", "models", "validation"):
             raise ValueError("Unknown resource area")
         relative = PureWindowsPath(name)
         if relative.anchor or ".." in relative.parts:

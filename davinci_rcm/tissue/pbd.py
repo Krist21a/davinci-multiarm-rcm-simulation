@@ -28,13 +28,26 @@ def _edges():
     return result
 
 
-def damage_extent(triples):
-    """Conservative farthest incident row, including isolated partial cuts on a flat grid."""
+def centre_band(row):
+    """Centre horizontal spring and both diagonals of the next cell."""
+    a = row * NU + NU // 2 - 1
+    return (a, a + 1), (a, a + NU + 1), (a + 1, a + NU)
+
+
+def constraint_table(broken):
+    """Build a complete zero-based fixture table with real coupon connectivity."""
+    if not set(broken).issubset(_edges()):
+        raise ValueError("Unknown constraint")
+    return tuple(item for edge in _edges() for item in (*edge, int(edge not in broken)))
+
+
+def broken_edges(triples):
+    """Validate the entire table before interpreting any damage."""
     edges = _edges()
     if len(triples) != 3 * len(edges):
         raise ValueError("Incomplete constraint table")
     seen = set()
-    end = 0
+    broken = set()
     for a, b, alive in zip(*[iter(triples)] * 3, strict=True):
         if not all(type(x) is int for x in (a, b, alive)) or alive not in (0, 1):
             raise ValueError("Invalid constraint")
@@ -43,8 +56,13 @@ def damage_extent(triples):
             raise ValueError("Unknown or duplicate edge")
         seen.add(edge)
         if not alive:
-            end = max(end, edges[edge])
-    return end * H
+            broken.add(edge)
+    return broken
+
+
+def damage_extent(triples):
+    """Conservative farthest incident row, including isolated partial cuts on a flat grid."""
+    return max(map(_edges().__getitem__, broken_edges(triples)), default=0) * H
 
 
 def _replace(text, old, new):
