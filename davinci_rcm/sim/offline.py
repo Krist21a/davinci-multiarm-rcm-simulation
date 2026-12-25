@@ -60,6 +60,27 @@ class _Coupon(_FakeEngine):
             pitch = OfflineBackend.metres_per_pixel
             tip = round((self.q["psm2_joint7"] - .034) / pitch)
             end = round(s.dye_m / pitch)
+            # Synthetic rail and jaws for human review. All colours stay below
+            # the fiducial threshold. Only encoders and visible dye drive the image.
+            rgb[:] = (12, 27, 39)
+            rgb[6:35, 17:83] = (91, 68, 81)
+            rgb[7:34, 18:82] = (121, 83, 91)
+            rgb[9:33:4, 18:82] = (132, 94, 101)
+            rgb[7:34, 20:82:4] = (132, 94, 101)
+            rgb[20, 20:57:2] = (179, 161, 134)
+            for arm, y, side in (("psm1", 8, -1), ("psm3", 32, 1)):
+                gap = int(self.q[arm + "_joint10"] * 10)
+                x = 48 + round((self.q[arm + "_joint7"] - .04) / pitch)
+                if 3 <= x < 93:
+                    rgb[min(y, y+side*7):max(y, y+side*7), x-2:x+2] = (91, 150, 152)
+                    for offset in (-gap, gap):
+                        rgb[y-1:y+2, x+offset-1:x+offset+1] = (164, 193, 186)
+            blade = 20 + tip
+            rgb[16:19, :max(0, blade-6)] = (79, 116, 150)
+            for j in range(7):
+                if 0 <= blade-j < 96:
+                    spread = round(self.q["psm2_joint10"] * (6-j))
+                    rgb[17-spread, blade-j] = rgb[17+spread, blade-j] = (184, 197, 199)
             rgb[20, 20] = (0, 255, 255)
             rgb[20, 56] = (255, 255, 0)
             if 0 <= 20 + tip < rgb.shape[1]:
@@ -70,7 +91,8 @@ class _Coupon(_FakeEngine):
         return SensorObservation(rgb, depth, np.array(list(self.q.values()), np.float64))
 
     def score_structure(self):
-        return dict(constraints=constraint_table(self.sheet.broken), torn=self.signals.torn)
+        return dict(constraints=constraint_table(self.sheet.broken), torn=self.signals.torn,
+                    median_strain=self.signals.median_strain)
 
     def begin(self, action):
         if not super().begin(action):

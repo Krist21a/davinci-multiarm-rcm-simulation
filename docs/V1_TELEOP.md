@@ -1,0 +1,71 @@
+# 遥操作台与演示数据
+
+## 启动和分集
+
+激活项目的虚拟环境后使用新版 `davinci` 命令。原 `StartTeleop.cmd` 仍启动历史练习台，便于在迁移期交叉检查。
+
+```powershell
+davinci teleop --offline --record recordings
+davinci teleop --record recordings --port 25670 --exe "$env:COPPELIASIM_ROOT\coppeliaSim.exe"
+davinci replay recordings/ep_0000 --contact-sheet frames.png --export-jsonl index.jsonl
+davinci replay recordings/ep_0000 --export-hdf5 demos.h5
+```
+
+第一、二行是两种独立启动方式。离线模式使用正交投影的单轴合成轨道，适合测试输入、护栏、录制及回放。再加 `--smoke` 可无界面执行固定 29 帧键盘序列，首帧故意触发一次弱抓持拦截。
+
+真实模式启动自己的无界面 CoppeliaSim 进程。可用 `--exe`、`COPPELIASIM_ROOT`、`COPPELIASIM_HOME` 或 PATH 指定程序。请使用空闲端口，另需该端口加 20 可用。启动器拒绝接管已监听的实例，只清理本次启动的进程。场景仅操作暂存副本。
+
+| 按键 | 行为 |
+| --- | --- |
+| 空格 / Esc / 失焦 | 运行或暂停 / 暂停 / 自动暂停并清空按键 |
+| WASD、QE / IJKL、UO | 左手与剪刀各自的画面平移、轴向进退 |
+| Tab / Shift | 切换腕部转动 / 四分之一增量微调 |
+| F / H | 左钳与剪刀开合，同手开合优先 |
+| G / R / T | 左钳向标定参考点靠近或取消 / 补拉 / 放松 |
+| 0 / 1 / 2 / 3 | 辅助钳停止 / 夹持 / 有限预算补拉 / 释放并撤回 |
+| 方向键、4 / 5 / 6 | 调镜、跟随双手 / 跟随剪刀 / 回中。跟随依赖真实相机标定 |
+| V / C | 切换人工参考标注 / 仅缩放显示，保持传感器内参固定 |
+| F9 | 开始或暂停录制。未指定目录时按 F9 会使用当前目录下的 recordings |
+| 暂停后 F5 / 关闭窗口 | 完成当前非空回合并重置 / 等待最后一集落盘并退出 |
+
+启动后默认暂停。建议先确认辅助钳和左钳已张开，再用 G 接近标定点、F 闭钳、2 启用辅助。双侧接触未达标时剪刀会被拒止。G 和辅助钳使用名义参考点，每次靠近最多 1 mm，最多 16 次。真实夹持和到达性有待实测。
+
+## 数据边界
+
+旧控制台曾使用模型节点与数值应变进行投影和补拉。新版只在创建试片之前取得机器人归位标定，运行时使用编码器、已接受的轴向命令历史、相机参数与枚举级护栏信号。辅助目标使用固定的台面参考位置，不能跟踪变形的组织边缘。动作仍由 SafetyShield 逐条批准。V 标注、C 缩放、分数与状态文本只绘制在 Tk 层。
+
+`--record DIR` 使首个运行帧开始录制。`--no-depth` 省略深度。每集先在输出目录下的隐藏临时目录按列流式暂存，完成后生成压缩 NPZ 和 UTF-8 元数据，最后同卷重命名为下一个空闲的 `ep_NNNN`。空集不发布。异常写入清理暂存，已有回合不会被覆盖。操作系统强制终止进程时可能残留隐藏暂存目录，回放只接受完整目录。SHA-256 用于一致性核验，不提供来源认证。
+
+### davinci.teleop.v1
+
+`meta.json` 包含来源、真实或合成后端、验证方式、研究边界、相机投影与标定、编码器顺序、动作命名与单位、回合统计及 `episode_sha256`。真实相机记录较长图像边对应的视场角，正交相机记录米/像素并将 FOV 设为 null。每行对应一次运行更新，观测来自动作前，评测来自执行及步进后。
+
+| 数组 | dtype 与形状 | 用途 |
+| --- | --- | --- |
+| obs_rgb | uint8 [T,H,W,3] | 未叠字的原始 RGB |
+| obs_depth_m | float32 [T,H,W] | 配准深度，米，可省略 |
+| obs_qpos | float64 [T,48] | 按 encoder_names 顺序，直线关节为米，旋转关节为弧度 |
+| action | float64 [T,24] | 本帧请求量，含可能被拒绝的动作 |
+| action_applied | bool [T,4] | PSM1、PSM2、PSM3、ECM 各自已提交的命令。无命令也为假 |
+| timestamps_s / segment_start | float64 / bool [T] | 相对首帧的单调时间和片段起点。暂停前后不应组成连续训练窗口 |
+| safety_vetoed / safety_codes | bool / Unicode [T] | 是否被拦截及原因。veto_count 按被拦截帧统计 |
+| eval_cut_mm / eval_strain | float64 [T] | 连续切通长度和模型中位应变，仅供评测 |
+| eval_torn / eval_verified_done | int64 / bool [T] | 撕裂数与独立核实结果，仅供评测 |
+
+动作第 0–6、7–13、14–20 列依次属于 PSM1、PSM2、PSM3。每组是世界坐标 TCP 平移增量 xyz（米）、逻辑腕部 roll/pitch/yaw 增量（弧度）、双叶总开度增量（弧度）。第 21、22 列是 ECM 偏航、俯仰增量（度），第 23 列是辅助目标编号 0–3。ECM 插入量保持固定。若一条请求被拒，后续请求停止执行，此前各臂已提交的命令仍写入掩码。参考动作训练前建议排除被拒帧及跨暂停、跨回合窗口。
+
+```python
+from davinci_rcm.teleop import load_training, read_episode, export_hdf5
+
+inputs = load_training("recordings/ep_0000")
+# inputs 仅含存在的 obs_* 数组及 action
+meta, audit = read_episode("recordings/ep_0000")
+accepted = ~audit["safety_vetoed"]
+export_hdf5(["recordings/ep_0000"], "demos.h5")
+```
+
+默认训练加载器不会打开 NPZ 内的评测与安全数组。完整回放另行核对所有字段的形状、数据类型、时间线和最终摘要。回放与导出按单集载入内存，建议控制高分辨率单集时长。JSONL 为相对路径的 NPZ 转换索引，不是原生 LeRobot 数据集。HDF5 需要 `pip install davinci-rcm[export]`，按 `data/demo_i/obs/{rgb,depth_m,qpos}`、`actions`、`eval/...` 分层，另存安全标记、片段边界和时间戳。对接具体 ACT、Diffusion Policy 或 VLA 训练器时仍需匹配其相机命名、归一化、序列切窗与任务指令。
+
+## 科研与验收边界
+
+合成轨道的标记感知可提供视觉证据，核实完成还需独立断边检查、闭剪撤回与零违规。真实场景没有注册适用的视觉确认器，元数据标为 `unverified_live_optics`，success 保守为 false，材料切通量仍单独报告。真实联调需核验夹钳开度口径、活动铰链路径、相机与工具标定及真实可达性。非解剖 PBD 试片的模型应变不是实测组织力。M3 解剖定位仍受阻，无临床安全宣称。

@@ -10,7 +10,7 @@ import numpy as np
 
 from ..kinematics import ARMS, rcm_error, within_limits
 from ..kinematics.rcm import number
-from ..paths import Assets
+from ..paths import Assets, freeze
 from ..safety import JawAction
 from ..safety.shield import Readings
 from ..tissue import damage_extent, sheet_spec
@@ -29,7 +29,7 @@ class CoppeliaBackend(SimBackend):
     """Connect on reset only. The dedicated simulator must share the staging filesystem."""
 
     def __init__(self, *, host="localhost", port=23000, timeout=10.0, stage_dir=None, root=None,
-                 scene="davinci_si_articulated_verified.ttt"):
+                 scene="davinci_si_articulated_verified.ttt", teleop=False):
         if not isinstance(host, str) or not host.strip() or any(c.isspace() or c in "/:" for c in host):
             raise ValueError("Invalid RPC host")
         if type(port) is not int or not 1 <= port <= 65535:
@@ -40,15 +40,30 @@ class CoppeliaBackend(SimBackend):
         if not str(stage).isascii() or not stage.is_dir():
             raise ValueError("The simulator needs an existing ASCII staging directory")
 
+        self.__calibration = {}
+
         def factory(assets, rig):
-            return _CoppeliaEngine(assets, rig, host, port, timeout, stage, scene)
+            engine = _CoppeliaEngine(assets, rig, host, port, timeout, stage, scene)
+            if teleop:
+                self.__calibration.clear()
+                engine.calibration = self.__calibration
+            return engine
 
         super().__init__(factory, root=root)
         # Check resource containment before opening a socket.
         Assets(root).scene(scene)
 
+    @property
+    def home_calibration(self):
+        """Robot-only home frames and optics. No runtime TCP or sheet state."""
+        if not self.__calibration:
+            raise RuntimeError("No home calibration")
+        return freeze(self.__calibration)
+
 
 class _CoppeliaEngine:
+    calibration = None
+
     def __init__(self, assets, rig, host, port, timeout, stage, scene):
         self.assets, self.rig = assets, rig
         self.host, self.port, self.timeout = host, port, timeout
@@ -89,7 +104,22 @@ class _CoppeliaEngine:
         if self.call("homeRCM") is not True:
             raise RuntimeError("Homing refused")
         self.call("hold")
+        if self.calibration is not None:
+            self._calibrate()
         self._place_coupon()
+
+    def _calibrate(self):
+        sim = self.sim
+        param = sim.visionfloatparam_perspective_angle
+        sim.setObjectFloatParam(self.cam, param, float(np.deg2rad(21.)))
+        self.calibration["fov_deg"] = float(np.rad2deg(sim.getObjectFloatParam(self.cam, param)))
+        self.calibration["ecm"] = matrix(sim, self.cam).tolist()
+        for i, arm in enumerate(ARMS[:3], 1):
+            self.calibration[arm] = {
+                "signs": self.call("v1WristSigns", i),
+                "frames": [matrix(sim, self.by[arm + suffix]).tolist()
+                           for suffix in ("_joint9", "_wrist_yaw_joint", "_tcp", "_joint10")],
+            }
 
     def _place_coupon(self):
         tcp = matrix(self.sim, self.by["psm2_tcp"])
@@ -131,7 +161,8 @@ class _CoppeliaEngine:
         stats = self.call("tissueStats")
         if stats["exists"] is not True or stats["nodes"] != NU * NV:
             raise ValueError("Missing PBD coupon")
-        return dict(constraints=self.call("tissueConstraints"), torn=stats["torn"])
+        return dict(constraints=self.call("tissueConstraints"), torn=stats["torn"],
+                    median_strain=stats["median_strain"])
 
     def readings(self):
         q = dict(zip(self.rig.encoders, self.call("v1Encoders"), strict=True))

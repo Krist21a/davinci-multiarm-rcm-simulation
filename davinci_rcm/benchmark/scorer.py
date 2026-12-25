@@ -23,6 +23,7 @@ class EpisodeScore:
     material_complete: bool
     visual_confirmed: bool
     closed_withdrawal: bool
+    median_strain: float | None = None
 
 
 def _damage(table):
@@ -112,4 +113,5 @@ class EpisodeScorer:
         )
         reason = failure_reason or next((name for issue, name in failures if issue), None)
         return EpisodeScore(cut, self._target, overcut, off_axis, torn, reason is None,
-                            reason, vetoes, complete, self._visual, withdrawn)
+                            reason, vetoes, complete, self._visual, withdrawn,
+                            snapshot.get('median_strain'))

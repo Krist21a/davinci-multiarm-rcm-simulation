@@ -94,3 +94,8 @@ function v1Checks()
     end
     return rows
 end
+
+-- Static instrument calibration at reset, before the coupon exists.
+function v1WristSigns(i)
+    return wrists[i].signs
+end

@@ -63,7 +63,8 @@ class _FakeEngine:
         if not 0 <= rows < NV or abs(rows * H - self.signals.cut_m) > 1e-12:
             raise ValueError("Fixture requires an integral number of rows")
         broken = {edge for row in range(rows) for edge in centre_band(row)}
-        return dict(constraints=constraint_table(broken), torn=self.signals.torn)
+        return dict(constraints=constraint_table(broken), torn=self.signals.torn,
+                    median_strain=self.signals.median_strain)
 
     def begin(self, action):
         if self.checkpoint is not None:
