@@ -1,0 +1,56 @@
+name: Offline CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev,export]"
+      - run: python -c "from lupa.lua54 import LuaRuntime; assert LuaRuntime().eval('_VERSION') == 'Lua 5.4'"
+      - run: python -B -m unittest discover -s tests -v
+      - run: davinci doctor
+      - run: davinci bench report
+      - run: davinci demo --all-scenarios
+      - run: davinci teleop --offline --smoke --record recordings
+      - run: davinci replay recordings/ep_0000 --export-hdf5 recordings/demo.h5
+      - name: Run all four examples
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess, sys
+          examples = sorted(Path("examples").glob("*.py"))
+          assert len(examples) == 4
+          for script in examples:
+              subprocess.run([sys.executable, "-B", script], check=True)
+      - run: python -m pip wheel --no-deps --wheel-dir dist .
+      - name: Check wheel contents
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel, = Path("dist").glob("*.whl")
+          with ZipFile(wheel) as z:
+              assert z.testzip() is None
+              payload = {n for n in z.namelist() if ".dist-info/" not in n}
+              expected = {p.as_posix() for p in Path("davinci_rcm").rglob("*")
+                          if p.suffix in {".py", ".lua"}}
+              assert "davinci_rcm/sim/transaction.lua" in payload
+              assert payload == expected, payload ^ expected
