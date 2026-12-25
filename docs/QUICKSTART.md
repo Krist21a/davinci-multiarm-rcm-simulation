@@ -12,6 +12,8 @@ py -3.13 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
+Windows 中文路径建议使用 Python 3.13。若 Python 3.12 在启动时报告 `.pth` 文件的 GBK 解码错误，请在纯 ASCII 路径重新检出并创建新的虚拟环境，或用 Python 3.13 新建环境。普通 wheel 安装也可配合下文的 `DAVINCI_RCM_ROOT` 使用。
+
 **Linux / macOS**
 
 ```sh
