@@ -1,5 +1,7 @@
 """Real assets, offline lifecycle, staging and mocked CoppeliaSim transport."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +29,35 @@ class AssetTests(unittest.TestCase):
         for bad in ("../config/rcm_config.json", assets.scene(), "..\\scenes\\file.ttt"):
             with self.assertRaises(ValueError):
                 assets.path("config", bad)
+
+    def test_scene_files_and_signed_anatomy_gate_match_archive(self):
+        assets = Assets()
+        # Immutable inputs from research-archive-2026. Never regenerate on mismatch.
+        expected = {
+            "si_articulated_verified": "8bff1b9e5af8c98a969d8ba6d6c2ea722c3e8070540439edeb84e27eda81c8d7",
+            "endoscope_task": "df4b711f98816abd8e8f5c242a314a31770259b91b4d3ed45a2acaddc14ebff4",
+            "foot_docking_rcm": "a48f396f319a9a9c3ebe214c00fcf7b0c04a99a7632504ed1e263e9fb7b2a743",
+            "three_arm_rcm": "834ef47a3f4570e1a1f6901b32715eea33f797a8cadc92a62a6e0610ee889d9d",
+        }
+        for name, digest in expected.items():
+            with self.subTest(scene=name), assets.scene(f"davinci_{name}.ttt").open("rb") as stream:
+                self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(), digest)
+        gate = assets.path("config", "task/fascia_benchmark.json")
+        self.assertEqual(hashlib.sha256(gate.read_bytes()).hexdigest(),
+                         "dc16c65dbfd9da80756c3d6e827d57ab3575af8db424c621c346abe0e3cd96e0")
+
+    def test_third_party_geometry_and_licences_match_source_records(self):
+        assets = Assets()
+        for kind in ("instrument", "cannula"):
+            base = Path("meshes", kind, "dvrk")
+            source = assets.path("models", base / "SOURCE.json")
+            files = json.loads(source.read_text(encoding="utf-8"))["files"]
+            self.assertIn("LICENSE", files)
+            for name, item in files.items():
+                with self.subTest(kind=kind, name=name):
+                    file = assets.path("models", base / name)
+                    self.assertEqual(file.stat().st_size, item["bytes"])
+                    self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(), item["sha256"])
 
     def test_override_precedence(self):
         with TemporaryDirectory() as folder, patch.dict(os.environ, DAVINCI_RCM_ROOT=folder):

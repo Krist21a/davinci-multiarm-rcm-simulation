@@ -52,6 +52,10 @@ def _snapshot(value):
         return _snapshot(value.tolist())
     if isinstance(value, dict):
         return MappingProxyType({key: _snapshot(v) for key, v in value.items()})
+    # Offline constraint tables are flat tuples of immutable integer triples.
+    # Never share a subclass or a container that might hold mutable members.
+    if type(value) is tuple and all(type(item) is int for item in value):
+        return value
     if isinstance(value, (list, tuple)):
         return tuple(map(_snapshot, value))
     if value is None or isinstance(value, (bool, str)) or number(value):

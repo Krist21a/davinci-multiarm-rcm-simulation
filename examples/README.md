@@ -21,4 +21,4 @@ davinci teleop --offline --record recordings
 
 `demo` 的输出为合成试片自主控制结果。`bench report` 只读封存的 M7 历史回执。两者不合并统计。交互式练习台按空格运行，F9 切换录制，暂停后 F5 分集。无图形界面时使用 `davinci teleop --offline --smoke --record recordings`。
 
-[环境接口与动作边界](../docs/V1_ENV.md) · [遥操作数据格式](../docs/V1_TELEOP.md) · [离线控制与评分](../docs/V1_EPISODE.md)
+[环境接口与动作边界](../docs/EMBODIED_ENV_AND_SAFETY.md) · [遥操作数据格式](../docs/TELEOP_AND_DATA.md) · [离线控制与评分](../docs/ARCHITECTURE.md)

@@ -69,7 +69,7 @@ class KinematicsTests(unittest.TestCase):
         np.testing.assert_allclose(jaw_coordinates(.1, .4), (.3, -.1))
 
     def test_real_instrument_mesh_and_role_capabilities(self):
-        refs = {m: reference_geometry(self.assets, self.rig.tools[m]) for m in ("420179", "legacy_lnd")}
+        refs = {m: reference_geometry(self.assets, tool) for m, tool in self.rig.tools.items()}
         observed = {part: points[::4] for part, points in refs["420179"].items()}
         identified = identify_instrument(observed, refs)
         self.assertEqual(identified, "420179")

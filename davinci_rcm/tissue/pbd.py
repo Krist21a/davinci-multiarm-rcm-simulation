@@ -49,9 +49,9 @@ def broken_edges(triples):
     seen = set()
     broken = set()
     for a, b, alive in zip(*[iter(triples)] * 3, strict=True):
-        if not all(type(x) is int for x in (a, b, alive)) or alive not in (0, 1):
+        if type(a) is not int or type(b) is not int or type(alive) is not int or alive not in (0, 1):
             raise ValueError("Invalid constraint")
-        edge = min(a, b), max(a, b)
+        edge = (a, b) if a < b else (b, a)
         if edge not in edges or edge in seen:
             raise ValueError("Unknown or duplicate edge")
         seen.add(edge)

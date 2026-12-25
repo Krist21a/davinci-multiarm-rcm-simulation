@@ -119,8 +119,10 @@ class TissueTests(unittest.TestCase):
                 if i+d < NU*NV and abs((i+d) % NU - i % NU) <= 1:
                     flat.extend((i, i+d, int(i != 10*NU)))
         self.assertAlmostEqual(damage_extent(flat), .011)
-        with self.assertRaises(ValueError):
-            damage_extent(flat[:-3])
+        for invalid in (flat[:-3], flat[:3] + flat[:3] + flat[6:],
+                        [True, *flat[1:]], [*flat[:2], 2, *flat[3:]]):
+            with self.assertRaises(ValueError):
+                damage_extent(tuple(invalid))
 
     def exercise(self, run):
         assets = Assets()

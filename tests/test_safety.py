@@ -51,6 +51,18 @@ class TruthTests(unittest.TestCase):
         with self.assertRaises(TruthReadInControl):
             self.truth.read()
 
+    def test_snapshot_shares_only_immutable_integer_tables(self):
+        table = (1, 2, 0)
+        nested = (1, [2, 0])
+        truth = GroundTruth(lambda: dict(table=table, nested=nested))
+        with truth.purpose("scorer"):
+            snapshot = truth.read()
+        nested[1][0] = 7
+        self.assertIs(snapshot["table"], table)
+        self.assertEqual(snapshot["nested"], (1, (2, 0)))
+        with control_context(), self.assertRaises(TruthReadInControl):
+            truth.read()
+
     def test_monitor_has_enum_only(self):
         kwargs = dict(minimum=3, maximum_m=.010, max_strain=.25, require_support=True)
         with self.assertRaises(TruthReadInControl):

@@ -2,14 +2,12 @@
 setlocal
 pushd "%~dp0" || exit /b 1
 if not exist ".venv\Scripts\python.exe" (
-    echo Please run python -B scripts/project.py setup in this folder first.
-    pause
+    echo Missing .venv\Scripts\python.exe. Follow docs\QUICKSTART.md. 1>&2
     popd
     exit /b 1
 )
-set PYTHONUTF8=1
-".venv\Scripts\python.exe" -B scripts/project.py sim-python -- scripts/teleop/run.py %*
+set "PYTHONUTF8=1"
+".venv\Scripts\python.exe" -B -m davinci_rcm.cli teleop %*
 set "result=%errorlevel%"
-if not "%result%"=="0" pause
 popd
 exit /b %result%

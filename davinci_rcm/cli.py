@@ -38,10 +38,12 @@ def doctor() -> int:
 
     assets = Assets()
     rig = Rig(assets)
-    assets.config("instruments/collision_pairs.json")
     assets.scene()
-    assets.lua("tissue/tissue.lua")
-    assets.lua("tissue/bilateral_contact_v1.lua")
+    for name in ("instruments/collision_pairs", "endoscope/endoscope", "task/bilateral_grip_v1"):
+        assets.config(f"{name}.json")
+    for name in ("endoscope/rcm_controller", "instruments/capability_guard", "instruments/articulation",
+                 "tissue/tissue", "tissue/bilateral_contact_v1", "tissue/bilateral_cut_rim_v1"):
+        assets.lua(f"{name}.lua")
     print(f"OK | {len(rig.arms)} arms, {len(rig.encoders)} encoders, config, scene and Lua sources")
     print("No simulator started or contacted. Live integration remains unverified.")
     return 0
