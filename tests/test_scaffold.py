@@ -39,8 +39,9 @@ class ScaffoldTests(unittest.TestCase):
             {"rgb", "depth_m", "joint_positions"},
         )
 
-    def test_backends_are_abstract_until_implemented(self):
+    def test_backend_contract_has_concrete_adapters(self):
+        self.assertTrue(inspect.isabstract(SimBackend))
         for backend in (CoppeliaBackend, FakeBackend):
             with self.subTest(backend=backend):
                 self.assertTrue(issubclass(backend, SimBackend))
-                self.assertTrue(inspect.isabstract(backend))
+                self.assertFalse(inspect.isabstract(backend))
