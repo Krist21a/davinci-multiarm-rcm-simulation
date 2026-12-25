@@ -51,9 +51,9 @@ davinci replay recordings/ep_0000 --contact-sheet recordings/frames.png
 
 接下来可跑 [四个独立示例](../examples/README.md)，或执行 `python -B -m unittest discover -s tests -v`。缺少独立原生 Lua 库时，对应测试明确跳过。`lupa.lua54` 仍可执行实际试片和双面接触 Lua。
 
-## 4 · 可选的 Windows 交互模式
+## 4 · 可选的交互式工作台
 
-先运行 `python -m tkinter` 确认本机 Python 带 Tk。打开离线界面可用 `davinci teleop --offline --record recordings` 或 `.\StartTeleop.cmd --offline --record recordings`。窗口默认暂停，空格运行，F9 开关录制，暂停后 F5 结束本集并重置。[完整键位与数据格式](TELEOP_AND_DATA.md)
+打开离线浅色医疗极简本地 Web 工作台可用 `davinci teleop --offline --record recordings` 或 `.\StartTeleop.cmd --offline --record recordings`。工作台默认仅绑定 `127.0.0.1` 并自动打开浏览器（无需 Tk；可用 `--no-browser` 关闭弹窗、`--ui-port` 指定端口，或加 `--ui tk` 使用 Tk 窗口）。启动后默认暂停，空格运行，F9 开关录制，暂停后 F5 结束本集并重置，`?` / `F1` 查看快捷键抽屉。[完整键位与数据格式](TELEOP_AND_DATA.md)
 
 **接入独占 CoppeliaSim** 需要另行安装模拟器。历史场景基于 CoppeliaSim Edu 4.10。将 `COPPELIASIM_ROOT` 设为包含 `coppeliaSim.exe` 的目录，或直接用 `--exe` 指定程序。
 

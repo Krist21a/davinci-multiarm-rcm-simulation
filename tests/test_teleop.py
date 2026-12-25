@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -441,3 +441,139 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(view.cut_val.cget("text"), "4.5")
         finally:
             root.destroy()
+
+    def test_console_display_telemetry_and_bounds(self):
+        backend = OfflineBackend()
+        try:
+            console = Console(backend, record=self.root)
+            try:
+                # Trigger an initial weak-grasp veto before bilateral support is established.
+                console.tick(Input(events=("h",)), timestamp_s=0.0)
+                for i in range(1, 70):
+                    console.tick(Input(events=()), timestamp_s=i / 20.0)
+                snap = console.display()
+            finally:
+                console.close()
+        finally:
+            backend.close()
+        self.assertEqual([row["arm"] for row in snap["arms"]], ["psm1", "psm2", "psm3", "ecm"])
+        for row in snap["arms"][:3]:
+            self.assertGreaterEqual(row["jaw_ratio"], 0.0)
+            self.assertLessEqual(row["jaw_ratio"], 1.0)
+            self.assertIsNotNone(row["jaw_deg"])
+        self.assertIsNone(snap["arms"][3]["jaw_ratio"])
+        self.assertLessEqual(len(snap["strain_history"]), 60)
+        self.assertGreater(len(snap["strain_history"]), 0)
+        self.assertLessEqual(len(snap["events"]), 8)
+        self.assertTrue(any(not ev["allowed"] for ev in snap["events"]))
+        self.assertGreaterEqual(snap["veto_count"], 1)
+
+    def test_web_workstation_endpoints_csrf_and_palette(self):
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        from davinci_rcm.teleop.web import UI_HTML_PATH, WebConsoleServer
+
+        html_src = UI_HTML_PATH.read_text(encoding="utf-8").lower()
+        for legacy in ("#07111c", "#0c1b2a", "#14263b", "#0d1923", "#122634", "#22d3ee", "#06b6d4", "#8ee8d2"):
+            self.assertNotIn(legacy, html_src)
+
+        keys = Keys()
+        keys.enable()
+        stopped = Event()
+        rgb = np.full((40, 96, 3), 80, dtype=np.uint8)
+        sample = dict(
+            rgb=rgb,
+            marks={"tip": (30.5, 17.0), "front": (52.0, 23.0)},
+            recording=False,
+            steps=5,
+            wrist=False,
+            goal="auto",
+            follow="hands",
+            decision="ok",
+            decision_reason="checks passed",
+            decision_allowed=True,
+            decision_rolled_back=False,
+            veto_count=0,
+            score=SimpleNamespace(cut_mm=3.0, target_mm=9.0, overcut_mm=0.0, torn=0,
+                                  verified_done=False, median_strain=0.08,
+                                  failure_reason=None, safety_vetoes=0),
+            arms=[{"arm": "psm1", "model": "420172", "depth_mm": 135.0, "depth_ratio": 0.5,
+                   "jaw_ratio": 0.2, "jaw_deg": 12.0, "committed": True}],
+            strain_history=[0.07, 0.08],
+            events=[{"step": 5, "arms": ["psm1"], "code": "ok", "reason": "checks passed",
+                     "allowed": True, "rolled_back": False}],
+            fault=False,
+            saved=None,
+        )
+
+        with WebConsoleServer(keys=keys, offline=True, port=0, initial_frame=sample,
+                              paused=True, on_shutdown=stopped.set) as server:
+            self.assertTrue(server.url.startswith("http://127.0.0.1:"))
+
+            with urlopen(server.url, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = resp.read().decode("utf-8")
+                self.assertIn(server.token, body)
+                self.assertIn("da Vinci RCM", body)
+
+            with urlopen(server.url + "api/state", timeout=5) as resp:
+                state = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(state["score"]["cut_mm"], 3.0)
+                self.assertEqual(state["arms"][0]["arm"], "psm1")
+                self.assertEqual(state["strain_history"], [0.07, 0.08])
+                self.assertEqual(state["events"][0]["code"], "ok")
+
+            for route in ("api/frame", "api/frame.jpg"):
+                with urlopen(server.url + route, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    raw = resp.read()
+                    with Image.open(BytesIO(raw)) as img:
+                        self.assertEqual(img.size, (96, 40))
+
+            # Missing/invalid CSRF token must be rejected with 403
+            bad_req = Request(server.url + "api/action",
+                              data=json.dumps({"action": "toggle_pause"}).encode("utf-8"),
+                              headers={"Content-Type": "application/json"},
+                              method="POST")
+            with self.assertRaises(HTTPError) as ctx:
+                urlopen(bad_req, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+
+            def post(path, payload):
+                req = Request(server.url + path,
+                              data=json.dumps(payload).encode("utf-8"),
+                              headers={"Content-Type": "application/json",
+                                       "X-Davinci-Token": server.token},
+                              method="POST")
+                with urlopen(req, timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    return json.loads(r.read().decode("utf-8"))
+
+            res = post("api/action", {"action": "toggle_pause"})
+            self.assertFalse(res["paused"])
+            post("api/action", {"action": "set_goal", "value": "auto"})
+            post("api/action", {"action": "set_follow", "value": "cut"})
+            post("api/action", {"action": "toggle_wrist"})
+            post("api/key", {"type": "down", "code": "KeyW"})
+            post("api/key", {"type": "up", "code": "KeyW"})
+            cmd = keys.poll()
+            self.assertIn("2", cmd.events)
+            self.assertIn("5", cmd.events)
+            self.assertIn("tab", cmd.events)
+            self.assertIn("w", cmd.held)
+
+            post("api/key", {"type": "blur"})
+            self.assertTrue(keys.paused)
+            post("api/action", {"action": "reset"})
+            self.assertTrue(keys.poll().reset)
+            post("api/action", {"action": "shutdown"})
+            self.assertTrue(stopped.is_set())
+
+    def test_cli_teleop_help_lists_web_ui_flags(self):
+        with redirect_stdout(StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                cli.main(["teleop", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        text = out.getvalue()
+        for flag in ("--ui", "--ui-port", "--no-browser"):
+            self.assertIn(flag, text)

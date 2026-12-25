@@ -103,6 +103,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--offline", action="store_true", help="Use a synthetic marked coupon.")
             command.add_argument("--smoke", action="store_true",
                                  help="Headless key trace, needs --offline --record.")
+            command.add_argument("--ui", choices=("web", "tk"), default="web",
+                                 help="Frontend UI: local browser workstation (default) or Tk.")
+            command.add_argument("--ui-port", type=int, default=0,
+                                 help="Localhost port for the web UI (0 picks a free port).")
+            command.add_argument("--no-browser", action="store_true",
+                                 help="Start the web UI server without auto-opening a browser.")
         elif name == "replay":
             command.add_argument("path", type=Path, help="Directory containing meta.json and episode.npz.")
             command.add_argument("--contact-sheet", type=Path, metavar="PNG", help="Save sampled RGB frames.")
@@ -129,9 +135,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 smoke(args.record, depth=not args.no_depth)
                 return 0
-            from .teleop.panel import launch
+            if args.ui == "tk":
+                from .teleop.panel import launch
 
-            return launch(args)
+                return launch(args)
+            from .teleop.web import launch_web
+
+            return launch_web(args)
         if args.command == "replay":
             from .teleop import export_hdf5, export_lerobot_manifest, read_episode
             from .teleop.replay import contact_sheet, summary

@@ -1,0 +1,1480 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>da Vinci RCM · 四臂遥操作工作台</title>
+<style>
+  :root {
+    --canvas: #F5F6F8;
+    --surface: #FFFFFF;
+    --surface-subtle: #F9FAFB;
+    --surface-hover: #F2F4F7;
+    --border: #E4E7EC;
+    --border-strong: #D0D5DD;
+    --ink: #111827;
+    --ink-secondary: #374151;
+    --ink-muted: #6B7280;
+    --ink-subtle: #9CA3AF;
+    --viewport: #0B0C0D;
+    --sage: #15803D;
+    --sage-dot: #16A34A;
+    --sage-bg: #ECFDF3;
+    --sage-border: #BBF7D0;
+    --crimson: #DC2626;
+    --crimson-bg: #FEF2F2;
+    --crimson-border: #FECACA;
+    --amber: #B45309;
+    --amber-fill: #D97706;
+    --amber-bg: #FFFBEB;
+    --amber-border: #FDE68A;
+    --radius-card: 12px;
+    --radius-view: 14px;
+    --radius-btn: 8px;
+    --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.02);
+    --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Top bar ─────────────────────────────────────────── */
+  .topbar {
+    flex: 0 0 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--ink);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .brand-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .brand-sep {
+    color: var(--border-strong);
+    font-weight: 300;
+  }
+
+  .brand-sub {
+    font-size: 13px;
+    color: var(--ink-muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .backend-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 9px;
+    white-space: nowrap;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+
+  .tool-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-secondary);
+    border-radius: var(--radius-btn);
+    padding: 6px 11px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    height: 32px;
+  }
+
+  .btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
+
+  .btn.active-dark {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+
+  .btn.state-run {
+    background: var(--sage-bg);
+    border-color: var(--sage-border);
+    color: var(--sage);
+  }
+
+  .btn.state-paused {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: var(--amber);
+  }
+
+  .btn.state-fault {
+    background: var(--crimson-bg);
+    border-color: var(--crimson-border);
+    color: var(--crimson);
+  }
+
+  .btn.rec-on {
+    background: var(--crimson-bg);
+    border-color: var(--crimson-border);
+    color: var(--crimson);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+    background: currentColor;
+  }
+
+  .dot.pulse {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  /* ── Main split workspace ────────────────────────────── */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 14px;
+    padding: 12px 18px;
+  }
+
+  /* ── Optical endoscope viewport ──────────────────────── */
+  .viewport-shell {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background: var(--viewport);
+    border-radius: var(--radius-view);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 4px 16px rgba(17, 24, 39, 0.08);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .viewport-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    user-select: none;
+    transform-origin: center center;
+    transition: transform 140ms ease;
+  }
+
+  .viewport-img.pixelated {
+    image-rendering: pixelated;
+  }
+
+  .overlay-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .hud-pill {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: rgba(15, 17, 20, 0.66);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: rgba(249, 250, 251, 0.92);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
+
+  .hud-tl { top: 14px; left: 14px; }
+  .hud-tr { top: 14px; right: 14px; color: rgba(229, 231, 235, 0.85); }
+  .hud-bl {
+    bottom: 14px;
+    left: 14px;
+    font-weight: 500;
+    color: rgba(229, 231, 235, 0.78);
+    font-size: 10.5px;
+  }
+  .hud-br {
+    bottom: 14px;
+    right: 14px;
+    font-size: 10.5px;
+    color: rgba(229, 231, 235, 0.78);
+  }
+
+  .viewport-banner {
+    position: absolute;
+    padding: 12px 18px;
+    border-radius: 10px;
+    background: rgba(17, 24, 39, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #F9FAFB;
+    text-align: center;
+    max-width: 340px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  }
+
+  .viewport-banner strong {
+    display: block;
+    font-size: 13.5px;
+    margin-bottom: 4px;
+  }
+
+  .viewport-banner span {
+    font-size: 11.5px;
+    color: rgba(229, 231, 235, 0.8);
+  }
+
+  .viewport-banner.hidden { display: none; }
+
+  /* ── Right telemetry column ──────────────────────────── */
+  .sidebar {
+    flex: 0 0 388px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-height: 0;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .card-grow {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .card-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.01em;
+  }
+
+  .card-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+
+  /* Card 1: Eval reference */
+  .cut-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .cut-value {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .cut-big {
+    font-size: 28px;
+    line-height: 1;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.025em;
+  }
+
+  .cut-unit {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+
+  .guard-pill {
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 4px 10px;
+    border: 1px solid var(--sage-border);
+    background: var(--sage-bg);
+    color: var(--sage);
+    white-space: nowrap;
+  }
+
+  .guard-pill.veto {
+    border-color: var(--crimson-border);
+    background: var(--crimson-bg);
+    color: var(--crimson);
+  }
+
+  .progress-track {
+    height: 7px;
+    border-radius: 999px;
+    background: #EAECF0;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--sage-dot);
+    transition: width 120ms ease, background 120ms ease;
+  }
+
+  .spark-box {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 9px 5px;
+  }
+
+  .spark-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 2px;
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  .spark-val {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .spark-val.warn { color: var(--amber); }
+  .spark-val.crit { color: var(--crimson); }
+
+  .spark-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+
+  .stat-well {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    color: var(--ink-muted);
+  }
+
+  .stat-num {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .stat-num.danger { color: var(--crimson); }
+
+  /* Card 2: 4-arm encoders */
+  .arm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .arm-row {
+    display: grid;
+    grid-template-columns: 8px 42px 50px 1fr 56px;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 1px solid #F2F4F7;
+    font-size: 11.5px;
+  }
+
+  .arm-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .arm-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #D1D5DB;
+  }
+
+  .arm-dot.on {
+    background: var(--sage-dot);
+    box-shadow: 0 0 0 2px var(--sage-bg);
+  }
+
+  .arm-name {
+    font-weight: 700;
+    color: var(--ink);
+    font-size: 11.5px;
+  }
+
+  .arm-model {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 4px;
+    text-align: center;
+  }
+
+  .jaw-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .jaw-bar {
+    flex: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: #EAECF0;
+    overflow: hidden;
+  }
+
+  .jaw-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ink);
+    transition: width 120ms ease;
+  }
+
+  .jaw-fill.ecm { background: #6B7280; }
+
+  .jaw-text {
+    font-size: 10px;
+    color: var(--ink-muted);
+    min-width: 34px;
+    text-align: right;
+  }
+
+  .arm-depth {
+    text-align: right;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+  }
+
+  /* Card 3: Mode & assist */
+  .ctrl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ctrl-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--ink-muted);
+    font-weight: 600;
+  }
+
+  .seg-row {
+    display: grid;
+    gap: 5px;
+  }
+
+  .seg-2 { grid-template-columns: repeat(2, 1fr); }
+  .seg-3 { grid-template-columns: repeat(3, 1fr); }
+  .seg-4 { grid-template-columns: repeat(4, 1fr); }
+
+  .seg-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--ink-secondary);
+    border-radius: 7px;
+    padding: 5px 5px;
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: all 110ms ease;
+  }
+
+  .seg-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .seg-btn.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #FFFFFF;
+  }
+
+  .seg-key {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: 0.65;
+  }
+
+  .ctrl-hint {
+    font-size: 10.5px;
+    color: var(--amber);
+    line-height: 1.2;
+  }
+
+  .ctrl-hint:empty { display: none; }
+
+  /* Card 4: SafetyShield feed */
+  .feed-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .feed-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .feed-row.veto {
+    background: var(--crimson-bg);
+    border-color: var(--crimson-border);
+  }
+
+  .feed-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .feed-step {
+    color: var(--ink-subtle);
+    font-size: 10px;
+  }
+
+  .feed-arm {
+    font-weight: 700;
+    color: var(--ink-secondary);
+    text-transform: uppercase;
+    font-size: 10px;
+  }
+
+  .feed-code {
+    font-weight: 600;
+    color: var(--sage);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .feed-row.veto .feed-code {
+    color: var(--crimson);
+  }
+
+  .feed-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    color: var(--sage);
+    background: var(--sage-bg);
+    border: 1px solid var(--sage-border);
+  }
+
+  .feed-row.veto .feed-tag {
+    color: var(--crimson);
+    background: #FFFFFF;
+    border-color: var(--crimson-border);
+  }
+
+  .feed-empty {
+    font-size: 11px;
+    color: var(--ink-subtle);
+    padding: 8px 4px;
+    text-align: center;
+  }
+
+  /* ── Bottom boundary bar ─────────────────────────────── */
+  .footer {
+    flex: 0 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--ink-muted);
+    gap: 12px;
+  }
+
+  .footer-right {
+    font-size: 10.5px;
+    color: var(--ink-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 42%;
+  }
+
+  /* ── Shortcut modal ──────────────────────────────────── */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.36);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 40;
+  }
+
+  .modal-backdrop.hidden { display: none; }
+
+  .modal-card {
+    width: min(680px, calc(100vw - 32px));
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 20px 50px rgba(17, 24, 39, 0.18);
+    padding: 20px 22px;
+  }
+
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .modal-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .modal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .shortcut-box {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+
+  .shortcut-box h3 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .shortcut-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+    padding: 3px 0;
+  }
+
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 1160px) {
+    .sidebar { flex-basis: 348px; }
+    .brand-sub { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <circle cx="8" cy="8" r="5" stroke="#FFFFFF" stroke-width="1.5"/>
+        <circle cx="8" cy="8" r="1.4" fill="#FFFFFF"/>
+        <line x1="8" y1="0.8" x2="8" y2="3" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="8" y1="13" x2="8" y2="15.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="0.8" y1="8" x2="3" y2="8" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="13" y1="8" x2="15.2" y2="8" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <span class="brand-title">da Vinci RCM</span>
+    <span class="brand-sep">/</span>
+    <span class="brand-sub">四臂遥操作工作台</span>
+    <span id="backend-pill" class="backend-pill">离线合成试片</span>
+  </div>
+
+  <div class="toolbar">
+    <button id="btn-run" class="btn state-paused" type="button" title="空格 运行 / 暂停">
+      <span id="run-dot" class="dot"></span>
+      <span id="run-label">已暂停 · Space</span>
+    </button>
+    <button id="btn-rec" class="btn" type="button" title="F9 开关录制">
+      <span id="rec-dot" class="dot"></span>
+      <span id="rec-label" class="mono">录制 · F9</span>
+    </button>
+    <button id="btn-reset" class="btn" type="button" title="暂停后 F5 结束当前分集并重置">↺ 重置 (F5)</button>
+    <span class="tool-divider"></span>
+    <button id="btn-overlay" class="btn active-dark" type="button" title="V 切换显示层参考标注">V 标注</button>
+    <button id="btn-zoom" class="btn mono" type="button" title="C 切换显示缩放">C 1.0×</button>
+    <button id="btn-help" class="btn" type="button" title="F1 或 ? 查看快捷键">? 快捷键</button>
+  </div>
+</header>
+
+<main class="workspace">
+  <section class="viewport-shell" id="viewport-shell" aria-label="内窥镜视口">
+    <img id="viewport-img" class="viewport-img" src="/api/frame?seq=0" alt="内窥镜 RGB 实时画面">
+    <svg id="overlay-svg" class="overlay-svg" aria-hidden="true"></svg>
+
+    <div class="hud-pill hud-tl mono" id="hud-tl">ECM VIEW · 1.0× · 跟随双手</div>
+    <div class="hud-pill hud-tr mono" id="hud-tr">96×40</div>
+    <div class="hud-pill hud-bl">仅显示层叠加 · 录制写入原始 RGB</div>
+    <div class="hud-pill hud-br mono" id="hud-br">CONN · 127.0.0.1</div>
+
+    <div class="viewport-banner hidden" id="viewport-banner">
+      <strong id="banner-title">已暂停</strong>
+      <span id="banner-sub">按 Space 或点击右上角按钮开始运行</span>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <!-- Card 1: Eval Reference -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">评测参考 · Eval Reference</span>
+        <span class="card-badge">仅评测 · 非策略输入</span>
+      </div>
+
+      <div class="cut-row">
+        <div class="cut-value">
+          <span class="cut-big mono" id="cut-val">0.0</span>
+          <span class="cut-unit mono" id="cut-target">/ 9.0 mm</span>
+        </div>
+        <span class="guard-pill" id="guard-pill">SafetyShield 通过</span>
+      </div>
+
+      <div class="progress-track">
+        <div class="progress-fill" id="cut-bar"></div>
+      </div>
+
+      <div class="spark-box">
+        <div class="spark-head">
+          <span>模型中位应变（非实测组织力）</span>
+          <span class="spark-val mono" id="strain-val">—</span>
+        </div>
+        <svg id="strain-svg" class="spark-svg" viewBox="0 0 340 46" aria-label="模型应变曲线"></svg>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-well">
+          <span class="stat-label">撕裂数</span>
+          <span class="stat-num mono" id="stat-torn">0</span>
+        </div>
+        <div class="stat-well">
+          <span class="stat-label">已录帧数</span>
+          <span class="stat-num mono" id="stat-steps">0</span>
+        </div>
+        <div class="stat-well">
+          <span class="stat-label">护栏拦截</span>
+          <span class="stat-num mono" id="stat-veto">0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 2: 4-Arm Encoders -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">四臂编码器遥测</span>
+        <span class="card-badge mono">obs_qpos · 48ch</span>
+      </div>
+      <div class="arm-list" id="arm-list"></div>
+    </section>
+
+    <!-- Card 3: Mode & Assist -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">模式与辅助控制</span>
+        <span class="card-badge">点击或快捷键</span>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">
+          <span>操作模式</span>
+          <span class="mono">Tab</span>
+        </div>
+        <div class="seg-row seg-2">
+          <button class="seg-btn active" type="button" data-action="toggle_wrist" data-wrist="false" id="btn-mode-trans">平移模式</button>
+          <button class="seg-btn" type="button" data-action="toggle_wrist" data-wrist="true" id="btn-mode-wrist">腕部转动</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">
+          <span>PSM3 辅助牵拉</span>
+          <span class="mono">0 – 3</span>
+        </div>
+        <div class="seg-row seg-4">
+          <button class="seg-btn" type="button" data-goal="off"><span class="seg-key">0</span>停止</button>
+          <button class="seg-btn" type="button" data-goal="grip"><span class="seg-key">1</span>夹持</button>
+          <button class="seg-btn" type="button" data-goal="auto"><span class="seg-key">2</span>补拉</button>
+          <button class="seg-btn" type="button" data-goal="release"><span class="seg-key">3</span>释放</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">
+          <span>ECM 视场跟随</span>
+          <span class="mono">4 – 6</span>
+        </div>
+        <div class="seg-row seg-3">
+          <button class="seg-btn" type="button" data-follow="hands"><span class="seg-key">4</span>双手</button>
+          <button class="seg-btn" type="button" data-follow="cut"><span class="seg-key">5</span>剪刀</button>
+          <button class="seg-btn" type="button" data-follow="fixed"><span class="seg-key">6</span>回中</button>
+        </div>
+      </div>
+
+      <div class="ctrl-hint" id="ctrl-hint"></div>
+    </section>
+
+    <!-- Card 4: SafetyShield Guard Feed -->
+    <section class="card card-grow">
+      <div class="card-head">
+        <span class="card-title">SafetyShield 护栏事件流</span>
+        <span class="card-badge">最近事件</span>
+      </div>
+      <div class="feed-list" id="feed-list">
+        <div class="feed-empty">等待动作提交…</div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer class="footer">
+  <span id="footer-boundary">非解剖 PBD 试片 · 模型应变非实测组织力 · M3 解剖定位受阻 · 无临床安全宣称</span>
+  <span class="footer-right mono" id="footer-right">127.0.0.1 本地工作台 · 零外部依赖</span>
+</footer>
+
+<div class="modal-backdrop hidden" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="help-title">键盘快捷键速查</h2>
+      <button class="btn" type="button" id="btn-help-close">关闭 (Esc)</button>
+    </div>
+    <div class="modal-grid">
+      <div class="shortcut-box">
+        <h3>左手 · PSM1 主牵拉钳</h3>
+        <div class="shortcut-item"><span>画面平移</span><kbd>W A S D</kbd></div>
+        <div class="shortcut-item"><span>轴向进退</span><kbd>Q / E</kbd></div>
+        <div class="shortcut-item"><span>开合钳口</span><kbd>F</kbd></div>
+        <div class="shortcut-item"><span>靠近标定参考点</span><kbd>G</kbd></div>
+        <div class="shortcut-item"><span>外拉 / 放松</span><kbd>R / T</kbd></div>
+      </div>
+      <div class="shortcut-box">
+        <h3>右手 · PSM2 单极弯剪</h3>
+        <div class="shortcut-item"><span>画面平移</span><kbd>I J K L</kbd></div>
+        <div class="shortcut-item"><span>轴向进退</span><kbd>U / O</kbd></div>
+        <div class="shortcut-item"><span>开合弯剪</span><kbd>H</kbd></div>
+        <div class="shortcut-item"><span>精细步进（¼ 增量）</span><kbd>Shift</kbd></div>
+        <div class="shortcut-item"><span>平移 / 腕部切换</span><kbd>Tab</kbd></div>
+      </div>
+      <div class="shortcut-box">
+        <h3>辅助钳 · PSM3 与内窥镜 ECM</h3>
+        <div class="shortcut-item"><span>停止 / 夹持</span><kbd>0 / 1</kbd></div>
+        <div class="shortcut-item"><span>有限预算补拉 / 释放</span><kbd>2 / 3</kbd></div>
+        <div class="shortcut-item"><span>ECM 手动调镜</span><kbd>↑ ↓ ← →</kbd></div>
+        <div class="shortcut-item"><span>跟随双手 / 剪刀 / 回中</span><kbd>4 / 5 / 6</kbd></div>
+      </div>
+      <div class="shortcut-box">
+        <h3>会话与显示层控制</h3>
+        <div class="shortcut-item"><span>运行 / 暂停</span><kbd>Space</kbd></div>
+        <div class="shortcut-item"><span>紧急暂停并清键</span><kbd>Esc</kbd></div>
+        <div class="shortcut-item"><span>开始 / 暂停录制</span><kbd>F9</kbd></div>
+        <div class="shortcut-item"><span>保存分集并重置（暂停时）</span><kbd>F5</kbd></div>
+        <div class="shortcut-item"><span>叠加标注 / 显示缩放</span><kbd>V / C</kbd></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const TOKEN = "__DAVINCI_TOKEN__";
+  const INITIAL = __INITIAL_STATE__;
+  const FOLLOW_LABELS = { hands: "跟随双手", cut: "跟随剪刀", fixed: "回中固定" };
+  const ARM_LABELS = { psm1: "PSM1", psm2: "PSM2", psm3: "PSM3", ecm: "ECM" };
+  const ZOOMS = [1.0, 1.5, 2.0];
+
+  let state = INITIAL;
+  let lastSeq = -1;
+  let overlayOn = true;
+  let zoomIdx = 0;
+  let hintTimer = null;
+  let helpOpen = false;
+  let connected = true;
+
+  const $ = (id) => document.getElementById(id);
+  const elBackend = $("backend-pill");
+  const elBtnRun = $("btn-run");
+  const elRunDot = $("run-dot");
+  const elRunLabel = $("run-label");
+  const elBtnRec = $("btn-rec");
+  const elRecDot = $("rec-dot");
+  const elRecLabel = $("rec-label");
+  const elBtnOverlay = $("btn-overlay");
+  const elBtnZoom = $("btn-zoom");
+  const elViewportImg = $("viewport-img");
+  const elOverlaySvg = $("overlay-svg");
+  const elHudTl = $("hud-tl");
+  const elHudTr = $("hud-tr");
+  const elHudBr = $("hud-br");
+  const elBanner = $("viewport-banner");
+  const elBannerTitle = $("banner-title");
+  const elBannerSub = $("banner-sub");
+  const elCutVal = $("cut-val");
+  const elCutTarget = $("cut-target");
+  const elCutBar = $("cut-bar");
+  const elGuardPill = $("guard-pill");
+  const elStrainVal = $("strain-val");
+  const elStrainSvg = $("strain-svg");
+  const elStatTorn = $("stat-torn");
+  const elStatSteps = $("stat-steps");
+  const elStatVeto = $("stat-veto");
+  const elArmList = $("arm-list");
+  const elFeedList = $("feed-list");
+  const elCtrlHint = $("ctrl-hint");
+  const elFooterRight = $("footer-right");
+  const elHelpModal = $("help-modal");
+
+  function showHint(text) {
+    elCtrlHint.textContent = text;
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { elCtrlHint.textContent = ""; }, 2600);
+  }
+
+  async function postJson(url, body) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Davinci-Token": TOKEN,
+        },
+        body: JSON.stringify(body),
+      });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function renderSparkline(history) {
+    const W = 340, H = 46, PAD_TOP = 6, PAD_BOT = 6;
+    const LIMIT = 0.25;
+    const maxVal = Math.max(0.30, ...history, LIMIT * 1.15);
+    const yOf = (v) => {
+      const t = Math.max(0, Math.min(1, v / maxVal));
+      return PAD_TOP + (1 - t) * (H - PAD_TOP - PAD_BOT);
+    };
+    const limitY = yOf(LIMIT);
+    const parts = [];
+
+    // Subtle baseline and dashed 0.25 upper bound
+    parts.push(`<line x1="0" y1="${H - PAD_BOT}" x2="${W}" y2="${H - PAD_BOT}" stroke="#E4E7EC" stroke-width="1"/>`);
+    parts.push(`<line x1="0" y1="${limitY.toFixed(1)}" x2="${W}" y2="${limitY.toFixed(1)}" stroke="#FCA5A5" stroke-width="1" stroke-dasharray="4 3"/>`);
+    parts.push(`<text x="${W - 2}" y="${(limitY - 3).toFixed(1)}" text-anchor="end" fill="#DC2626" font-size="9.5" font-family="var(--font-mono)" font-weight="600">0.25 上限</text>`);
+
+    if (history.length >= 2) {
+      const stepX = (W - 3) / Math.max(1, history.length - 1);
+      const pts = history.map((v, i) => `${(i * stepX).toFixed(1)},${yOf(v).toFixed(1)}`);
+      const last = history[history.length - 1];
+      const stroke = last >= 0.25 ? "#DC2626" : last >= 0.18 ? "#D97706" : "#374151";
+      const fill = last >= 0.25 ? "rgba(220,38,38,0.12)" : last >= 0.18 ? "rgba(217,119,6,0.13)" : "rgba(55,65,81,0.09)";
+      const area = `M 0,${H - PAD_BOT} L ${pts.join(" L ")} L ${(W - 3).toFixed(1)},${H - PAD_BOT} Z`;
+      parts.push(`<path d="${area}" fill="${fill}"/>`);
+      parts.push(`<polyline fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${pts.join(" ")}"/>`);
+      const lastY = yOf(last).toFixed(1);
+      parts.push(`<circle cx="${(W - 3).toFixed(1)}" cy="${lastY}" r="2.8" fill="${stroke}"/>`);
+    } else if (history.length === 1) {
+      const y = yOf(history[0]).toFixed(1);
+      parts.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#6B7280" stroke-width="1.5" stroke-dasharray="2 3"/>`);
+    } else {
+      parts.push(`<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#9CA3AF" font-size="10">尚无采样</text>`);
+    }
+
+    elStrainSvg.innerHTML = parts.join("");
+  }
+
+  function renderArms(arms) {
+    if (!arms || arms.length === 0) {
+      elArmList.innerHTML = `<div class="feed-empty">等待编码器初始化…</div>`;
+      return;
+    }
+    const rows = arms.map((a) => {
+      const label = ARM_LABELS[a.arm] || a.arm.toUpperCase();
+      const isEcm = a.jaw_ratio === null || a.jaw_ratio === undefined;
+      const pct = isEcm ? Math.round((a.depth_ratio || 0) * 100) : Math.round((a.jaw_ratio || 0) * 100);
+      const sub = isEcm ? "行程" : (a.jaw_deg !== null && a.jaw_deg !== undefined ? `${a.jaw_deg.toFixed(0)}°` : `${pct}%`);
+      const fillClass = isEcm ? "jaw-fill ecm" : "jaw-fill";
+      return `
+        <div class="arm-row">
+          <span class="arm-dot ${a.committed ? "on" : ""}" title="${a.committed ? "上一帧已提交" : "待命"}"></span>
+          <span class="arm-name">${label}</span>
+          <span class="arm-model mono">${escapeHtml(a.model)}</span>
+          <div class="jaw-wrap">
+            <div class="jaw-bar"><div class="${fillClass}" style="width:${Math.max(2, pct)}%"></div></div>
+            <span class="jaw-text mono">${sub}</span>
+          </div>
+          <span class="arm-depth mono">${Number(a.depth_mm).toFixed(1)} mm</span>
+        </div>`;
+    });
+    elArmList.innerHTML = rows.join("");
+  }
+
+  function renderFeed(events) {
+    if (!events || events.length === 0) {
+      elFeedList.innerHTML = `<div class="feed-empty">等待动作提交…</div>`;
+      return;
+    }
+    const items = events.slice(-4).reverse().map((ev) => {
+      const stepStr = `#${String(ev.step).padStart(4, "0")}`;
+      const armStr = (ev.arms || ["sys"]).join("+").toUpperCase();
+      const cls = ev.allowed ? "" : "veto";
+      const tag = ev.allowed ? "通过" : (ev.rolled_back ? "拦截·回滚" : "锁止");
+      return `
+        <div class="feed-row ${cls}">
+          <div class="feed-left">
+            <span class="feed-step mono">${stepStr}</span>
+            <span class="feed-arm mono">${escapeHtml(armStr)}</span>
+            <span class="feed-code mono" title="${escapeHtml(ev.reason || "")}">${escapeHtml(ev.code)}</span>
+          </div>
+          <span class="feed-tag">${tag}</span>
+        </div>`;
+    });
+    elFeedList.innerHTML = items.join("");
+  }
+
+  function renderOverlay() {
+    if (!overlayOn) {
+      elOverlaySvg.innerHTML = "";
+      return;
+    }
+    const rect = elViewportImg.getBoundingClientRect();
+    const [fw, fh] = state.frame_size || [96, 40];
+    if (!rect.width || !rect.height || !fw || !fh) {
+      elOverlaySvg.innerHTML = "";
+      return;
+    }
+    const zoom = ZOOMS[zoomIdx];
+    const scale = Math.min(rect.width / fw, rect.height / fh) * zoom;
+    const drawW = fw * scale;
+    const drawH = fh * scale;
+    const offX = (rect.width - drawW) / 2;
+    const offY = (rect.height - drawH) / 2;
+
+    const parts = [];
+    // Subtle central optical crosshair
+    const cx = offX + drawW / 2;
+    const cy = offY + drawH / 2;
+    parts.push(`<line x1="${cx - 10}" y1="${cy}" x2="${cx + 10}" y2="${cy}" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>`);
+    parts.push(`<line x1="${cx}" y1="${cy - 10}" x2="${cx}" y2="${cy + 10}" stroke="rgba(255,255,255,0.28)" stroke-width="1"/>`);
+
+    const marks = state.marks || {};
+    for (const [name, pt] of Object.entries(marks)) {
+      if (!Array.isArray(pt) || pt.length !== 2) continue;
+      const x = offX + (pt[0] / fw) * drawW;
+      const y = offY + (pt[1] / fh) * drawH;
+      const color = name.includes("ref") ? "rgba(255,255,255,0.82)" : "#F59E0B";
+      const label = escapeHtml(name);
+      const tagW = Math.max(28, label.length * 6.5 + 8);
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="none" stroke="${color}" stroke-width="1.5"/>`);
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.5" fill="${color}"/>`);
+      parts.push(`<rect x="${(x + 8).toFixed(1)}" y="${(y - 16).toFixed(1)}" width="${tagW.toFixed(1)}" height="14" rx="4" fill="rgba(11,12,13,0.72)"/>`);
+      parts.push(`<text x="${(x + 12).toFixed(1)}" y="${(y - 6).toFixed(1)}" fill="${color}" font-size="9.5" font-family="var(--font-mono)" font-weight="600">${label}</text>`);
+    }
+    elOverlaySvg.setAttribute("viewBox", `0 0 ${rect.width.toFixed(1)} ${rect.height.toFixed(1)}`);
+    elOverlaySvg.innerHTML = parts.join("");
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  function render() {
+    if (!state) return;
+    const score = state.score || {};
+    const zoom = ZOOMS[zoomIdx];
+    const [fw, fh] = state.frame_size || [96, 40];
+
+    elBackend.textContent = state.offline ? "离线合成试片" : "CoppeliaSim 实景";
+
+    // Run / pause / fault state button
+    elBtnRun.classList.remove("state-run", "state-paused", "state-fault");
+    elRunDot.classList.remove("pulse");
+    if (state.fault || state.error) {
+      elBtnRun.classList.add("state-fault");
+      elRunLabel.textContent = "护栏锁止 · F5";
+      elBanner.classList.remove("hidden");
+      elBannerTitle.textContent = state.error ? "会话异常" : `护栏锁止：${state.decision}`;
+      elBannerSub.textContent = state.error || state.decision_reason || "物理时间不可回滚，请按 F5 重置分集";
+    } else if (state.paused) {
+      elBtnRun.classList.add("state-paused");
+      elRunLabel.textContent = "已暂停 · Space";
+      elBanner.classList.remove("hidden");
+      elBannerTitle.textContent = "工作台已暂停";
+      elBannerSub.textContent = "按 Space 或点击右上角按钮开始运行";
+    } else {
+      elBtnRun.classList.add("state-run");
+      elRunDot.classList.add("pulse");
+      elRunLabel.textContent = "运行中 · Space";
+      elBanner.classList.add("hidden");
+    }
+
+    // Recording pill
+    const stepStr = String(state.steps || 0).padStart(4, "0");
+    if (state.recording) {
+      elBtnRec.classList.add("rec-on");
+      elRecDot.classList.add("pulse");
+      elRecLabel.textContent = `REC · ${stepStr} 帧`;
+    } else {
+      elBtnRec.classList.remove("rec-on");
+      elRecDot.classList.remove("pulse");
+      elRecLabel.textContent = `录制 · F9 (${stepStr})`;
+    }
+
+    // Display toggles
+    elBtnOverlay.classList.toggle("active-dark", overlayOn);
+    elBtnZoom.textContent = `C ${zoom.toFixed(1)}×`;
+    elViewportImg.style.transform = `scale(${zoom})`;
+    elViewportImg.classList.toggle("pixelated", Math.max(fw, fh) <= 256);
+
+    // Viewport HUD
+    const followName = FOLLOW_LABELS[state.follow] || state.follow;
+    elHudTl.textContent = `ECM VIEW · ${zoom.toFixed(1)}× · ${followName}`;
+    elHudTr.textContent = `${fw}×${fh}`;
+    elHudBr.textContent = connected ? "LOCAL · 127.0.0.1" : "连接断开，重试中…";
+
+    // Frame refresh only when sequence changes
+    if (state.seq !== lastSeq) {
+      lastSeq = state.seq;
+      elViewportImg.src = `/api/frame?seq=${state.seq}`;
+    }
+
+    // Card 1: eval reference
+    const cutMm = Number(score.cut_mm || 0);
+    const targetMm = Math.max(0.1, Number(score.target_mm || 9.0));
+    elCutVal.textContent = cutMm.toFixed(1);
+    elCutTarget.textContent = `/ ${targetMm.toFixed(1)} mm`;
+    const pct = Math.max(0, Math.min(100, (cutMm / targetMm) * 100));
+    elCutBar.style.width = `${pct.toFixed(1)}%`;
+    elCutBar.style.background = score.torn > 0 ? "#DC2626" : "#16A34A";
+
+    if (state.decision_allowed === false || state.fault) {
+      elGuardPill.classList.add("veto");
+      elGuardPill.textContent = state.decision_rolled_back
+        ? `拦截 · 已回滚`
+        : `护栏拦截 · ${state.decision}`;
+    } else {
+      elGuardPill.classList.remove("veto");
+      elGuardPill.textContent = "SafetyShield 通过";
+    }
+
+    const strain = score.median_strain;
+    if (strain === null || strain === undefined) {
+      elStrainVal.textContent = "—";
+      elStrainVal.className = "spark-val mono";
+    } else {
+      elStrainVal.textContent = Number(strain).toFixed(3);
+      elStrainVal.className = "spark-val mono" + (strain >= 0.25 ? " crit" : strain >= 0.18 ? " warn" : "");
+    }
+    renderSparkline(state.strain_history || []);
+
+    const torn = Number(score.torn || 0);
+    const vetoes = Number(state.veto_count || 0);
+    elStatTorn.textContent = String(torn);
+    elStatTorn.className = "stat-num mono" + (torn > 0 ? " danger" : "");
+    elStatSteps.textContent = String(state.steps || 0);
+    elStatVeto.textContent = String(vetoes);
+    elStatVeto.className = "stat-num mono" + (vetoes > 0 ? " danger" : "");
+
+    // Card 2: 4-arm encoders
+    renderArms(state.arms);
+
+    // Card 3: mode & assist buttons
+    $("btn-mode-trans").classList.toggle("active", !state.wrist);
+    $("btn-mode-wrist").classList.toggle("active", Boolean(state.wrist));
+    document.querySelectorAll("[data-goal]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.goal === state.goal);
+    });
+    document.querySelectorAll("[data-follow]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.follow === state.follow);
+    });
+
+    // Card 4: SafetyShield feed
+    renderFeed(state.events);
+
+    // Footer right
+    if (state.saved) {
+      elFooterRight.textContent = `已保存: ${state.saved}`;
+    } else {
+      elFooterRight.textContent = "127.0.0.1 本地工作台 · 零外部依赖";
+    }
+
+    renderOverlay();
+  }
+
+  function toggleHelp(open) {
+    helpOpen = open === undefined ? !helpOpen : Boolean(open);
+    elHelpModal.classList.toggle("hidden", !helpOpen);
+  }
+
+  // Click handlers
+  elBtnRun.addEventListener("click", () => postJson("/api/action", { action: "toggle_pause" }));
+  elBtnRec.addEventListener("click", () => postJson("/api/action", { action: "toggle_record" }));
+  elBtnOverlay.addEventListener("click", () => { overlayOn = !overlayOn; render(); });
+  elBtnZoom.addEventListener("click", () => { zoomIdx = (zoomIdx + 1) % ZOOMS.length; render(); });
+  $("btn-help").addEventListener("click", () => toggleHelp(true));
+  $("btn-help-close").addEventListener("click", () => toggleHelp(false));
+  elHelpModal.addEventListener("click", (e) => {
+    if (e.target === elHelpModal) toggleHelp(false);
+  });
+
+  $("btn-reset").addEventListener("click", async () => {
+    await postJson("/api/action", { action: "reset" });
+    showHint("正在保存当前非空分集并重置会话…");
+  });
+
+  $("btn-mode-trans").addEventListener("click", () => {
+    if (state.paused) { showHint("请先按 Space 运行后再切换操作模式"); return; }
+    if (state.wrist) postJson("/api/action", { action: "toggle_wrist" });
+  });
+  $("btn-mode-wrist").addEventListener("click", () => {
+    if (state.paused) { showHint("请先按 Space 运行后再切换操作模式"); return; }
+    if (!state.wrist) postJson("/api/action", { action: "toggle_wrist" });
+  });
+
+  document.querySelectorAll("[data-goal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.paused) { showHint("请先按 Space 运行后再切换 PSM3 辅助模式"); return; }
+      postJson("/api/action", { action: "set_goal", value: btn.dataset.goal });
+    });
+  });
+
+  document.querySelectorAll("[data-follow]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.paused) { showHint("请先按 Space 运行后再切换 ECM 跟随模式"); return; }
+      postJson("/api/action", { action: "set_follow", value: btn.dataset.follow });
+    });
+  });
+
+  // Keyboard handlers
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "F1" || e.key === "?") {
+      e.preventDefault();
+      toggleHelp();
+      return;
+    }
+    if (helpOpen && e.code === "Escape") {
+      e.preventDefault();
+      toggleHelp(false);
+      return;
+    }
+    if (e.repeat) return;
+    if (e.code === "KeyV") { overlayOn = !overlayOn; render(); return; }
+    if (e.code === "KeyC") { zoomIdx = (zoomIdx + 1) % ZOOMS.length; render(); return; }
+    if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "F5", "F9"].includes(e.code)) {
+      e.preventDefault();
+    }
+    postJson("/api/key", { type: "down", code: e.code });
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "KeyV" || e.code === "KeyC" || e.code === "F1") return;
+    postJson("/api/key", { type: "up", code: e.code });
+  });
+
+  window.addEventListener("blur", () => { postJson("/api/key", { type: "blur" }); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) postJson("/api/key", { type: "blur" });
+  });
+
+  elViewportImg.addEventListener("load", renderOverlay);
+  window.addEventListener("resize", renderOverlay);
+
+  // Initial hydrate
+  render();
+
+  // Sequential polling loop
+  async function poll() {
+    try {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      if (res.ok) {
+        state = await res.json();
+        connected = true;
+        render();
+      } else {
+        connected = false;
+      }
+    } catch {
+      connected = false;
+    }
+    setTimeout(poll, connected ? 70 : 400);
+  }
+  setTimeout(poll, 70);
+})();
+</script>
+</body>
+</html>

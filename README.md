@@ -64,7 +64,7 @@ flowchart BT
     O["只读 SensorObservation<br/>（RGB · 米制深度 · 48 维编码器）"]
     M["安全监控通道<br/>（仅向护栏返回枚举级 Veto）"]
     P["感知抽象 + 14 状态 CutTaskFSM"]
-    T["v1 双手遥操作工作台<br/>（中性暗灰 UI + 流式 NPZ 录制）"]
+    T["v1 双手遥操作工作台<br/>（浅色医疗极简 Web UI + 流式 NPZ）"]
     A["MultiArmCutEnv · 外部策略<br/>（RL / ACT / Diffusion Policy / VLA）"]
     R["独立评分器 · EpisodeScorer<br/>（仅在 control_context 外创建与结算）"]
     D["EpisodeScore / eval_*<br/>（切通长度 · 偏轴 · 撕裂 · 核实完成）"]
@@ -85,7 +85,7 @@ flowchart BT
 
 ## 三分钟快速上手
 
-在完整源码目录中激活 Python 3.11+ 虚拟环境即可运行。**Windows 中文路径推荐使用 Python 3.13**；如需安装 CoppeliaSim 实景交互，请另外安装 Tk、CoppeliaSim Edu 4.10 并设置 `COPPELIASIM_ROOT`（默认占用空闲端口 `25670` / `25690`）。
+在完整源码目录中激活 Python 3.11+ 虚拟环境即可运行。**Windows 中文路径推荐使用 Python 3.13**；新版 `davinci teleop` 默认打开 `127.0.0.1` 本地浏览器工作台（无需 Tk 或额外 Web 依赖），如需连接 CoppeliaSim 实景交互，请另外安装 CoppeliaSim Edu 4.10 并设置 `COPPELIASIM_ROOT`（默认占用空闲端口 `25670` / `25690`）。
 
 <table>
 <tr>
@@ -110,7 +110,7 @@ davinci teleop --record recordings
 | --- | --- | :---: |
 | `davinci doctor` | 检查 Python 版本、核心/可选依赖、4 臂 48 编码器、场景与 Lua 资产 | 否 |
 | `davinci demo [--all-scenarios] [--record DIR]` | 运行 14 状态视觉切割演示（默认合成轨道，支持全部 8 种场景与录制） | 默认否 |
-| `davinci teleop [--offline] [--smoke] [--record DIR]` | 启动键盘双手遥操作工作台（加 `--offline --smoke` 可无窗口自检录制） | 可选 |
+| `davinci teleop [--offline] [--ui {web,tk}] [--smoke] [--record DIR]` | 启动键盘双手遥操作工作台（默认浅色医疗极简 Web UI，可选 `--ui tk`；加 `--offline --smoke` 无窗口自检） | 可选 |
 | `davinci replay <ep_dir> [--contact-sheet PNG] [--export-hdf5 H5] [--export-jsonl JSONL]` | 校验 SHA-256、打印动作/安全统计、生成缩略图拼图并导出 HDF5 / JSONL | 否 |
 | `davinci bench report` | 只读核验 52 份 M7 封存回执与哈希，重建四策略配对对照表 | 否 |
 
@@ -136,7 +136,7 @@ davinci-multiarm-rcm-simulation/
 │   ├── perception/          # BasePerception、PerceptionResult（VALID/OCCLUDED/UNKNOWN）
 │   ├── control/             # 14 状态 CutTaskFSM 与双钳自适应牵拉策略
 │   ├── env/                 # MultiArmCutEnv（类 Gym 标准 API + 强制 SafetyShield）
-│   ├── teleop/              # 中性暗灰 Tk 控制台、流式 NPZ 录制器、回放拼图与 HDF5/JSONL 导出
+│   ├── teleop/              # 浅色极简本地 Web 工作台（兼容 --ui tk）、流式 NPZ、回放与导出
 │   └── benchmark/           # EpisodeScorer 独立结构评分器、M7 封存回执核验
 ├── src/                     # 核心嵌入式 Lua 控制器、双面接触与 PBD 源码（12 文件）
 ├── scenes/                  # 4 个精选 .ttt 场景（主场景 + 内窥镜拾放 + 脚端对接 + 三臂对照）
@@ -209,11 +209,11 @@ davinci-multiarm-rcm-simulation/
 
 ### ④ 全新 v1 双手遥操作工作台与流式数据采集
 
-`v1.0` 重新设计了键盘双手遥操作前端（[`davinci_rcm/teleop/panel.py`](davinci_rcm/teleop/panel.py)），弃用旧版深蓝+青绿配色，改为**中性暗灰（Obsidian / Graphite）手术工作台视觉风格**：准确还原粉红色组织与金属器械色彩，将独立评测参考、操作/辅助模式与键帽速查清晰分区，并同步统一了 `davinci replay --contact-sheet` 拼图配色。
+`v1.0` 重新设计了键盘双手遥操作前端（[`davinci_rcm/teleop/web.py`](davinci_rcm/teleop/web.py) + [`web_ui.html`](davinci_rcm/teleop/web_ui.html)），弃用旧版深蓝+青绿配色，改为**浅色医疗极简（Light Clinical Minimalist）本地 Web 工作台**（零外部依赖，仅绑定 `127.0.0.1` 并附会话令牌；仍保留 `--ui tk` 备选）。雾白画布与纯白卡片突出独立评测进度、60 帧模型应变曲线、四臂编码器遥测与 `SafetyShield` 护栏事件流，深曜石圆角内窥镜视口还原粉红色组织与金属器械原色；快捷键收进右上角 `? 快捷键` 抽屉，并统一了 `davinci replay --contact-sheet` 拼图配色。
 
-![全新的 v1 中性暗灰双手遥操作工作台：顶部状态栏、左侧内窥镜视口、右侧评测参考与模式卡片及键帽速查](docs/media/teleop-console.png)
+![全新的 v1 浅色医疗极简本地 Web 遥操作工作台：顶部状态与控制栏、深曜石内窥镜视口、右侧评测参考与应变曲线、四臂编码器遥测及 SafetyShield 护栏事件流](docs/media/teleop-console.png)
 
-*上图为重构后真实 `ConsoleWindow` 窗口实拍（`1360×860`），视口内展示封存的 CoppeliaSim 三臂画面作为排版示例。实际录制落盘的 `obs_rgb` **不包含**任何瞄准框、叠字或评测分数；辅助臂仅读取归位标定、编码器与枚举级护栏信号。*
+*上图为新版真实 `WebConsoleServer` 渲染的实拍截图（`1440×860`），视口内展示封存的 CoppeliaSim 三臂画面作为排版示例。实际录制落盘的 `obs_rgb` **不包含**任何瞄准框、叠字或评测分数；辅助臂仅读取归位标定、编码器与枚举级护栏信号。*
 
 #### 键盘操作速查
 

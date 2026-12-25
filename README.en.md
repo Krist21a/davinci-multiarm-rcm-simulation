@@ -64,7 +64,7 @@ flowchart BT
     O["Read-only SensorObservation<br/>(RGB · depth in m · 48 encoders)"]
     M["Safety monitor channel<br/>(enum-only Veto back to shield)"]
     P["Perception + 14-state CutTaskFSM"]
-    T["v1 Bimanual Teleop Console<br/>(neutral graphite UI + streaming NPZ)"]
+    T["v1 Bimanual Teleop Workstation<br/>(Light Clinical Web UI + streaming NPZ)"]
     A["MultiArmCutEnv · External policy<br/>(RL / ACT / Diffusion Policy / VLA)"]
     R["Independent EpisodeScorer<br/>(created & scored outside control_context)"]
     D["EpisodeScore / eval_*<br/>(cut mm · off-axis · tears · verified done)"]
@@ -85,7 +85,7 @@ flowchart BT
 
 ## First Run in Three Minutes
 
-Activate a Python 3.11+ virtual environment inside a full checkout. **On Windows, prefer Python 3.13 for editable installs in non-ASCII paths.** Interactive CoppeliaSim mode additionally requires Tk, CoppeliaSim Edu 4.10, `COPPELIASIM_ROOT`, and free ports `25670` / `25690`.
+Activate a Python 3.11+ virtual environment inside a full checkout. **On Windows, prefer Python 3.13 for editable installs in non-ASCII paths.** `davinci teleop` now opens a zero-dependency localhost (`127.0.0.1`) Light Clinical Web workstation by default (no Tk required); live CoppeliaSim mode additionally requires CoppeliaSim Edu 4.10, `COPPELIASIM_ROOT`, and free ports `25670` / `25690`.
 
 <table>
 <tr>
@@ -110,7 +110,7 @@ davinci teleop --record recordings
 | --- | --- | :---: |
 | `davinci doctor` | Verify Python, optional/core packages, 4 arms, 48 encoders, scenes & Lua assets | No |
 | `davinci demo [--all-scenarios] [--record DIR]` | Run the 14-state visual cutting demo (default synthetic rail; records standard episodes) | Default no |
-| `davinci teleop [--offline] [--smoke] [--record DIR]` | Launch the keyboard bimanual console (`--offline --smoke` runs headless capture) | Optional |
+| `davinci teleop [--offline] [--ui {web,tk}] [--smoke] [--record DIR]` | Launch the bimanual workstation (default Light Clinical Web UI; optional `--ui tk`; `--offline --smoke` headless capture) | Optional |
 | `davinci replay <ep_dir> [--contact-sheet PNG] [--export-hdf5 H5] [--export-jsonl JSONL]` | Verify SHA-256, print stats, render thumbnail contact sheet & export HDF5 / JSONL | No |
 | `davinci bench report` | Verify 52 sealed M7 receipts offline and rebuild the four-policy contrast table | No |
 
@@ -136,7 +136,7 @@ davinci-multiarm-rcm-simulation/
 │   ├── perception/          # BasePerception & PerceptionResult (VALID/OCCLUDED/UNKNOWN)
 │   ├── control/             # 14-state CutTaskFSM & bilateral traction policy
 │   ├── env/                 # MultiArmCutEnv (Gym-style API + mandatory SafetyShield)
-│   ├── teleop/              # Neutral graphite Tk console, streaming NPZ, replay & exporters
+│   ├── teleop/              # Light Clinical local Web workstation (--ui tk fallback), NPZ & exports
 │   └── benchmark/           # Independent EpisodeScorer & M7 receipt verifier
 ├── src/                     # Core embedded Lua controllers, contact & PBD sources (12 files)
 ├── scenes/                  # 4 curated .ttt scenes (articulated, endoscope, docking, 3-arm)
@@ -209,11 +209,11 @@ Because cutting targets deform as the sheet stretches and opens, [`CutTaskFSM`](
 
 ### 4. Redesigned v1 Bimanual Teleop Console & Streaming Capture
 
-The v1 keyboard console ([`davinci_rcm/teleop/panel.py`](davinci_rcm/teleop/panel.py)) replaces the legacy navy-and-cyan layout with a **neutral obsidian/graphite surgical workstation theme** for accurate tissue and metal color rendering, clear card hierarchy, and matching graphite styling in `davinci replay --contact-sheet`.
+The v1 keyboard console ([`davinci_rcm/teleop/web.py`](davinci_rcm/teleop/web.py) + [`web_ui.html`](davinci_rcm/teleop/web_ui.html)) replaces the legacy navy-and-cyan layout with a **Light Clinical Minimalist local Web workstation** (zero extra dependencies, bound strictly to `127.0.0.1` with a per-session CSRF token; `--ui tk` remains available as a fallback). Mist-white canvas and crisp white cards present the independent eval progress, 60-frame model strain sparkline, 4-arm encoder telemetry, and live `SafetyShield` guard feed alongside a deep obsidian endoscope viewport for accurate tissue and metal color rendering. Shortcuts live cleanly inside the `?` modal drawer.
 
-![Redesigned v1 neutral-graphite teleoperation console with top status pills, endoscope viewport, eval reference card, mode toggles, and keycap cheat-sheet](docs/media/teleop-console.png)
+![Redesigned v1 Light Clinical local Web teleoperation workstation showing top status bar, obsidian endoscope viewport, eval reference with strain sparkline, 4-arm telemetry, mode toggles, and SafetyShield guard feed](docs/media/teleop-console.png)
 
-*Real capture of the redesigned `ConsoleWindow` (`1360×860`) displaying an archived CoppeliaSim 3-arm frame for layout preview. Recorded `obs_rgb` frames contain **no** reticles, overlays, or scores; assistive controls read only home calibration, encoders, and enum-level guard signals.*
+*Real capture of the served `WebConsoleServer` (`1440×860`) displaying an archived CoppeliaSim 3-arm frame for layout preview. Recorded `obs_rgb` frames contain **no** reticles, overlays, or scores; assistive controls read only home calibration, encoders, and enum-level guard signals.*
 
 #### Key Bindings
 
