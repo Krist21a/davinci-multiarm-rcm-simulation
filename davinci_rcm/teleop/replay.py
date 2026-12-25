@@ -136,16 +136,17 @@ def contact_sheet(arrays, out):
     rgb, stamps = arrays["obs_rgb"], arrays["timestamps_s"]
     indices = np.linspace(0, len(rgb)-1, min(12, len(rgb)), dtype=int)
     cols = min(4, len(indices))
-    panel = Image.new("RGB", (cols * 248, ((len(indices)+cols-1)//cols) * 210), "#122133")
+    panel = Image.new("RGB", (cols * 248, ((len(indices)+cols-1)//cols) * 210), "#16181B")
     draw = ImageDraw.Draw(panel)
     for j, i in enumerate(indices):
         x, y = (j % cols) * 248, (j // cols) * 210
+        draw.rectangle((x+4, y+4, x+244, y+204), fill="#1C1E21", outline="#2E3238")
         frame = Image.fromarray(rgb[i])
-        scale = min(236 / frame.width, 178 / frame.height)
+        scale = min(232 / frame.width, 172 / frame.height)
         frame = frame.resize((max(1, round(frame.width*scale)), max(1, round(frame.height*scale))))
-        panel.paste(frame, (x+(248-frame.width)//2, y+(184-frame.height)//2))
+        panel.paste(frame, (x+(248-frame.width)//2, y+8+(172-frame.height)//2))
         veto = arrays["safety_vetoed"][i]
-        draw.text((x+6, y+186), f"#{i}   {stamps[i]:.3f}s   {arrays['safety_codes'][i]}",
-                  fill="#ffad84" if veto else "#aef1e3")
+        draw.text((x+10, y+184), f"#{i}  {stamps[i]:.3f}s  {arrays['safety_codes'][i]}",
+                  fill="#F87171" if veto else "#E5E7EB")
     with output_file(out) as tmp:
         panel.save(tmp, format="PNG")

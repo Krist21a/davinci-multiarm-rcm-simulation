@@ -407,3 +407,37 @@ class CaptureTests(unittest.TestCase):
             with self.assertRaises(RuntimeError), dedicated(args, Event()):
                 self.fail("port conflict")
             spawn.assert_not_called()
+
+    def test_console_theme_drops_legacy_navy_cyan_and_renders(self):
+        from davinci_rcm.teleop.panel import ConsoleWindow, THEME
+
+        legacy = {"#0d1923", "#122634", "#8ee8d2", "#80e7d0", "#122133", "#aef1e3"}
+        self.assertTrue(legacy.isdisjoint({v.lower() for v in THEME.values()}))
+
+        import tkinter as tk
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"Tk display unavailable: {exc}")
+        root.withdraw()
+        try:
+            view = ConsoleWindow(root, offline=True)
+            sample = dict(
+                rgb=np.zeros((40, 96, 3), dtype=np.uint8),
+                marks={"tip": (30, 17), "front": (52, 23)},
+                recording=True,
+                steps=12,
+                wrist=True,
+                goal="auto",
+                follow="hands",
+                decision="ok",
+                score=SimpleNamespace(cut_mm=4.5, torn=0, median_strain=0.072),
+                fault=False,
+            )
+            view.render(sample, paused=False)
+            view.render(sample, paused=True)
+            root.update_idletasks()
+            self.assertIn("REC", view.rec_lbl.cget("text"))
+            self.assertEqual(view.cut_val.cget("text"), "4.5")
+        finally:
+            root.destroy()
