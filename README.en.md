@@ -110,6 +110,7 @@ davinci teleop --record recordings
 | --- | --- | :---: |
 | `davinci doctor` | Verify Python, optional/core packages, 4 arms, 48 encoders, scenes & Lua assets | No |
 | `davinci demo [--all-scenarios] [--record DIR]` | Run the 14-state visual cutting demo (default synthetic rail; records standard episodes) | Default no |
+| `davinci learn {collect,train,eval,pipeline}` | Collect demos, filter/window without `eval_*`, train a NumPy action-chunking policy & evaluate under `SafetyShield` | No |
 | `davinci teleop [--offline] [--ui {web,tk}] [--smoke] [--record DIR]` | Launch the bimanual workstation (default Light Clinical Web UI; optional `--ui tk`; `--offline --smoke` headless capture) | Optional |
 | `davinci replay <ep_dir> [--contact-sheet PNG] [--export-hdf5 H5] [--export-jsonl JSONL]` | Verify SHA-256, print stats, render thumbnail contact sheet & export HDF5 / JSONL | No |
 | `davinci bench report` | Verify 52 sealed M7 receipts offline and rebuild the four-policy contrast table | No |
@@ -136,14 +137,15 @@ davinci-multiarm-rcm-simulation/
 │   ├── perception/          # BasePerception & PerceptionResult (VALID/OCCLUDED/UNKNOWN)
 │   ├── control/             # 14-state CutTaskFSM & bilateral traction policy
 │   ├── env/                 # MultiArmCutEnv (Gym-style API + mandatory SafetyShield)
+│   ├── learning/            # Filtered chunk dataset, ActionCodec, NumPy policy & guarded eval
 │   ├── teleop/              # Light Clinical local Web workstation (--ui tk fallback), NPZ & exports
 │   └── benchmark/           # Independent EpisodeScorer & M7 receipt verifier
 ├── src/                     # Core embedded Lua controllers, contact & PBD sources (12 files)
 ├── scenes/                  # 4 curated .ttt scenes (articulated, endoscope, docking, 3-arm)
 ├── config/                  # Kinematics, collisions, instrument roles, task & M7 configs (15 files)
 ├── models/                  # Third-party meshes, source manifests & licenses (84 files)
-├── examples/                # 4 standalone runnable scripts
-├── tests/                   # 108 offline unit tests (Lua 5.4 + hidden-damage counterexample)
+├── examples/                # 5 standalone runnable scripts
+├── tests/                   # 117 offline unit tests (Lua 5.4, counterexample & imitation loop)
 ├── validation/task/m7_marked_hinge_v1/  # 52 sealed M7 receipt JSON files
 └── docs/                    # 5 curated guides (Chinese) + visual/video assets
 ```
@@ -292,6 +294,36 @@ See [Embodied env & safety contract](docs/EMBODIED_ENV_AND_SAFETY.md) (Chinese) 
 
 ---
 
+### 6. End-to-End Imitation Learning Loop & Guarded Evaluation
+
+[`davinci_rcm/learning/`](davinci_rcm/learning/) closes the full **collect → filter & window → train → SHA-256 checkpoint → `SafetyShield` closed-loop evaluation** loop with **zero extra required dependencies** (pure NumPy). Training strictly calls `load_training()` plus `safety_vetoed` / `segment_start` masks and never opens any `eval_*` column (verified by spying on `NpzFile.__getitem__` in unit tests).
+
+```sh
+davinci learn pipeline
+# Or run the standalone example directly:
+python -B examples/05_imitation_policy.py
+```
+
+A 2-hidden-layer GELU MLP (`chunk_size=4`, step-0 weighted so multimodal occlusion branches do not blur immediate control) maps `4×12` mean+max RGB pooling, 12-frame visibility history, and 48-D encoders to 24-D action chunks. It trains in `1.46 s` on CPU (`loss 1.6702 → 0.0053`, `raw=108 → kept=56 windows`):
+
+| Policy | Scenario | Steps | Cut (mm) | Over | Torn | Vetoes | Verified | Notes |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| `fsm_expert` | `nominal` | 32 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | Rule-based reference |
+| `fsm_expert` | `occlusion_transient` | 37 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | Waits through brief blackout |
+| `fsm_expert` | `occlusion_persistent` | 42 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | Steers ECM to clear view |
+| `fsm_expert` | `relax_large` | 24 | `3.0/9.0` | `0.0` | 0 | 0 | ❌ | `retraction_exhausted` (internal advisory) |
+| **`chunk_policy`** | **`nominal`** | **15** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | Independently verified |
+| **`chunk_policy`** | **`occlusion_transient`** | **18** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | Waits and resumes autonomously |
+| **`chunk_policy`** | **`occlusion_persistent`** | **23** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | Steers ECM and finishes |
+| `chunk_policy` | `relax_large` | 15 | `9.0/9.0` | `0.0` | 0 | 0 | ✅* | *See note below* |
+| **`policy+ood`** | **`nominal` (noise 2.5)** | **40** | **`0.0/9.0`** | **`0.0`** | **0** | **40** | **❌** | 40/40 vetoed; zero tears/overcut |
+
+> *Honesty note*: Soft tension loss in `relax_large` (`median_strain=0.01`) is unobserved in `MultiArmCutEnv`'s sensor-only interface and is not a hard `SafetyShield` veto on the simplified offline fixture, so cutting through it does not imply tension recovery.
+
+See [`examples/05_imitation_policy.py`](examples/05_imitation_policy.py) · [Embodied env & safety contract](docs/EMBODIED_ENV_AND_SAFETY.md).
+
+---
+
 ## Research Findings, Negative Results & Physical Limits
 
 > **Material separation, optical confirmation, and safe withdrawal are three distinct requirements.**
@@ -355,6 +387,7 @@ With the bladder retained, none of the tested prostate-lateral targets admitted 
 | [Teleoperation & data protocol](docs/TELEOP_AND_DATA.md) | [02 · Headless capture & replay](examples/02_teleop_record.py) |
 | [Embodied env, safety & counterexample](docs/EMBODIED_ENV_AND_SAFETY.md) | [03 · Run the 14-state visual cut FSM](examples/03_fsm_autonomous_cut.py) |
 | [Research findings & reproduction](docs/RESEARCH_FINDINGS.md) | [04 · Policy loop, veto & post-episode score](examples/04_embodied_env_policy.py) |
+| | [05 · End-to-end imitation learning under shield](examples/05_imitation_policy.py) |
 
 ### Archive & Open Data
 

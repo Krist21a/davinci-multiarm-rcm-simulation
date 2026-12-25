@@ -1,6 +1,6 @@
-# 四个入门示例
+# 五个入门示例
 
-在已完成可编辑安装的虚拟环境中，从仓库根目录执行。四个示例默认离线运行，不启动 CoppeliaSim。
+在已完成可编辑安装的虚拟环境中，从仓库根目录执行。五个示例默认离线运行，不启动 CoppeliaSim。
 
 | 命令 | 可观察的结果 |
 | --- | --- |
@@ -8,6 +8,7 @@
 | `python -B examples/02_teleop_record.py --offline` | 固定键盘序列录制、SHA-256 校验、训练字段和维度。加 `--record DIR` 保留文件 |
 | `python -B examples/03_fsm_autonomous_cut.py` | 14 状态控制器的转移路径及独立核实回执。加 `--scenario relax_large` 查看预算耗尽 |
 | `python -B examples/04_embodied_env_policy.py` | 外部策略提交越界动作、护栏拒止、预算截断及控制上下文内禁止评分 |
+| `python -B examples/05_imitation_policy.py` | 示范采集、零 `eval_*` 过滤切窗、NumPy 动作块策略训练、SHA-256 校验与 `SafetyShield` 闭环及 OOD 压测 |
 
 ## 命令行
 
@@ -15,6 +16,7 @@
 davinci doctor
 davinci bench report
 davinci demo --all-scenarios --record demos
+davinci learn pipeline
 davinci replay demos/ep_0000 --contact-sheet frames.png --export-jsonl index.jsonl
 davinci teleop --offline --record recordings
 ```

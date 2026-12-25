@@ -88,4 +88,13 @@ with MultiArmCutEnv(backend="offline", max_steps=4) as env:
 
 `--all-scenarios` 运行全部八例。relax_large 的预期结果是 4 轮牵拉后 FAILED。命令退出码 0 表示符合场景预期，该回合的 verified_done 和 success 均保留 false。任何未预期失败均返回非零。合成成绩不计入历史 M7 对照表。
 
+## 端到端模仿学习闭环（`davinci learn`）
+
+[`davinci_rcm/learning/`](../davinci_rcm/learning/) 在零新增必需依赖下打通了采集、过滤切窗、策略训练、SHA-256 检查点校验与护栏闭环评测：
+
+- `davinci learn collect --out DIR`：收集离线专家轨迹（加 `--include-teleop-smoke` 可混入遥操作样例）。
+- `davinci learn train --data DIR --out CKPT`：通过 `load_training()` 与只读 `safety_vetoed` / `segment_start` 掩码构建动作块数据集（绝不打开 `eval_*`），压缩可见空闲过渡帧并携带暂停断点，过滤被拦截帧与跨段窗口；使用纯 NumPy 双层 GELU MLP（`4×12` 均值/最大 RGB 池化 + 12 帧可见性历史 + 48 维编码器，`chunk_size=4`，步 0 加权）完成训练并保存带 SHA-256 的检查点。
+- `davinci learn eval --policy CKPT --compare-fsm --ood-noise 2.5`：通过 `ActionCodec` 把 24 维增量解码为 `Action` / `JawAction`（`clamp=False`，OOD 超限动作原样交给 `SafetyShield` 拦截），在 `control_context()` 内闭环运行，回合结束后由 `score_episode()` 独立结算。
+- `davinci learn pipeline`：一键跑通采集、训练、校验重载、三类可观测视觉工况（`nominal`、`occlusion_transient`、`occlusion_persistent`）、`relax_large` 对照与 OOD 护栏压测。注意：`relax_large` 中的软性张力回松在简化离线传感接口中不可观测，且不是硬拒止项，因此策略完成切通不代表恢复了张力。
+
 研究仅针对非解剖 PBD 试片。模型应变不是实测组织力。M3 解剖定位仍受阻，不作临床安全宣称。

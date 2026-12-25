@@ -49,7 +49,7 @@ davinci replay recordings/ep_0000 --contact-sheet recordings/frames.png
 
 首次使用空目录会得到 `ep_0000`。再次录制请用命令打印的新目录，拼图也请使用新文件名。看到 29 帧和 1 次否决是预期结果，固定按键序列故意在建立双侧支撑前操作剪刀。这是采集链路自检，任务没有成功。
 
-接下来可跑 [四个独立示例](../examples/README.md)，或执行 `python -B -m unittest discover -s tests -v`。缺少独立原生 Lua 库时，对应测试明确跳过。`lupa.lua54` 仍可执行实际试片和双面接触 Lua。
+接下来可跑 [五个独立示例](../examples/README.md)（含端到端模仿学习 `davinci learn pipeline`），或执行 `python -B -m unittest discover -s tests -v`。缺少独立原生 Lua 库时，对应测试明确跳过。`lupa.lua54` 仍可执行实际试片和双面接触 Lua。
 
 ## 4 · 可选的交互式工作台
 

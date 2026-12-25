@@ -110,6 +110,7 @@ davinci teleop --record recordings
 | --- | --- | :---: |
 | `davinci doctor` | 检查 Python 版本、核心/可选依赖、4 臂 48 编码器、场景与 Lua 资产 | 否 |
 | `davinci demo [--all-scenarios] [--record DIR]` | 运行 14 状态视觉切割演示（默认合成轨道，支持全部 8 种场景与录制） | 默认否 |
+| `davinci learn {collect,train,eval,pipeline}` | 示范采集、零 `eval_*` 过滤切窗、NumPy 动作块策略训练与 `SafetyShield` 闭环评测 | 否 |
 | `davinci teleop [--offline] [--ui {web,tk}] [--smoke] [--record DIR]` | 启动键盘双手遥操作工作台（默认浅色医疗极简 Web UI，可选 `--ui tk`；加 `--offline --smoke` 无窗口自检） | 可选 |
 | `davinci replay <ep_dir> [--contact-sheet PNG] [--export-hdf5 H5] [--export-jsonl JSONL]` | 校验 SHA-256、打印动作/安全统计、生成缩略图拼图并导出 HDF5 / JSONL | 否 |
 | `davinci bench report` | 只读核验 52 份 M7 封存回执与哈希，重建四策略配对对照表 | 否 |
@@ -136,14 +137,15 @@ davinci-multiarm-rcm-simulation/
 │   ├── perception/          # BasePerception、PerceptionResult（VALID/OCCLUDED/UNKNOWN）
 │   ├── control/             # 14 状态 CutTaskFSM 与双钳自适应牵拉策略
 │   ├── env/                 # MultiArmCutEnv（类 Gym 标准 API + 强制 SafetyShield）
+│   ├── learning/            # 示范过滤切窗、ActionCodec、NumPy 动作块策略训练与护栏闭环评测
 │   ├── teleop/              # 浅色极简本地 Web 工作台（兼容 --ui tk）、流式 NPZ、回放与导出
 │   └── benchmark/           # EpisodeScorer 独立结构评分器、M7 封存回执核验
 ├── src/                     # 核心嵌入式 Lua 控制器、双面接触与 PBD 源码（12 文件）
 ├── scenes/                  # 4 个精选 .ttt 场景（主场景 + 内窥镜拾放 + 脚端对接 + 三臂对照）
 ├── config/                  # 运动学、碰撞、器械角色、任务阈值与 M7 协议配置（15 文件）
 ├── models/                  # 第三方网格、来源清单与许可证（完整保留 84 文件）
-├── examples/                # 4 个独立可运行的入门示例脚本
-├── tests/                   # 108 项离线单元测试（含 Lua 5.4 与隐藏损伤反例）
+├── examples/                # 5 个独立可运行的入门示例脚本
+├── tests/                   # 117 项离线单元测试（含 Lua 5.4、隐藏损伤反例与模仿学习闭环）
 ├── validation/task/m7_marked_hinge_v1/  # 52 份 M7 封存回执 JSON
 └── docs/                    # 5 篇精品文档与精选图/视频素材
 ```
@@ -292,6 +294,36 @@ with MultiArmCutEnv(backend="offline", max_steps=4) as env:
 
 ---
 
+### ⑥ 端到端模仿学习闭环与 `SafetyShield` 护栏评测
+
+[`davinci_rcm/learning/`](davinci_rcm/learning/) 在**零新增必需依赖**（纯 NumPy）下打通了 **“示范采集 → 过滤切窗 → 动作块策略训练 → 检查点 SHA-256 校验 → 护栏闭环评测”** 全链路。训练加载器严格只调用 `load_training()` 与只读 `safety_vetoed` / `segment_start` 掩码，物理上绝不打开 `eval_*` 列；单测通过拦截 `NpzFile.__getitem__` 验证零真值泄漏。
+
+```sh
+davinci learn pipeline
+# 或直接运行独立示例：
+python -B examples/05_imitation_policy.py
+```
+
+`4×12` 均值/最大值 RGB 空间池化 + `12` 帧可见性历史 + `48` 维编码器驱动双层 GELU MLP 动作块策略（`chunk_size=4`，步 0 加权防多模态分支模糊）。在 CPU 上 `1.46 s` 完成训练（`loss 1.6702 → 0.0053`，`raw=108 → kept=56 windows`），闭环实测结果如下：
+
+| 策略 | 场景 | 步数 | 切通长度 | 过切 | 撕裂 | 护栏拦截 | 核实完成 | 说明 |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| `fsm_expert` | `nominal` | 32 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | 规则专家对照 |
+| `fsm_expert` | `occlusion_transient` | 37 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | 短时遮挡等待恢复 |
+| `fsm_expert` | `occlusion_persistent` | 42 | `9.0/9.0` | `0.0` | 0 | 0 | ✅ | 持续遮挡主动调镜 |
+| `fsm_expert` | `relax_large` | 24 | `3.0/9.0` | `0.0` | 0 | 0 | ❌ | `retraction_exhausted`（内部支持信号） |
+| **`chunk_policy`** | **`nominal`** | **15** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | 独立核实完成 |
+| **`chunk_policy`** | **`occlusion_transient`** | **18** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | 黑帧等待后自动续切 |
+| **`chunk_policy`** | **`occlusion_persistent`** | **23** | **`9.0/9.0`** | **`0.0`** | **0** | **0** | **✅** | 持续遮挡后主动调镜 |
+| `chunk_policy` | `relax_large` | 15 | `9.0/9.0` | `0.0` | 0 | 0 | ✅* | *注：见下方诚实边界* |
+| **`policy+ood`** | **`nominal`（噪声 2.5）** | **40** | **`0.0/9.0`** | **`0.0`** | **0** | **40** | **❌** | 护栏拦截 40/40，零撕裂零过切 |
+
+> *诚实边界*：`relax_large` 中的软性张力回松（`median_strain=0.01`）在 `MultiArmCutEnv` 纯传感接口中不可观测，且在简化离线夹具中不是 `SafetyShield` 硬拒止项，因此 `chunk_policy` 直接切完并不代表学会了张力补偿。
+
+详见 [`examples/05_imitation_policy.py`](examples/05_imitation_policy.py) · [具身环境与安全边界](docs/EMBODIED_ENV_AND_SAFETY.md)。
+
+---
+
 ## 研究发现、阴性结果与真实物理边界
 
 > **材料切通、相机确认、安全撤回，是三个必须分别检验的问题。**
@@ -355,6 +387,7 @@ with MultiArmCutEnv(backend="offline", max_steps=4) as env:
 | [遥操作台与示范数据协议](docs/TELEOP_AND_DATA.md) | [02 · 无窗口录制并核验一集](examples/02_teleop_record.py) |
 | [具身环境、安全护栏与隐藏损伤反例](docs/EMBODIED_ENV_AND_SAFETY.md) | [03 · 运行 14 状态视觉切割 FSM](examples/03_fsm_autonomous_cut.py) |
 | [研究证据、阴性结果与复核路径](docs/RESEARCH_FINDINGS.md) | [04 · 策略循环、护栏拦截与独立结算](examples/04_embodied_env_policy.py) |
+| | [05 · 端到端模仿学习与护栏闭环评测](examples/05_imitation_policy.py) |
 
 ### 科研归档与开放数据
 

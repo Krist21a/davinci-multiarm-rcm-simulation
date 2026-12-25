@@ -308,7 +308,7 @@ class DemoTests(unittest.TestCase):
     def test_examples_run_without_simulator(self):
         examples = Path(__file__).resolve().parents[1] / "examples"
         scripts = sorted(examples.glob("*.py"))
-        self.assertEqual(len(scripts), 4)
+        self.assertEqual(len(scripts), 5)
         for script in scripts:
             with self.subTest(script=script.name), patch.object(sys, "argv", [str(script)]), \
                     redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()), \

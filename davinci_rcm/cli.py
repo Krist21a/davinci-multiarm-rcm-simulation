@@ -14,6 +14,7 @@ from .scenarios import SCENARIOS
 COMMANDS = {
     "teleop": "Control the simulated arms with a keyboard.",
     "demo": "Run the guarded autonomous cutting demonstration.",
+    "learn": "Collect demos, train an imitation policy and evaluate under SafetyShield.",
     "bench": "Report the archived M7 benchmark results.",
     "replay": "Verify, review and export a recorded episode offline.",
     "doctor": "Check Python, dependencies and local assets offline.",
@@ -75,6 +76,85 @@ def demo(args, scenarios):
     return 0 if passed else 1
 
 
+def learn(args) -> int:
+    import json
+    import tempfile
+
+    from .learning import (ActionChunkDataset, ActionChunkPolicy, DEFAULT_TRAIN_SCENARIOS,
+                           collect_demos, evaluate_fsm, evaluate_policy, format_eval_table,
+                           train_policy)
+
+    if args.operation == "collect":
+        created = collect_demos(
+            args.out,
+            scenarios=args.scenarios,
+            repeats=args.repeats,
+            include_teleop_smoke=args.include_teleop_smoke,
+        )
+        print(f"Collected {len(created)} episode(s) in {args.out}")
+        for path in created:
+            print(f"  {path}")
+        return 0
+    if args.operation == "train":
+        episodes = sorted(p for p in args.data.iterdir() if p.is_dir() and (p / "meta.json").is_file())
+        dataset = ActionChunkDataset.from_episodes(episodes, chunk_size=args.chunk_size)
+        policy, metrics = train_policy(
+            dataset, hidden=args.hidden, epochs=args.epochs, seed=args.seed
+        )
+        policy.save(args.out)
+        print(json.dumps(metrics, indent=2, ensure_ascii=False))
+        print(f"Saved policy checkpoint to {args.out}")
+        return 0
+    if args.operation == "eval":
+        policy = ActionChunkPolicy.load(args.policy)
+        policy_rows = evaluate_policy(
+            policy, scenarios=args.scenarios, max_steps=args.max_steps, label="chunk_policy"
+        )
+        fsm_rows = evaluate_fsm(args.scenarios) if args.compare_fsm else None
+        ood_rows = (
+            evaluate_policy(
+                policy, scenarios=("nominal",), max_steps=40, label="policy+ood",
+                action_noise_std=args.ood_noise,
+            )
+            if args.ood_noise > 0.0 else None
+        )
+        print(format_eval_table(policy_rows, fsm_rows=fsm_rows, ood_rows=ood_rows))
+        return 0
+
+    def _run_pipeline(work: Path) -> int:
+        demos_dir = work / "demos"
+        ckpt_dir = work / "policy"
+        episodes = collect_demos(demos_dir, scenarios=DEFAULT_TRAIN_SCENARIOS)
+        dataset = ActionChunkDataset.from_episodes(episodes, chunk_size=4)
+        policy, metrics = train_policy(dataset, hidden=128, epochs=args.epochs, seed=args.seed)
+        policy.save(ckpt_dir)
+        reloaded = ActionChunkPolicy.load(ckpt_dir)
+        eval_scenarios = (*DEFAULT_TRAIN_SCENARIOS, "relax_large")
+        fsm_rows = evaluate_fsm(eval_scenarios)
+        policy_rows = evaluate_policy(reloaded, scenarios=eval_scenarios, max_steps=100, label="chunk_policy")
+        ood_rows = evaluate_policy(
+            reloaded, scenarios=("nominal",), max_steps=40, label="policy+ood",
+            action_noise_std=2.5, seed=args.seed,
+        )
+        print(
+            f"Imitation pipeline | episodes={metrics['dataset']['episodes']} | "
+            f"raw={metrics['dataset']['raw_frames']} -> kept={metrics['dataset']['kept_frames']} "
+            f"windows={metrics['samples']} | loss {metrics['initial_loss']:.4f} -> {metrics['final_loss']:.4f} "
+            f"({metrics['train_time_s']:.2f}s)"
+        )
+        print(format_eval_table(policy_rows, fsm_rows=fsm_rows, ood_rows=ood_rows))
+        print("Relaxed tension (relax_large) is unobserved by sensor-only policies in this offline fixture.")
+        ok_id = all(r.verified_done and r.vetoes == 0 and r.torn == 0 for r in policy_rows[:3])
+        ok_ood = all(r.torn == 0 and r.overcut_mm == 0.0 for r in ood_rows)
+        return 0 if (ok_id and ok_ood) else 1
+
+    if args.work_dir is not None:
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+        return _run_pipeline(args.work_dir)
+    with tempfile.TemporaryDirectory(prefix="davinci-learn-") as tmp:
+        return _run_pipeline(Path(tmp))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="davinci",
@@ -117,6 +197,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif name == "bench":
             reports = command.add_subparsers(dest="operation", required=True)
             reports.add_parser("report", help="Verify and summarize sealed M7 receipts.")
+        elif name == "learn":
+            ops = command.add_subparsers(dest="operation", required=True)
+            col = ops.add_parser("collect", help="Collect offline expert demonstrations.")
+            col.add_argument("--out", type=Path, required=True, metavar="DIR")
+            col.add_argument("--scenarios", nargs="+", choices=SCENARIOS,
+                             default=["nominal", "occlusion_transient", "occlusion_persistent"])
+            col.add_argument("--repeats", type=int, default=1)
+            col.add_argument("--include-teleop-smoke", action="store_true")
+
+            trn = ops.add_parser("train", help="Train a NumPy action-chunking policy from demos.")
+            trn.add_argument("--data", type=Path, required=True, metavar="DIR")
+            trn.add_argument("--out", type=Path, required=True, metavar="DIR")
+            trn.add_argument("--epochs", type=int, default=500)
+            trn.add_argument("--chunk-size", type=int, default=4)
+            trn.add_argument("--hidden", type=int, default=128)
+            trn.add_argument("--seed", type=int, default=0)
+
+            ev = ops.add_parser("eval", help="Evaluate a saved policy inside MultiArmCutEnv.")
+            ev.add_argument("--policy", type=Path, required=True, metavar="DIR")
+            ev.add_argument("--scenarios", nargs="+", choices=SCENARIOS,
+                            default=["nominal", "occlusion_transient", "occlusion_persistent", "relax_large"])
+            ev.add_argument("--max-steps", type=int, default=100)
+            ev.add_argument("--compare-fsm", action="store_true")
+            ev.add_argument("--ood-noise", type=float, default=0.0)
+
+            pipe = ops.add_parser("pipeline", help="Run collect -> train -> guarded eval end-to-end.")
+            pipe.add_argument("--work-dir", type=Path, metavar="DIR")
+            pipe.add_argument("--epochs", type=int, default=500)
+            pipe.add_argument("--seed", type=int, default=0)
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -163,6 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             print(report())
             return 0
+        if args.command == "learn":
+            return learn(args)
     except (OSError, ImportError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         print(f"davinci {args.command} failed: {exc}", file=sys.stderr)
         return 1
