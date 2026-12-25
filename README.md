@@ -1,19 +1,19 @@
 # da Vinci RCM · 四臂协同仿真
 
-[![Offline CI · 108 passed locally](https://img.shields.io/badge/Offline%20CI-108%20passed%20locally-246B75)](.github/workflows/ci.yml)
+[![Offline CI](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 [![License MIT](https://img.shields.io/badge/License-MIT-147D70)](LICENSE)
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25055325.svg)](https://doi.org/10.5281/zenodo.25055325)
 
 面向手术机器人与具身智能研究的四臂仿真平台。两把钳牵拉试片，一把弯剪沿目标线推进，内窥镜提供 RGB-D。你可以用键盘采集示范，也可以让策略在同一套安全护栏下接管。
 
-**[下载交互回放 · 零安装](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/download/v0.10.0/three-arm-replay.html)**　·　[34 秒四臂演示](docs/media/marked-four-arm-replay.mp4)　·　[快速开始](docs/QUICKSTART.md)　·　[English](README.en.md)
+**[在线交互回放](https://krist21a.github.io/davinci-multiarm-rcm-simulation/)**　·　[下载离线 HTML](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/download/v0.10.0/three-arm-replay.html)　·　[34 秒四臂演示](docs/media/marked-four-arm-replay.mp4)　·　[快速开始](docs/QUICKSTART.md)　·　[English](README.en.md)
 
 | 四臂从脚端对接 | 双手遥操作 · 历史练习台 |
 | :---: | :---: |
 | [![三条器械臂和一条内窥镜臂的全景](docs/overview_si_instruments.png)](docs/overview_si_instruments.png) | [![历史控制台的内窥镜画面、左右手与辅助钳控制](docs/media/teleop-console.png)](docs/TELEOP_AND_DATA.md) |
 
-**先看一次滑脱重抓。** 用浏览器打开下载的 HTML，选「H · 正向试拉纠偏」→「PSM1 卸载退出」→「PSM3 侧面」。一侧松钳时，另一侧能否夹住片边？这份 [v0.10.0 回放](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) 收录 8 个机械工况、109 个关键时刻和 350 张原图。右图为旧版真值辅助界面，v1 录制的 RGB 不含标注或评分文字。
+**先看一次滑脱重抓。** 打开在线回放（或下载离线 HTML），选「H · 正向试拉纠偏」→「PSM1 卸载退出」→「PSM3 侧面」。一侧松钳时，另一侧能否夹住片边？这份 [v0.10.0 回放](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) 收录 8 个机械工况、109 个关键时刻和 350 张原图。右图为旧版真值辅助界面，v1 录制的 RGB 不含标注或评分文字。
 
 ## 三分钟跑通第一回合
 
@@ -72,7 +72,7 @@ davinci bench report
 
 > 研究对象为非解剖 PBD 试片。模型应变不代表实测组织力。[M3 解剖定位仍受阻](config/task/fascia_benchmark.json)。本项目不作临床安全宣称。
 
-[科研分支 `archive/research-2026` 与标签 `research-archive-2026`](docs/RESEARCH_FINDINGS.md#如何复核) 均指向 `1f5da80f`。归档保留了旧版脚本与 195 项锁定输入的复核方法。[Zenodo 有标记数据 v1](https://doi.org/10.5281/zenodo.25055325) 由 Krist Abra 以 CC BY 4.0 发布。
+科研分支 [`archive/research-2026`](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/archive/research-2026) 与标签 [`research-archive-2026`](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/research-archive-2026) 均指向 `1f5da80f`。归档保留了旧版脚本与 195 项锁定输入的[复核方法](docs/RESEARCH_FINDINGS.md#如何复核)。[Zenodo 有标记数据 v1](https://doi.org/10.5281/zenodo.25055325) 由 Krist Abra 以 CC BY 4.0 发布。
 
 ## 来源与许可
 

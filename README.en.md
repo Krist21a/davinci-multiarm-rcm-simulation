@@ -1,19 +1,19 @@
 # da Vinci RCM · Four-arm simulation
 
-[![Offline CI · 108 passed locally](https://img.shields.io/badge/Offline%20CI-108%20passed%20locally-246B75)](.github/workflows/ci.yml)
+[![Offline CI](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB)](pyproject.toml)
 [![License MIT](https://img.shields.io/badge/License-MIT-147D70)](LICENSE)
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25055325.svg)](https://doi.org/10.5281/zenodo.25055325)
 
 A surgical robotics and embodied AI research platform for guarded control and demonstration capture. Two graspers tension a coupon, curved scissors advance along the cut, and an endoscope supplies RGB-D. Drive the arms from the keyboard or connect a policy to the same safety layer.
 
-**[Download the interactive replay · no install](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/download/v0.10.0/three-arm-replay.html)**　·　[34-second video](docs/media/marked-four-arm-replay.mp4)　·　[Quickstart](docs/QUICKSTART.md)　·　[中文](README.md)
+**[Live interactive replay](https://krist21a.github.io/davinci-multiarm-rcm-simulation/)**　·　[Download offline HTML](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/download/v0.10.0/three-arm-replay.html)　·　[34-second video](docs/media/marked-four-arm-replay.mp4)　·　[Quickstart](docs/QUICKSTART.md)　·　[中文](README.md)
 
 | Four arms docked at the foot of the table | Bimanual control · legacy practice console |
 | :---: | :---: |
 | [![Three patient-side manipulators and an endoscope](docs/overview_si_instruments.png)](docs/overview_si_instruments.png) | [![Historical endoscope view, keyboard mapping and assistant arm controls](docs/media/teleop-console.png)](docs/TELEOP_AND_DATA.md) |
 
-**Watch a regrasp.** Open the downloaded HTML in a browser. Choose **H · 正向试拉纠偏** (forward pull), jump to **PSM1 卸载退出** (release), then choose **PSM3 侧面** (side view). Watch the other grasper hold the sheet. This [v0.10.0 replay](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) contains 8 mechanical cases, 109 key moments and 350 original images. The legacy console above used model-assisted overlays. Recorded v1 RGB frames contain no overlays or scores.
+**Watch a regrasp.** Open the live replay (or the downloaded HTML) in a browser. Choose **H · 正向试拉纠偏** (forward pull), jump to **PSM1 卸载退出** (release), then choose **PSM3 侧面** (side view). Watch the other grasper hold the sheet. This [v0.10.0 replay](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/releases/tag/v0.10.0) contains 8 mechanical cases, 109 key moments and 350 original images. The legacy console above used model-assisted overlays. Recorded v1 RGB frames contain no overlays or scores.
 
 ## First run in three minutes
 
@@ -74,7 +74,7 @@ The detailed guides are in Chinese. Each Python example runs independently witho
 
 > The task uses a non-anatomical PBD coupon. Model strain does not measure tissue force. [M3 anatomical localization remains blocked](config/task/fascia_benchmark.json). No clinical safety claim is made.
 
-The [research branch `archive/research-2026` and tag `research-archive-2026`](docs/RESEARCH_FINDINGS.md#如何复核) identify `1f5da80f`. The archive preserves the legacy scripts and checks for 195 pinned inputs. Krist Abra published the [marked replay dataset](https://doi.org/10.5281/zenodo.25055325) under CC BY 4.0.
+The research branch [`archive/research-2026`](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/archive/research-2026) and tag [`research-archive-2026`](https://github.com/Krist21a/davinci-multiarm-rcm-simulation/tree/research-archive-2026) identify `1f5da80f`. The archive preserves the legacy scripts and checks for 195 pinned inputs ([verification guide](docs/RESEARCH_FINDINGS.md#如何复核)). Krist Abra published the [marked replay dataset](https://doi.org/10.5281/zenodo.25055325) under CC BY 4.0.
 
 ## Attribution
 
