@@ -11,7 +11,8 @@ def _episodes(dirs):
     expected = None
     for folder in dirs:
         meta, arrays = read_episode(folder)
-        signature = tuple(meta[k] for k in ("encoder_names", "action_names", "camera", "depth_recorded", "backend"))
+        signature = tuple(meta[k] for k in ("encoder_names", "action_names", "camera",
+                                            "depth_recorded", "backend", "source"))
         if expected is not None and signature != expected:
             raise ValueError("Incompatible episode layouts or sources")
         expected = signature
@@ -51,9 +52,15 @@ def export_lerobot_manifest(episode_dirs, out_path):
     """Portable JSONL/NPZ index for conversion, not a native LeRobot dataset."""
     with output_file(out_path) as tmp, tmp.open("w", encoding="utf-8", newline="\n") as file:
         for i, (folder, meta, arrays) in enumerate(_episodes(episode_dirs)):
-            npz = os.path.relpath(folder / "episode.npz", Path(out_path).parent)
+            source = folder / "episode.npz"
+            try:
+                npz = os.path.relpath(source, Path(out_path).parent)
+            except ValueError:
+                # Windows paths on separate volumes have no relative representation.
+                npz = source.resolve(strict=True)
             row = dict(episode_index=i, npz=Path(npz).as_posix(), sha256=meta["episode_sha256"],
                        steps=meta["steps"], schema_version=meta["schema_version"], backend=meta["backend"],
+                       source=meta["source"],
                        observation_keys=[k for k in arrays if k.startswith("obs_")],
                        action_key="action", action_names=meta["action_names"], encoder_names=meta["encoder_names"],
                        segment_starts=arrays["segment_start"].nonzero()[0].tolist())

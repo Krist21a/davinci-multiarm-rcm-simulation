@@ -348,6 +348,14 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(cli.main(["replay", str(ep)]), 1)
         self.assertIn("SHA-256 mismatch", error.getvalue())
 
+    def test_cross_volume_jsonl_uses_absolute_posix_path(self):
+        episode = self.episode()
+        target = self.root / "different-volume.jsonl"
+        with patch("davinci_rcm.teleop.export.os.path.relpath", side_effect=ValueError("different drives")):
+            export_lerobot_manifest([episode], target)
+        row = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(row["npz"], (episode / "episode.npz").resolve().as_posix())
+
     def test_exports_refuse_overwrite_and_incompatible_streams(self):
         ep = self.episode()
         with self.assertRaises(FileExistsError):

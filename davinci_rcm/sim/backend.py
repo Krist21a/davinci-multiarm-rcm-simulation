@@ -110,6 +110,12 @@ class SimBackend(ABC):
             bound = self.__engine
         return channel
 
+    @property
+    @final
+    def reset_required(self) -> bool:
+        with self.__lock:
+            return self.__shield is None or self.__shield.reset_required
+
     @final
     def support_status(self, *, cutting: bool) -> SafetyDecision:
         with self.__lock:

@@ -14,14 +14,15 @@ import numpy as np
 
 from ..safety import SafetyDecision
 from ..sim import SensorObservation
-from .schema import (ACTION_CONVENTION, ACTION_NAMES, ARMS, BOUNDARY, GOALS, SCHEMA,
+from .schema import (ACTION_CONVENTION, ACTION_NAMES, ARMS, AUTONOMOUS, BOUNDARY, GOALS, SCHEMA,
                      SOURCE, Evaluation, camera_info, layout)
 
 
 class TrajectoryRecorder:
     """One producer. Raw streams keep capture memory bounded independently of duration."""
 
-    def __init__(self, root, encoder_names, camera, *, depth=True, backend="coppeliasim"):
+    def __init__(self, root, encoder_names, camera, *, depth=True, backend="coppeliasim",
+                 source=SOURCE, scenario=None):
         self.root = Path(root)
         self.names = tuple(encoder_names)
         if (not self.names or not all(type(k) is str and k for k in self.names)
@@ -31,6 +32,11 @@ class TrajectoryRecorder:
                                   metres_per_pixel=camera.get("metres_per_pixel"))
         if backend not in ("coppeliasim", "synthetic") or type(depth) is not bool:
             raise ValueError("Invalid recorder mode")
+        if source not in (SOURCE, AUTONOMOUS):
+            raise ValueError("Invalid episode source")
+        if source == AUTONOMOUS and (type(scenario) is not str or not scenario):
+            raise ValueError("An autonomous episode must name its scenario")
+        self.source, self.scenario = source, scenario
         self.depth, self.backend = depth, backend
         self.fields = layout(self.camera, self.names, depth)
         self.recording = True
@@ -117,7 +123,7 @@ class TrajectoryRecorder:
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         final = self._final
-        meta = dict(schema_version=SCHEMA, source=SOURCE, backend=self.backend, scope=BOUNDARY,
+        meta = dict(schema_version=SCHEMA, source=self.source, backend=self.backend, scope=BOUNDARY,
                     verification=("optical_and_structural" if self.backend == "synthetic"
                                   else "unverified_live_optics"),
                     camera=self.camera, depth_recorded=self.depth, encoder_names=self.names,
@@ -127,6 +133,8 @@ class TrajectoryRecorder:
                     final_cut_mm=float(final.cut_mm), torn=final.torn,
                     success=self.backend == "synthetic" and final.verified_done and not (self.vetoes or final.torn),
                     episode_sha256=digest)
+        if self.source == AUTONOMOUS:
+            meta["scenario"] = self.scenario
         with (self._stage / "meta.json").open("x", encoding="utf-8", newline="\n") as file:
             json.dump(meta, file, indent=2, ensure_ascii=False, allow_nan=False)
             file.write("\n")

@@ -7,6 +7,7 @@ import numpy as np
 
 SCHEMA = "davinci.teleop.v1"
 SOURCE = "teleop_simulation"
+AUTONOMOUS = "autonomous_simulation"
 BOUNDARY = ("Non-anatomical PBD coupon. Model strain is not measured tissue force. "
             "M3 anatomical localization blocked. No clinical safety claim.")
 ARMS = ("psm1", "psm2", "psm3", "ecm")

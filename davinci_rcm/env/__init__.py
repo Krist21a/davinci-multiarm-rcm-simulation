@@ -1,5 +1,6 @@
-"""Reserved for a Gym-style MultiArmCutEnv with mandatory SafetyShield checks.
+"""Gymnasium-style lifecycle with a sensor-only policy boundary."""
 
-Policy inputs are limited to sensor and encoder observations. Structural truth
-must stay out of observations, rewards and info passed to the policy.
-"""
+from ..safety import Action, JawAction
+from .cut import MultiArmCutEnv
+
+__all__ = ["Action", "JawAction", "MultiArmCutEnv"]

@@ -2,7 +2,7 @@
 
 import inspect
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from dataclasses import fields
 from io import StringIO
 
@@ -22,17 +22,11 @@ class ScaffoldTests(unittest.TestCase):
     def test_help_and_version(self):
         self.assertEqual(self.help_output("--version").strip(), f"davinci {__version__}")
         overview = self.help_output("--help")
+        self.assertNotIn("placeholder", overview.lower())
         for name in COMMANDS:
             with self.subTest(command=name):
                 self.assertIn(name, overview)
-                self.assertEqual("Placeholder" in self.help_output(name, "--help"),
-                                 name == "demo")
-
-    def test_placeholders_never_report_success(self):
-        for name in ("demo",):
-            with self.subTest(command=name), redirect_stderr(StringIO()) as error:
-                self.assertEqual(cli.main([name]), 1)
-                self.assertIn("not implemented", error.getvalue())
+                self.assertNotIn("placeholder", self.help_output(name, "--help").lower())
 
     def test_observation_has_only_camera_and_encoder_fields(self):
         self.assertEqual(

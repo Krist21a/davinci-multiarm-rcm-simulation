@@ -40,6 +40,12 @@ def control_context():
         _scope.reset(token)
 
 
+def require_independent_scoring():
+    """Guard before checking episode state or returning any cached result."""
+    if _scope.get() is not None:
+        raise TruthReadInControl("Episode settlement requires an independent caller")
+
+
 def _snapshot(value):
     """Detach numeric arrays as well as the nested JSON-like controller records."""
     if isinstance(value, np.ndarray):

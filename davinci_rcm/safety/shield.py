@@ -77,6 +77,12 @@ class SafetyShield:
         self.__awaiting_tick = False
         self.__fault = False
 
+    @property
+    def reset_required(self) -> bool:
+        """Latched damage/transport failure. A rolled-back rejection alone does not latch."""
+        with self.__lock:
+            return self.__fault
+
     def support_status(self, *, cutting: bool) -> SafetyDecision:
         """Advisory only. Expose recovery signals without numerical tissue telemetry."""
         with self.__lock:

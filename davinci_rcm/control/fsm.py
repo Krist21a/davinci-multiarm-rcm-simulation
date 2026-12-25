@@ -169,6 +169,12 @@ class CutTaskFSM:
                                   JawAction(arm, 0.)))
         return self._pending.popleft()
 
+    def _grasp(self, q):
+        for arm in RETRACTORS:
+            if q[arm + "_joint10"] > 0:
+                return JawAction(arm, 0.)
+        return self._go(S.EXPOSE)
+
     def _decide(self, v, q, support):
         s = self.state
         if s is S.INIT:
@@ -189,10 +195,7 @@ class CutTaskFSM:
                 return self._go(S.OCCLUDED)
             return self._view(v, q)
         if s is S.GRASP:
-            for arm in RETRACTORS:
-                if q[arm + "_joint10"] > 0:
-                    return JawAction(arm, 0.)
-            return self._go(S.EXPOSE)
+            return self._grasp(q)
         if s is S.RELOCALIZE:
             return self._recover(support, q)
         if support.code in SLIPS:

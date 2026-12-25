@@ -46,6 +46,7 @@ class Motion:
                     raise ValueError("Degenerate home guide")
                 self.outward = transverse / np.linalg.norm(transverse)
                 # Nominal setup marks on the calibrated work plane, no deformed mesh feedback.
+                self.guide_axis = axis.copy()
                 self.centre = tip[:3, 3] + .009 * axis
 
     def _sense(self, obs):
@@ -99,7 +100,7 @@ class Motion:
         self.vector[self._slot(arm)+6] = opening - self.jaws[arm]
         return JawAction(arm, opening)
 
-    def _approach(self, arm):
+    def approach(self, arm):
         if self.offline:
             return None
         mark = self.centre + (.0105 if arm == "psm3" else -.0105) * self.outward
@@ -132,7 +133,7 @@ class Motion:
                 return None
             if self.jaws["psm3"] < .05:
                 return self._jaw("psm3", 1.)
-            move = self._approach("psm3")
+            move = self.approach("psm3")
             if move:
                 return move
             self.settle = 2
@@ -216,7 +217,7 @@ class Motion:
             elif first and self.primary_approach:
                 self.primary_moves += 1
                 can_move = self.jaws[arm] > .05 and not left and self.primary_moves <= 16
-                move = self._approach(arm) if can_move else None
+                move = self.approach(arm) if can_move else None
                 if move:
                     requests.append(move)
                 else:
@@ -226,6 +227,48 @@ class Motion:
             requests.append(self._assist(support, left, right))
         requests.append(self._camera(keys.held))
         return [a for a in requests if a is not None], self.vector
+
+    def guide_view(self, obs):
+        """Transport the nominal guide and camera using robot calibration only."""
+        from ..perception.guide import GuideView
+
+        self._sense(obs)
+        return GuideView(self._pose("ecm"), self._pose("psm2"),
+                         self.centre - .007 * self.guide_axis, self.guide_axis,
+                         self.outward, self.camera["fx"], self.camera["far_m"])
+
+    def encode_request(self, obs, action):
+        """Map one absolute FSM request to the same deltas as operator commands.
+
+        FSM drives each arm directly. The PSM3 keyboard goal selector stays off.
+        """
+        self._sense(obs)
+        vector = np.zeros(len(ACTION_NAMES))
+        if action is None:
+            return vector
+        arm = action.arm
+        start = self._slot(arm)
+        q = self.targets[arm]
+        if isinstance(action, JawAction):
+            vector[start + 6] = action.opening_rad - self.jaws[arm]
+        elif arm == "ecm":
+            if not np.isclose(q[2], action.target[2], rtol=0, atol=1e-8):
+                raise ValueError("The 24-column schema requires fixed ECM insertion")
+            vector[21:23] = action.target[:2] - q[:2]
+        else:
+            goal = np.array(action.target, dtype=float)
+            signs = self.signs.get(arm, 1)
+            vector[start+3:start+6] = goal[3:] - q[3:] * signs
+            goal[3:] *= signs
+            # A rejected insertion may lie outside the FK domain. Compute the
+            # requested axial displacement at the current admissible insertion.
+            travel = goal[2] - q[2]
+            goal[2] = q[2]
+            moved = self._pose(arm, goal)[:3, 3]
+            axis = (np.array([0., 0., 1.]) if self.offline else
+                    shaft_pose(self.rig.arms[arm], goal[:3])[:3, 2])
+            vector[start:start+3] = moved - self._pose(arm)[:3, 3] + travel * axis
+        return vector
 
     def acknowledge(self, action, decision):
         if decision.allowed:

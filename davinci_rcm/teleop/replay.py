@@ -11,7 +11,7 @@ from zipfile import BadZipFile
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .schema import (ACTION_CONVENTION, ACTION_NAMES, ARMS, BOUNDARY, GOALS, SCHEMA,
+from .schema import (ACTION_CONVENTION, ACTION_NAMES, ARMS, AUTONOMOUS, BOUNDARY, GOALS, SCHEMA,
                      SOURCE, camera_info, layout)
 
 
@@ -33,12 +33,14 @@ def output_file(out):
 
 def _metadata(path):
     m = json.loads((path / "meta.json").read_bytes())
-    if (m["schema_version"] != SCHEMA or m["source"] != SOURCE or m["scope"] != BOUNDARY
+    if (m["schema_version"] != SCHEMA or m["source"] not in (SOURCE, AUTONOMOUS) or m["scope"] != BOUNDARY
             or m["backend"] not in ("synthetic", "coppeliasim")
             or m["action_names"] != list(ACTION_NAMES) or m["action_convention"] != ACTION_CONVENTION
             or m["applied_order"] != list(ARMS) or m["auxiliary_goals"] != list(GOALS)
             or type(m["depth_recorded"]) is not bool or type(m["success"]) is not bool):
         raise ValueError("Unsupported schema or action contract")
+    if m["source"] == AUTONOMOUS and (type(m.get("scenario")) is not str or not m["scenario"]):
+        raise ValueError("Missing autonomous scenario")
     if m["verification"] != ("optical_and_structural" if m["backend"] == "synthetic"
                              else "unverified_live_optics"):
         raise ValueError("Unknown verification basis")
@@ -117,6 +119,8 @@ def summary(meta, arrays):
              f"depth {meta['depth_recorded']} | {arrays['obs_qpos'].shape[1]} encoders",
              f"Verification {meta['verification']}",
              f"Requested actions ({len(ACTION_NAMES)} dimensions, min..max)"]
+    if meta["source"] == AUTONOMOUS:
+        lines.insert(1, f"Autonomous FSM | {meta['scenario']}")
     for a, i in zip(ARMS[:3], (0, 7, 14), strict=True):
         for label, cols in (("xyz m", actions[:, i:i+3]), ("wrist rad", actions[:, i+3:i+6]),
                             ("jaw rad", actions[:, i+6])):

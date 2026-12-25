@@ -31,9 +31,9 @@ def executable(explicit):
 
 
 @contextmanager
-def dedicated(args, stop):
+def dedicated(args, stop, *, root=None):
     if args.offline:
-        backend = OfflineBackend()
+        backend = OfflineBackend(root=root)
         try:
             yield backend
         finally:
@@ -47,7 +47,8 @@ def dedicated(args, stop):
     with tempfile.TemporaryDirectory(prefix="davinci-") as stage:
         env = dict(os.environ, APPDATA=stage, COPPELIASIM_USER_SETTINGS_FOLDER_SUFFIX=f"_teleop_{port}")
         command = [str(exe), "-h", f"-GzmqRemoteApi.rpcPort={port}", f"-GwsRemoteApi.port={port+20}"]
-        backend = CoppeliaBackend(host="127.0.0.1", port=port, timeout=15, stage_dir=stage, teleop=True)
+        backend = CoppeliaBackend(host="127.0.0.1", port=port, timeout=15, stage_dir=stage,
+                                  teleop=True, root=root)
         with (Path(stage) / "sim.log").open("wb") as log:
             proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
                                     stdin=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

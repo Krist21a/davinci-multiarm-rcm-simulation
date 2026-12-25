@@ -5,14 +5,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ..safety import JawAction
+from ..scenarios import SCENARIOS
 from ..tissue.pbd import H, NV, centre_band, constraint_table
 from .backend import SensorObservation, SimBackend
 from .fake import FakeSignals, _FakeEngine
-
-SCENARIOS = (
-    "nominal", "occlusion_transient", "occlusion_persistent", "slip_regrasp",
-    "slip_handover", "relax", "relax_large", "handover_tension",
-)
 
 
 class OfflineBackend(SimBackend):

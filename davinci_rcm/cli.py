@@ -9,10 +9,11 @@ from pathlib import Path
 
 from . import __version__
 from .paths import Assets
+from .scenarios import SCENARIOS
 
 COMMANDS = {
     "teleop": "Control the simulated arms with a keyboard.",
-    "demo": "Run the three-arm cutting demonstration.",
+    "demo": "Run the guarded autonomous cutting demonstration.",
     "bench": "Report the archived M7 benchmark results.",
     "replay": "Verify, review and export a recorded episode offline.",
     "doctor": "Check Python, dependencies and local assets offline.",
@@ -46,24 +47,60 @@ def doctor() -> int:
     return 0
 
 
+def demo(args, scenarios):
+    from .episode import run_episode
+    from .teleop.schema import BOUNDARY
+
+    print(f"Autonomous cut | {args.backend} | 14-state FSM | SafetyShield")
+    if args.backend == "coppeliasim":
+        print("Experimental RGB-D guide. Missing optical evidence inhibits cutting. Live success unverified.")
+    passed = True
+    for case in scenarios:
+        episode = run_episode(case, backend=args.backend, record=args.record, exe=args.exe, port=args.port)
+        score = episode.score
+        expected_failure = (case == "relax_large" and score.failure_reason == "retraction_exhausted"
+                            and not score.verified_done and not score.safety_vetoes)
+        passed &= expected_failure if case == "relax_large" else score.verified_done
+        print(f"{case}: {episode.path[-1].name} | ticks={episode.ticks} | "
+              f"cut={score.cut_mm:.1f}/{score.target_mm:.1f} mm | verified_done={score.verified_done}")
+        print(f"  overcut={score.overcut_mm:.1f} mm | off_axis_edges={score.off_axis_edges} | "
+              f"torn={score.torn} | vetoes={score.safety_vetoes} | reason={score.failure_reason or '-'}")
+        if expected_failure:
+            print("  Expected recovery budget exhaustion. Task failed.")
+        if episode.recording is not None:
+            print(f"  Saved {episode.recording}")
+    print(BOUNDARY)
+    return 0 if passed else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="davinci",
         description="Research simulation for three instrument arms and an endoscope.",
-        epilog="Use teleop --offline for the synthetic fixture. Only demo is a placeholder.",
+        epilog="demo defaults to offline. Use teleop --offline to practice without a simulator.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", title="commands")
     for name, summary in COMMANDS.items():
-        description = summary if name != "demo" else f"{summary} Placeholder only."
-        command = commands.add_parser(name, help=summary, description=description)
-        if name == "teleop":
+        command = commands.add_parser(name, help=summary, description=summary)
+        if name == "demo":
+            selection = command.add_mutually_exclusive_group()
+            selection.add_argument("--scenario", choices=SCENARIOS, default="nominal")
+            selection.add_argument("--all-scenarios", action="store_true", help="Run all offline fixtures.")
+            command.add_argument("--backend", choices=("offline", "coppeliasim"), default="offline",
+                                 help="Live optics are unverified. Unknown views inhibit cutting.")
+            command.add_argument("--record", type=Path, metavar="DIR", help="Save autonomous NPZ episodes.")
+            command.add_argument("--port", type=int, default=25670, help="Private simulator RPC port.")
+            command.add_argument("--exe", type=Path, help="CoppeliaSim executable for a dedicated instance.")
+        elif name == "teleop":
             command.add_argument("--record", type=Path, metavar="DIR", help="Start recording on run (F9 toggles).")
             command.add_argument("--no-depth", action="store_true", help="Omit the depth stream.")
             command.add_argument("--exe", type=Path, help="CoppeliaSim executable (or COPPELIASIM_ROOT).")
-            command.add_argument("--port", type=int, default=25670, help="Private localhost port (also reserves +20).")
+            command.add_argument("--port", type=int, default=25670,
+                                 help="Private localhost port (also reserves +20).")
             command.add_argument("--offline", action="store_true", help="Use a synthetic marked coupon.")
-            command.add_argument("--smoke", action="store_true", help="Headless key trace, needs --offline --record.")
+            command.add_argument("--smoke", action="store_true",
+                                 help="Headless key trace, needs --offline --record.")
         elif name == "replay":
             command.add_argument("path", type=Path, help="Directory containing meta.json and episode.npz.")
             command.add_argument("--contact-sheet", type=Path, metavar="PNG", help="Save sampled RGB frames.")
@@ -78,6 +115,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
+        if args.command == "demo":
+            if args.backend == "coppeliasim" and (args.all_scenarios or args.scenario != "nominal"):
+                parser.error("Fault scenarios are available only on the offline backend")
+            return demo(args, SCENARIOS if args.all_scenarios else (args.scenario,))
         if args.command == "teleop":
             if args.smoke:
                 if not args.offline or not args.record:
@@ -113,8 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ImportError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         print(f"davinci {args.command} failed: {exc}", file=sys.stderr)
         return 1
-    print(f"davinci {args.command} is not implemented yet.", file=sys.stderr)
-    return 1
+    raise AssertionError("Unknown parsed command")
 
 
 if __name__ == "__main__":
