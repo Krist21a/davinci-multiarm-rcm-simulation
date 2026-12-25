@@ -165,6 +165,15 @@ class CaptureTests(unittest.TestCase):
         self.append(.05)
         return self.rec.finish()
 
+    def test_automatic_timestamps_preserve_submillisecond_frames(self):
+        # Windows Python 3.12's monotonic() can quantize distinct frames to 15.6 ms.
+        with patch("davinci_rcm.teleop.recorder.perf_counter", side_effect=[10., 10.00025]):
+            self.append(t=None)
+            self.append(t=None)
+        meta, arrays = read_episode(self.rec.finish())
+        np.testing.assert_allclose(arrays["timestamps_s"], [0., .00025])
+        self.assertAlmostEqual(meta["duration_s"], .00025)
+
     def test_empty_invalid_and_interrupted_episodes_are_never_published(self):
         with self.assertRaises(ValueError):
             self.rec.finish()
@@ -254,6 +263,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_complete_keyboard_trace_requires_post_cut_closed_retreat(self):
         console = Console(self.backend, record=self.root)
+        self.addCleanup(console.recorder.abort)
 
         def tap(event):
             console.tick(Input(events=(event,)))

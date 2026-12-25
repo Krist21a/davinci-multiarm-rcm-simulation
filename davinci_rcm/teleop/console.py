@@ -1,7 +1,7 @@
 """One operator tick, a guarded actuator dispatch and a separate evaluation pass."""
 
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 
 from ..benchmark import EpisodeScorer
 from ..kinematics import Rig
@@ -61,7 +61,7 @@ class Console:
         if cmd.paused or self.fault:
             self.recorder.break_segment()
             return
-        now = monotonic() if timestamp_s is None else timestamp_s
+        now = perf_counter() if timestamp_s is None else timestamp_s
         before = self.obs
         support = self.backend.support_status(cutting=self.motion.cutting)
         if support.code not in ("ok", "low_tension", "slip_psm1", "slip_psm3", "slip_both"):

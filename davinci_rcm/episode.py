@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
-from time import monotonic
+from time import perf_counter
 from types import MappingProxyType, SimpleNamespace
 
 from .benchmark import EpisodeScore, EpisodeScorer
@@ -144,7 +144,7 @@ def run_episode(scenario="nominal", *, perception: BasePerception | None = None,
                 break
             if trace and trace.pending is not None:
                 trace.flush(scorer.checkpoint())
-            clock = monotonic()
+            clock = perf_counter()
             dispatch = world.apply_action(action) if action is not None else last
             if live_motion is not None and action is not None:
                 live_motion.acknowledge(action, dispatch)

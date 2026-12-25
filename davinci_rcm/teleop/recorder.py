@@ -7,7 +7,7 @@ import shutil
 import tempfile
 from contextlib import suppress
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
@@ -72,7 +72,7 @@ class TrajectoryRecorder:
                 or not 0 < len(decision.code) <= 64
                 or decision.allowed != (decision.code == "ok")):
             raise ValueError("Invalid record inputs")
-        now = monotonic() if timestamp_s is None else float(timestamp_s)
+        now = perf_counter() if timestamp_s is None else float(timestamp_s)
         if not np.isfinite(now) or (self.steps and now <= self._last_time):
             raise ValueError("Timestamps must increase strictly")
         if not self.steps:
