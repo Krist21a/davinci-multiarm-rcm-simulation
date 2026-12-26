@@ -75,10 +75,10 @@ class Scene:
 
     def read(self):
         w, h = self.size
-        rgb = np.frombuffer(self.out.read(components=3, alignment=1), np.uint8).reshape(h, w, 3)
-        depth = np.frombuffer(
-            self.out.read(attachment=1, components=1, alignment=1, dtype="f4"), np.float32
-        ).reshape(h, w)
+        rgb = np.ndarray((h, w, 3), np.uint8, buffer=self.out.read(components=3, alignment=1))
+        depth = np.ndarray(
+            (h, w), np.float32, buffer=self.out.read(attachment=1, components=1, alignment=1, dtype="f4")
+        )
         return rgb, depth
 
     def close(self):

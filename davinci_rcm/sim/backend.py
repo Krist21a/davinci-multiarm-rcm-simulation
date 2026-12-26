@@ -25,12 +25,25 @@ class SensorObservation:
     def __post_init__(self):
         for name, dtype in (("rgb", np.uint8), ("depth_m", np.float32), ("joint_positions", np.float64)):
             a = np.asarray(getattr(self, name))
-            if a.dtype != dtype or not a.size or not np.isfinite(a).all():
+            if a.dtype != dtype or not a.size:
                 raise ValueError(f"Invalid {name}")
-            # A bytes owner prevents re-enabling WRITEABLE or mutating backend state via a view.
-            object.__setattr__(self, name, np.frombuffer(a.tobytes(), dtype=dtype).reshape(a.shape))
+            # A full C-layout view over immutable bytes (e.g. a GL readback)
+            # already owns a safe snapshot. Always construct fresh metadata.
+            # Slices, mutable owners and merely read-only flags still need a copy.
+            owner = a.base
+            if type(owner) is not bytes or not a.flags.c_contiguous or a.nbytes != len(owner):
+                owner = a.tobytes()
+            frozen = np.ndarray(a.shape, dtype=dtype, buffer=owner)
+            # uint8 is finite. Reductions propagate NaNs and avoid temporary
+            # full-frame boolean masks when validating the metric depth.
+            if name == "depth_m":
+                if not (frozen.min() >= 0 and frozen.max() < np.inf):
+                    raise ValueError("Invalid depth_m")
+            elif name == "joint_positions" and not np.isfinite(frozen).all():
+                raise ValueError("Invalid joint_positions")
+            object.__setattr__(self, name, frozen)
         if (self.depth_m.ndim != 2 or self.rgb.shape != (*self.depth_m.shape, 3)
-                or (self.depth_m < 0).any() or self.joint_positions.ndim != 1):
+                or self.joint_positions.ndim != 1):
             raise ValueError("Inconsistent sensor dimensions")
 
 
