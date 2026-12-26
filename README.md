@@ -25,9 +25,9 @@
 
 [![合成腹腔镜视野，抓持牵拉与电钩剥离](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [资产与许可](models/chole/README.md)
+[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [下载 M7 与 M8 画面对照页](docs/media/chole-compare.html) · [资产与许可](models/chole/README.md)
 
-安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole` 启动胆囊床场景 M7。支持电钩与弯剪两套器械、三臂协作、ECM 跟随、RGB-D 采集和独立评分。器械反射随姿态变化，组织受牵拉时纤维束逐渐拉直。电钩接触会产生烟雾和镜头结露。画面由本地仿真生成，热和应变均为模型内部量，无临床验证。
+安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole` 启动胆囊床场景 M8。支持电钩与弯剪两套器械、三臂协作、ECM 跟随、RGB-D 采集和独立评分。牵拉时囊壁透光随形变变化，松钳后齿痕与局部颜色分阶段恢复。纤维断端各自回缩，液滴可聚集并沿起伏的肝床流动。画面由本地仿真生成，热和应变均为模型内部量，无临床验证。
 
 > 下文的 v1 基准针对**非解剖 PBD 仿真试片**。原有 M3 解剖定位仍受阻，封存基准与上方可选场景独立。
 

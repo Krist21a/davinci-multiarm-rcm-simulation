@@ -25,9 +25,9 @@
 
 [![Synthetic close-up of traction and hook dissection](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Asset credits](models/chole/README.md)
+[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download M7 and M8 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
 
-Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M7 gallbladder scene includes two tool kits, deformable tissue, an ECM camera, RGB-D capture and independent evaluation. The renderer tracks directional steel reflections, uneven fibre bundles, drifting smoke and condensation on the scope. All footage is synthetic. The thermal and mechanical variables have no clinical calibration.
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M8 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. Wall translucency changes with stretch. After release, tissue shape recovers faster than local colour. Cut fibres retract independently and droplets collect on the moving liver bed. All footage is synthetic. The thermal and mechanical variables have no clinical calibration.
 
 > The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 
