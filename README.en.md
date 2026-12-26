@@ -25,9 +25,9 @@
 
 [![Synthetic close-up of traction and hook dissection](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download the M11 and M12 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
+[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download the M12 and M13 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
 
-Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M12 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. Under traction, oblique fibres can break and open small slits in the membrane while the primary anchors still carry load. After perforation, the aperture, compression and remaining fluid reserve determine the flow of bile. Local pressure release changes the rest shape of the tetrahedra around the opening. The interior mesh remains continuous. All footage is synthetic and the model has no clinical calibration.
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M13 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. A deformable wall encloses a central cavity with solid ends for grasping. Tissue can stick and slide along the jaw teeth. Dissection exposes small branching vessels and fat lobules on the liver bed. After a perforation, drainage changes the cavity volume and the cut edge. All footage is synthetic. This model simulates limited pressure release and has no clinical calibration.
 
 > The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 

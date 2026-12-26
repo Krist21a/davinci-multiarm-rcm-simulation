@@ -25,9 +25,9 @@
 
 [![合成腹腔镜视野，抓持牵拉与电钩剥离](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [下载 M11 与 M12 画面对照页](docs/media/chole-compare.html) · [资产与许可](models/chole/README.md)
+[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [下载 M12 与 M13 画面对照页](docs/media/chole-compare.html) · [资产与许可](models/chole/README.md)
 
-安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole` 启动胆囊床场景 M12。支持电钩与弯剪、三臂协作、ECM 跟随、RGB-D 采集和独立评分。过度牵拉时，纤维束间的斜向连接可先于肝床锚点拉断，半透明膜出现局部裂隙。囊壁穿孔后，开口面积、受压程度和剩余可排量共同决定胆汁流量。随着液滴脱落，破口周围的囊壁逐渐回缩。全部画面由仿真生成。内部体网格仍然连续，模型只模拟局部减压，未经临床标定。
+安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole` 启动胆囊床场景 M13。支持电钩与弯剪、三臂协作、ECM 跟随、RGB-D 采集和独立评分。胆囊中段由双层边界围成空腔，两端保留实心抓持区。钳齿可带动局部组织沿钳面移动。离断后，肝床逐渐显露细血管和脂肪小叶。穿孔排液会改变内腔体积和切缘形状。全部画面由仿真生成，仅模拟有限减压，未经临床标定。
 
 > 下文的 v1 基准针对**非解剖 PBD 仿真试片**。原有 M3 解剖定位仍受阻，封存基准与上方可选场景独立。
 
