@@ -51,6 +51,8 @@ FIELDS = (
     "wall_conversion",
     "bubbles",
     "scope_gain",
+    "focus_mm",
+    "plate_exposure",
     "lens_film",
     "haze",
     "smoke",

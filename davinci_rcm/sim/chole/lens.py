@@ -20,18 +20,42 @@ class ScopeResponse:
         self.film = 0.0
         self.drain = 0.0
         self.reference = None
+        self.focus_mm = 140.0
+        y, x = np.mgrid[-4:5, -7:8]
+        self.weights = np.exp(-((x / 3.9) ** 2 + (y / 2.6) ** 2)).ravel()
+        self.floor = np.zeros((33, 33, 3), "f4")
+        self.floor[..., :2] = np.mgrid[-40:41:2.5, -40:41:2.5].transpose(1, 2, 0)
 
-    def advance(self, skin, eye, forward, fov, active):
-        # Smooth centre weighting avoids a discontinuity when tissue crosses
-        # the field boundary. A fixed background contribution keeps the meter
-        # finite even if the sac leaves the field.
-        rays = skin[::113] - eye
-        z = rays @ forward
-        rr = np.einsum("ij,ij->i", rays, rays)
-        radial = np.maximum(rr - z * z, 0.0)
-        cone = np.maximum(1.0, np.abs(z) * np.tan(np.deg2rad(fov * 0.5)))
-        w = np.exp(-3.6 * radial / (cone * cone)) * (z > 0)
-        illumination = float((12.0 + w @ (19600.0 / np.maximum(rr, 3600.0))) / (12.0 + w.sum()))
+    def advance(self, body, camera, fov, active):
+        # Sparse first tissue returns exclude the back of the sac, instrument
+        # shafts and vapour. This meter also runs on ticks with no RGB readback.
+        self.floor[..., 2] = body.data["height"][80:241:5, 80:241:5] + body.floor_map[::5, ::5, 0]
+        samples = np.vstack((body.skin[::37], self.floor.reshape(-1, 3)))
+        local = (samples - camera.tip) @ camera.basis
+        self.meter(local, fov, active)
+
+    def meter(self, local, fov, active):
+        z = local[:, 2]
+        cone = np.maximum(1.0, z * np.tan(np.deg2rad(fov * 0.5)))
+        uv = local[:, :2] * (0.5 / cone)[:, None] * (1.0, 16.0 / 9.0) + 0.5
+        inside = (z > 5.0) & (z < 380.0) & ((uv >= 0.0) & (uv < 1.0)).all(axis=1)
+        i, j = (uv[inside] * (15, 9)).astype(int).T
+        depth = np.full(self.weights.size, np.inf)
+        np.minimum.at(depth, j * 15 + i, z[inside])
+        w = self.weights * np.isfinite(depth)
+        total = w.sum()
+        illumination = float((4.0 + w @ (19600.0 / np.maximum(depth, 60.0) ** 2)) / (4.0 + total))
+        if total > 1.0:
+            # Drive the focus in inverse metres. A small dead band suppresses
+            # hunting over ripples. Hold the last position outside the field.
+            power = 1000.0 / self.focus_mm
+            target = np.clip((w @ (1000.0 / depth)) / total, 3.5, 18.0)
+            delta = target - power
+            if self.reference is None:
+                power = target
+            elif abs(delta) > 0.026:
+                power += np.clip(delta * (0.23 if delta > 0 else 0.14), -0.11, 0.14)
+            self.focus_mm = float(1000.0 / power)
         if self.reference is None:
             self.reference = illumination
         self.step(illumination / self.reference, active)

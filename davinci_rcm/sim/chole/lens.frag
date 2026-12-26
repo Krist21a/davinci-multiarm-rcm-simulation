@@ -4,7 +4,7 @@ uniform sampler2D hdr, zbuf, surround, glass;
 uniform vec4 history;
 uniform float last_level;
 uniform vec2 size_px;
-uniform float focal, exposure, phase;
+uniform float focal, exposure, phase, focus_mm;
 uniform float distortion;
 in vec2 st;
 layout(location=0) out vec4 rgb;
@@ -44,8 +44,12 @@ void main(){
     float mass=0.;
     float occ=0.;
     float scale=focal/max(z,1.);
-    float zFocus=140.;
-    float blur=clamp(.125*abs(z-zFocus)-.66,0.,4.1)*transmittance;
+    // Project the entrance pupil onto the sensor. Work in output pixels
+    // regardless of the internal supersampling rate. The depth ray stays put.
+    float blur=min(5.6*size_px.x/1280.,1.32*focal*abs(1./z-1./focus_mm));
+    blur*=.55+.45*transmittance;
+    float width=(.16+.71*r2)*size_px.x/1280.+blur;
+    float accepted=0.;
     vec3 defocus=vec3(0.);
     for(int i=0;i<samples;i++){
         float q=(float(i)+.6)*inv;
@@ -60,10 +64,15 @@ void main(){
         diffuse+=min(vec3(.89),sampleRGB)*weight;
         mass+=weight;
         halo+=max(light-.52,vec3(0.));
-        defocus+=texture(hdr,at+px*dir*sqrt(q)*(.15+.79*r2+blur)*size_px.x/1280.).rgb;
+        vec2 aperture=dir-.22*p*dot(p,dir);
+        vec2 ray=at+px*aperture*sqrt(q)*width;
+        float gap=mm(ray)-z;
+        float keep=1.-.94*smoothstep(1.1,6.,abs(gap));
+        defocus+=texture(hdr,ray).rgb*keep;
+        accepted+=keep;
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
     }
-    col=mix(col,defocus*inv,clamp(.12+.38*r2+.24*blur,0.,.97));
+    col=mix(col,defocus/accepted,clamp(.11+.38*r2+.29*blur*1280./size_px.x,0.,.97));
     // Lateral scattering is longer in red and stops at the depth boundary.
     float isTissue=smoothstep(.004,.07,col.r-col.b*.86);
     vec3 spread=(diffuse+col)/(mass+1.);

@@ -7,6 +7,8 @@ uniform mat4 parts[16],viewproj,sun;
 uniform sampler2D wall_pos,wall_n,strands;
 uniform sampler2D bed_state,wall_state,fracture;
 uniform sampler2D layers;
+uniform sampler2D insertion;
+uniform vec4 bounds;
 out vec4 wallLayer;
 uniform float lift;
 out float compressed;
@@ -39,6 +41,19 @@ void main(){
         n0=normalize(n0-vec3(slope*n0.z,0.));
         compressed=state.g;
         conditioning.yz=textureLod(bed_state,.5+pos.yx*(2./161.),0.).ba;
+        if(id==7){
+            vec4 strip=textureLod(insertion,(pos.xy-bounds.xy)/bounds.zw,0.);
+            float opened=strip.r*strip.g;
+            // Short remnants curl away and dry back at their own insertion.
+            if(in_mat.z>=2.){
+                pos.z-=.89*opened*(in_mat.z-2.);
+                mat.w*=1.-.96*opened;
+                n0=normalize(mix(n0,vec3(0.,0.,1.),.31*opened));
+            }else{
+                pos.z+=opened*(.22+.21*in_mat.z)*in_mat.w;
+                mat.w*=.56+.81*opened;
+            }
+        }
     }else if(id==1){
         ivec2 q=ivec2(in_uv.yx*vec2(158.,224.)+.5);
         pos=texelFetch(wall_pos,q,0).xyz;

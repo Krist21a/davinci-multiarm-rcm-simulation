@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 import numpy as np
-from .anatomy import sac, liver_z, liver_edge
+from .anatomy import sac, liver_z, liver_edge, capsule_folds
 from .mesh import grid, xyz
 from .atlas_shape import liver_relief, wall
 
@@ -29,7 +29,7 @@ def field(x, y):
     depression = 7.65 * np.exp(-(((x - 15.0) / 13.9) ** 2) - ((y - 11.0) / 13.8) ** 2)
     roll = np.arcsin(np.clip((y - liver_edge(x)) / 7.0, -1, 0))
     margin = (7.6 + 1.4 * np.sin(x * 0.124)) * (np.cos(roll) - 1)
-    return liver_z(x, y) - depression + margin + liver_relief(x, y) + texture_z(x, y)
+    return liver_z(x, y) - depression + margin + liver_relief(x, y) + texture_z(x, y) + capsule_folds(x, y)
 
 
 def texture_z(x, y):

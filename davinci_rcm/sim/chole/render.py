@@ -7,7 +7,8 @@ from . import camera as base
 from .structures import build
 from .mesh import xyz, FILM, FIBER, CLIP
 from .hardware import transforms
-from .materials import coat, tools
+from .materials import capsule, coat, tools
+from . import plate
 from .micro import tissue_maps
 from . import HERE
 from .optics import Optics
@@ -37,8 +38,14 @@ def add_bridges(m):
     d = template()
     rng = np.random.default_rng(87623)
     from scipy.ndimage import gaussian_filter1d
+    from scipy.spatial import cKDTree
 
     draw = fascicles()
+    # A fixed collagen fraction per neighbourhood gives thinner strands
+    # where more insertions share the same area in the reference material.
+    middle = 0.45 * d["bottom"] + 0.55 * d["top"]
+    spacing = cKDTree(middle).query(middle, k=[40])[0].ravel()
+    gauge = np.clip((spacing / 0.87) ** 1.86, 0.31, 1.17)
     # A sheet spans several filaments. Interpolate across the fans so a
     # step at a cluster boundary cannot fold an entire quad back on itself.
     broad = gaussian_filter1d(draw.reshape(BUNDLES, ROWS), 1.65, axis=0, mode="nearest").ravel()
@@ -80,7 +87,7 @@ def add_bridges(m):
         faces = np.delete(faces, 9, axis=1).reshape(-1, 3)
         offset = broad if film else draw
         norm = xyz(color, np.broadcast_to(offset[select, None, None], t.shape), width)
-        alpha = strength * np.minimum(1.0, 0.21 + 7.0 * np.minimum(t, 1 - t))
+        alpha = strength * gauge[select, None, None] * np.minimum(1.0, 0.21 + 7.0 * np.minimum(t, 1 - t))
         pts = np.broadcast_to(roots, norm.shape)
         tex = xyz(u, t)
         if film:
@@ -210,6 +217,19 @@ class Live(Optics, base.Scene):
         self.coating.filter = (gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
         self.pg["collagen"].value = 16
         self.pg["residue"].value = 17
+        chart = capsule()
+        self.capsule = self.keep(ctx.texture(chart.shape[1::-1], 4, chart))
+        self.capsule.repeat_x = self.capsule.repeat_y = False
+        self.capsule.build_mipmaps()
+        self.capsule.anisotropy = 2.0
+        self.pg["capsule"].value = 19
+        self.plate = self.keep(ctx.texture(plate.SIZE, 4, dtype="f4"))
+        self.plate.repeat_x = self.plate.repeat_y = False
+        self.last_plate = None
+        for pg in (self.pg, self.depthpg):
+            if "insertion" in pg:
+                pg["insertion"].value = 20
+                pg["bounds"].value = (*plate.ORIGIN, *plate.EXTENT)
         self.steel = self.keep(ctx.texture((96, 48 * 16), 4, dtype="f4"))
         self.steel.repeat_x = self.steel.repeat_y = False
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
@@ -331,6 +351,12 @@ class Live(Optics, base.Scene):
         ctx.enable(gl.DEPTH_TEST)
 
     def render(self, body, poses, jaw, damage, cam):
+        self.capsule.use(19)
+        revision = (damage.plate, damage.plate.revision)
+        if self.last_plate != revision:
+            self.plate.write(damage.plate.atlas)
+            self.last_plate = revision
+        self.plate.use(20)
         self.film[0].veil.update(damage.membrane)
         self.fibres[0] = body.cracks
         self.fibres[1] = body.breaks
@@ -363,6 +389,7 @@ class Live(Optics, base.Scene):
         self.coating.use(16)
         self.lens["phase"].value = float(body.frame % 360)
         scope = damage.scope
+        self.lens["focus_mm"].value = scope.focus_mm
         self.lens["history"].value = (scope.gain, scope.haze, scope.film, scope.drain)
         self.history[:, :3] = body.edge
         self.history[:, 3] = np.minimum(1.0, body.breaks[:, 3] * 0.21) * np.where(

@@ -13,6 +13,8 @@ DEFORMATION = {
         "surface_indent_mm",
         "bed_lift_mm",
         "scope_gain",
+        "focus_mm",
+        "plate_exposure",
         "lens_film",
         "haze",
         "wall_film_mm3",
@@ -57,7 +59,7 @@ class Recorder(BaseRecorder):
             geometry_sha256=atlas["sha256"],
             attribution=atlas["credit"],
             jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
-            optics="Strain-dependent wall transmittance, wet coat and lens history. Refraction affects RGB only.",
+            optics="Centre-weighted focus, wet coat, lens history and sleeve refraction. Blur affects RGB only.",
             simulation="XPBD bulk, viscoelastic tooth contact, fibre release and two-species capillary flow",
             depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
         )

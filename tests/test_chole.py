@@ -16,6 +16,77 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_focus_tracks_first_visible_tissue_and_holds_when_empty(self):
+        def target(z):
+            return np.array([(x * z, y * z, z) for x in (-0.12, 0, 0.12) for y in (-0.08, 0, 0.08)])
+
+        lens = ScopeResponse()
+        lens.meter(np.vstack((target(170), target(120))), 44, False)
+        self.assertAlmostEqual(lens.focus_mm, 120.0)
+        lens.meter(np.vstack((target(80), target(-60))), 44, False)
+        self.assertLess(lens.focus_mm, 120.0)
+        self.assertLessEqual(1000.0 / lens.focus_mm - 1000.0 / 120, 0.140001)
+        for _ in range(90):
+            lens.meter(target(80), 44, False)
+        self.assertAlmostEqual(lens.focus_mm, 80.0, delta=0.21)
+        stopped = lens.focus_mm
+        lens.meter(target(-30), 44, True)
+        self.assertEqual(lens.focus_mm, stopped)
+        self.assertGreater(lens.haze, 0.0)
+
+    def test_liver_folds_clear_insertions_and_match_the_contact_grid(self):
+        from davinci_rcm.sim.chole.anatomy import capsule_folds
+        from davinci_rcm.sim.chole.tissue import field
+
+        d = template()
+        x, y, z = d["bottom"].T
+        np.testing.assert_array_equal(capsule_folds(x, y), 0)
+        np.testing.assert_allclose(z, field(x, y) + 0.1, atol=1e-5)
+        x, y = np.mgrid[-46:47, -10:22]
+        self.assertLess(capsule_folds(x, y).min(), -2.0)
+        np.testing.assert_allclose(d["height"][160 + 2 * x, 160 + 2 * y], field(x, y), atol=1e-5)
+
+    def test_insertions_are_local_normalized_and_distinguish_failure_modes(self):
+        from davinci_rcm.sim.chole.plate import ORIGIN, RESOLUTION, Plate
+
+        plate = Plate()
+        self.assertEqual(plate.fraction, 0.0)
+        self.assertTrue((plate.weights.getnnz(axis=0) > 0).all())
+        m = np.zeros(BUNDLES * ROWS, "i4")
+        m[0] = 2
+        m[-1] = 1
+        plate.advance(m, m == 1)
+        y, x = np.nonzero(plate.atlas[..., 2])
+        points = (np.column_stack((x, y)) + 0.5) / RESOLUTION + ORIGIN
+        self.assertGreater(len(points), 10)
+        self.assertLess(np.linalg.norm(points - template()["bottom"][0, :2], axis=1).max(), 10)
+        self.assertFalse(np.any(plate.atlas[..., 2] * plate.atlas[..., 3]))
+        np.testing.assert_array_equal(plate.atlas[..., 1], plate.atlas[..., 2:].sum(axis=2))
+        old = plate.atlas.copy()
+        m[1:-1] = 1
+        plate.advance(m, m == 1)
+        self.assertTrue(np.all(plate.atlas >= old))
+        self.assertAlmostEqual(plate.fraction, 1.0, places=6)
+        other = Plate()
+        self.assertFalse(other.atlas[..., 1:].any())
+        other.advance(m, m == 1)
+        np.testing.assert_array_equal(other.atlas, plate.atlas)
+
+    def test_bevel_finish_keeps_tooth_mesh_and_rigid_slots(self):
+        from davinci_rcm.sim.chole.hardware import hardware
+        from davinci_rcm.sim.chole.materials import tools
+
+        codes = ("049", "183", "093")
+        for raw, processed in zip(hardware(codes), tools(codes), strict=True):
+            v, faces = raw
+            a, ids = processed
+            np.testing.assert_array_equal(faces, ids)
+            np.testing.assert_array_equal(v[:, (0, 1, 2, 8, 10)], a[:, (0, 1, 2, 8, 10)])
+            np.testing.assert_allclose(np.linalg.norm(a[:, 3:6], axis=1), 1.0, atol=1.0e-4)
+            self.assertLess(a[:, 9].min(), 0.85)
+            self.assertGreater(a[:, 11].max(), 0.5)
+            self.assertTrue(np.all((a[:, (9, 11)] >= 0.0) & (a[:, (9, 11)] <= 1.0)))
+
     def test_contact_crests_follow_both_rails_and_skip_voids(self):
         from davinci_rcm.sim.chole.bite import profiles
 

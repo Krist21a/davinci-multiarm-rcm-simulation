@@ -2,7 +2,9 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M8`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M9`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M9 增加两项标量评估流，类型均为 `float64`，形状均为 `(steps,)`。`eval_focus_mm` 为沿光轴的合焦距离，单位毫米。`eval_plate_exposure` 为肝床附着区按局部覆盖密度加权的离断份额，范围为 0 到 1。撕裂也会显露肝床，统计安全离断请使用评分器的 `dissection_ratio`。两项都在步进后写入，和该行的动作前图像相差一个仿真步。旧记录无需补齐。
 
 M8 增加三项独立评估流。每帧的 `eval_crown_mark` 和 `eval_pole_pallor` 依次记录囊壁近 PSM1、PSM3 两半的齿尖印迹与局部褪色峰值，范围均为 0 到 1。压痕深度另见 `eval_pole_depth_mm`。标量 `eval_respiration_mm` 是当前呼吸驱动的参考位移，各点实际高度还受位置、器械与牵拉影响。回放和训练读取器仍支持旧记录。
 

@@ -13,7 +13,42 @@ def gauss(x):
 
 
 def liver_edge(x):
-    return -12.8 + 3.6 * sin(x * 0.068 + 0.29) + 6.9 * gauss((x + 32) / 6.5) + 0.004 * (x - 6) ** 2
+    # The lateral margins turn back at different depths. Preserve the seat
+    # under the traction corridor, including the original attachment heights.
+    side = np.clip((abs(x - 2.5) - 17.5) / 9, 0, 1)
+    side = side**2 * (3 - 2 * side)
+    return (
+        -12.8
+        + 3.6 * sin(x * 0.068 + 0.29)
+        + 6.9 * gauss((x + 32) / 6.5)
+        + 0.004 * (x - 6) ** 2
+        + side * (
+            3.7 * gauss((x - 35) / 3.9)
+            - 3.1 * gauss((x - 27) / 7.4)
+            + 2.2 * gauss((x + 27) / 2.3)
+            - 2.9 * gauss((x + 43) / 7.9)
+            + 0.48 * cos(0.43 * x + 0.58 * sin(0.23 * x))
+        )
+    )
+
+
+def capsule_folds(x, y):
+    """Oblique folds with a recessed centre and one raised, tapering rim."""
+    out = 0.0
+    for cx, cy, skew, bend, length, width, depth in (
+        (-29, -7, -0.31, 0.009, 15, 1.53, 2.7),
+        (-39, 7, 0.37, -0.005, 19, 2.05, 2.4),
+        (-20, 18, -0.47, -0.008, 11, 1.23, 1.5),
+        (34, -4, 0.27, -0.007, 16, 1.92, 3.7),
+        (45, 5, -0.39, 0.012, 10, 1.46, 1.9),
+        (23, 21, 0.28, 0.011, 18, 1.61, 2.1),
+    ):
+        t = (y - cy) / length
+        gap = x - cx + (y - cy) * (skew + bend * (y - cy)) + 0.48 * sin(5.3 * t + cx)
+        s = gap / (width * (1.0 + 0.26 * sin(3.4 * t)))
+        out += depth * gauss(t) * (0.29 * gauss((s - 1.93) / 1.54) - gauss(s))
+    lateral = np.clip((abs(x - 3.0) - 18.0) / 7, 0, 1)
+    return out * lateral**2 * (3.0 - 2.0 * lateral)
 
 
 def liver_z(x, y):
@@ -227,6 +262,22 @@ def hilum(m, film):
             z + 3.2 * a - 1.7,
         )
         m.surface(tuft, xyz(a * 0.19, b * 0.14), FAT, 0.72, 0.32, closed=True)
+    # A thin, perforated fascial collar covers the transitions from the
+    # deeper apron to the crimped ends. Leave the crowns of the clips clear.
+    u, v = grid(34, 24)
+    for x0, y0, z0, size, tilt in (
+        (-24.8, -20.1, 0.08, 2.46, 0.56),
+        (-22.5, -17.96, 1.13, 1.83, 0.61),
+        (-19.3, -16.81, -0.39, 1.48, 0.73),
+    ):
+        a = 2.94 * (u - 0.54) + 0.18 * sin(5.7 * v + x0)
+        radius = size * (1.04 - 0.42 * v + 0.11 * cos(9 * a + v) + 0.058 * sin(21 * a - v))
+        radial = radius * sin(a)
+        x = x0 + radial * 0.84 + 2.58 * tilt * v
+        y = y0 - radial * 0.47 + 2.24 * v + 0.29 * sin(17 * u - 4.3 * v)
+        z = z0 + radius * cos(a) + 0.74 * v + 0.27 * sin(9 * u + 3 * v)
+        fade = np.maximum(0.0, sin(pi * u) * sin(pi * v)) ** 0.33
+        film.surface(xyz(x, y, z), xyz(x / 17, y / 21), FILM, 0.83, 0.1, 0.92 * fade)
 
 
 def sac(u, a, lift):

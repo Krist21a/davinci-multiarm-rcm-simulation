@@ -99,6 +99,8 @@ def workstation(cfg, stop, port=0):
     $("chole-status").textContent = verdict + "  ·  " + (ch.cut || 0) + " / " + (ch.total || 1088)
         + "　出血 " + (ch.liver_bleed_events || 0) + "　穿孔 " + (ch.gallbladder_perforations || 0)
         + "　滑移 " + (ch.slip_events || 0)
+        + "　肝床显露 " + (100 * (ch.plate_exposure || 0)).toFixed(1) + "%"
+        + "　对焦 " + (ch.focus_mm || 0).toFixed(1) + " mm"
         + "　肝床下陷 " + (ch.bed_indent_mm || 0).toFixed(2) + " mm"
         + "　两端压痕 " + (ch.pole_depth_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
         + "　软化纤维 " + (ch.yielded || 0)

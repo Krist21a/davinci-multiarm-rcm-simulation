@@ -4,6 +4,7 @@ import numpy as np
 from .tissue import field, NU, NV
 from .vessels import SIZE, paint, vessel_contact
 from .membrane import Membrane
+from .plate import Plate
 from .lens import ScopeResponse
 from .reaction import Reaction, Transfer
 from .atlas_shape import sample
@@ -44,6 +45,7 @@ class Damage:
         self.buds = []
         self.paths = {}
         self.membrane = Membrane()
+        self.plate = Plate()
         self.reaction = Reaction()
         self.transfer = Transfer()
         self.scope = ScopeResponse()
@@ -113,6 +115,8 @@ class Damage:
             if len(new):
                 # Char the small cut fringe only at its actual attachments.
                 self.scorched[new] = True
+        if len(new) or len(tears):
+            self.plate.advance(body.mask, self.scorched)
         self.smoke = [(p, age + 1, tag) for p, age, tag in self.smoke if age < 39][-39:]
         nxt = []
         self.buds = []

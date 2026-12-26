@@ -17,6 +17,22 @@ class Optics:
         )
         self.reduce_quad = self.keep(ctx.vertex_array(self.reducer, []))
         self.reducer["frame"].value = 0
+        self.pg["backing"].value = 21
+        if self.cover:
+            self.copy = self.keep(ctx.program(
+                vertex_shader=TRIANGLE,
+                fragment_shader="""#version 330
+                in vec2 st;
+                uniform sampler2D scene, z;
+                out vec4 value;
+                void main(){
+                    float d=1900./(380.-375.*texture(z,st).r);
+                    value=vec4(texture(scene,st).rgb,d);
+                }""",
+            ))
+            self.copy["scene"].value = 0
+            self.copy["z"].value = 1
+            self.copy_quad = self.keep(ctx.vertex_array(self.copy, []))
         self.pg["surround"].value = 12
         self.lens["surround"].value = 12
         film = glass_map()
@@ -31,6 +47,11 @@ class Optics:
         self.reflection.repeat_x = self.reflection.repeat_y = False
         self.reflect = self.ctx.framebuffer([self.reflection])
         self.targets.extend([self.reflect, self.reflection])
+        if self.cover:
+            self.backing = self.ctx.texture(self.size, 4, dtype="f2")
+            self.backing.repeat_x = self.backing.repeat_y = False
+            self.opaque = self.ctx.framebuffer([self.backing])
+            self.targets.extend([self.opaque, self.backing])
         self.reducer["dx"].value = tuple(1.0 / a for a in size)
         self.pg["pixel"].value = tuple(1.0 / a for a in self.hdr.size)
         self.lens["last_level"].value = float(np.floor(np.log2(max(size))))
@@ -77,6 +98,19 @@ class Optics:
         self.incident()
         self.clips[0].render()
         self.arms[0].render()
+        if self.cover:
+            # Freeze opaque colour and depth after inserting the wrist linkage.
+            # Avoid sampling a framebuffer that is simultaneously being written.
+            self.opaque.use()
+            ctx.enable_only(0)
+            self.hdr.use(0)
+            self.z.use(1)
+            self.copy_quad.render(vertices=3)
+            self.raw.use()
+            self.maps[0].use(0)
+            self.maps[1].use(1)
+            self.backing.use(21)
+            ctx.enable_only(gl.DEPTH_TEST)
         ctx.enable(gl.BLEND)
         ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA
         self.raw.depth_mask = False

@@ -3,6 +3,8 @@ uniform vec3 eye, lamp;
 uniform sampler2D micro, sac_layer, liver_layer;
 uniform bool spilled;
 uniform sampler2D surround,collagen,residue;
+uniform sampler2D capsule,insertion,backing;
+uniform vec4 bounds;
 in vec3 conditioning;
 in vec4 wallLayer;
 uniform vec2 pixel;
@@ -81,6 +83,8 @@ vec3 metal(int id,vec3 n,vec3 v,vec3 l,vec4 f,float ao){
     float scratch=smoothstep(.62,.85,streak.g+.45*(grain.b-.5));
     float wear=.28*(pits.g-.5)+.25*(grain.g-.5)+.25*(streak.g-.5);
     float width=.83+.43*(1.-polish)+.44*scratch;
+    float bevel=id==13?0.:mat.w;
+    width*=1.-.29*bevel;
     n=normalize(n+b*(.049*wear+.038*(grain.b-.5))+.009*(pits.b-.5)*t);
     float nv=sat(dot(n,v)), nh=sat(dot(n,h));
     float fres=pow(1.-nv,4.);
@@ -102,12 +106,18 @@ vec3 metal(int id,vec3 n,vec3 v,vec3 l,vec4 f,float ao){
     float spark=2.1*broad+10.3*narrow;
     vec3 env=mix(field,vec3(dot(field,vec3(.35,.48,.17))),.48);
     if(id==17){
-        float wall=.66+.37*nv+.31*wear;
+        float path=(.76+.53*bevel+.16*wear)/max(.28,nv);
+        vec2 shift=vec2(dot(n,cam_x),dot(n,cam_y))*path*.0019;
+        vec4 under=texture(backing,screen-shift);
+        // Reject displaced taps through nearer opaque surfaces.
+        if(under.a+.24<1./gl_FragCoord.w)under=texture(backing,screen);
+        vec3 tint=exp(-vec3(.19,.43,.71)*path);
         float fog=smoothstep(.35,.77,.68*pits.r+.32*f.g);
-        vec3 amber=mix(vec3(.038,.018,.008),vec3(.123,.061,.024),fog)*wall;
-        amber*=.65+.35*nv;
-        float glint=3.6*sheen(nh,.067)+9.2*sheen(nh,.029);
-        return amber+.137*env+white*(.26*fres+.24*glint+.021*slit+.058*scratch*nv);
+        float glint=4.8*sheen(nh,.064)+11.2*sheen(nh,.027);
+        vec3 shell=vec3(.089,.041,.012)*(.29+.52*fog+.32*bevel);
+        vec3 pass=tint*under.rgb*(.91-.32*fres);
+        return pass+ao*(shell*(1.-tint)+(.059+.38*fres)*env
+            +white*(.13*fres+.24*glint+.026*slit+.017*scratch*nv));
     }
     if(id==11||id==12||id==18){
         float gloss=id==11?.071:(id==12?.099:.118);
@@ -126,6 +136,13 @@ vec3 metal(int id,vec3 n,vec3 v,vec3 l,vec4 f,float ao){
     steel+=env*(.31+.45*fres)*(1.-.80*barrel);
     steel*=max(.25,1.+.89*wear+.13*(f.r-.5));
     steel+=white*(.065*scratch*(.37+.73*slit)+spark*(.59+.27*polish));
+    steel+=bevel*(.045+.115*fres+.31*slit+.14*ring)*white;
+    if(id==13){
+        float edge=abs(cos(6.283185*uv.y));
+        float rim=smoothstep(.54,.86,edge);
+        float line=exp(-sq((edge-.51)/.11));
+        steel=steel*(.78+.32*rim-.26*line)+white*(.029+.22*slit)*rim;
+    }
     return steel*reflectivity*ao;
 }
 void main(){
@@ -156,12 +173,13 @@ void main(){
     vec4 fine=texture(capillary,uv*1.77+.0017*(f.gb-.5)+vec2(.137,.584));
     vec4 pert=texture(slopes,uv)-.5;
     if(id>=10){
-        // The wrist is a thin dyed dielectric over the actual steel linkage.
-        // Exit faces contribute absorption without a second bright highlight.
-        bool exitFace=dot(v,n0)<0.;
-        float shell=id==17?(exitFace?.19:.49+.42*pow(1.-sat(dot(n,v)),1.8)):1.;
+        // Transmission through the two interfaces is approximated once.
+        if(id==17&&dot(v,n0)<0.)discard;
         vec3 steel=metal(id,n,v,l,f,ao);
-        if(id==17&&exitFace)steel*=.23;
+        if(id==17){
+            beauty=vec4(steel,.88);
+            return;
+        }
         int slot=int(mat.z+.5);
         if(id==14 || id==15 || (id==10 && slot==7)) {
             vec2 coord=vec2((toolCoord.y-6.)*5.5,23.5+5.25*(toolCoord.z+.39*toolCoord.x));
@@ -179,7 +197,7 @@ void main(){
             steel=mix(steel,vec3(.041,.013,.006)+.14*smear*flakes.g+.034*steel,.95*opacity.a);
             steel+=vec3(.63,.59,.51)*spark*(opacity.r+.62*opacity.g+.49*opacity.b);
         }
-        beauty=vec4(steel*(.44+.56*visibility)*rad,shell);
+        beauty=vec4(steel*(.38+.62*visibility)*rad,1.);
         return;
     }
     vec2 tex=uv+.021*(f.rg-.5)+.0037*(g.gb-.5);
@@ -205,27 +223,54 @@ void main(){
         color*=1.-vec3(.064,.086,.087)*smoothstep(.49,.74,g.a+.18*g.b);
         color*=mix(vec3(.80,.66,.74),vec3(1.1,1.07,.98),sat(.58+large+.33*mottling+.33*(cells.r-.5)));
         vein=.58*vein+.35*fine.g; flush=.47*flush+.32*fine.a; wet=.85; relief=.122; rough=.049;
-        // Continuous fibrous floor at the exposed end of the fossa. Its edge
-        // inherits the tissue pattern instead of a uniform, drawn outline.
-        vec2 q=vec2((pos.x+3.7)/23.,(pos.y+8.73-.092*pos.x+1.02*sin(.21*pos.x))/6.9);
-        float plate=(1.-smoothstep(.53,1.12,length(q)+.21*mottling+.21*large+.13*pores))
-                    *smoothstep(-18.,-11.1,pos.z);
-        vec4 strands=texture(pattern,vec2(.052*pos.x-.011*pos.y,.022*pos.y)+.036*f.rg);
-        vec3 bed=mix(vec3(.32,.123,.084),vec3(.646,.518,.419),
-                 sat(.57+.49*large+.3*mottling+.83*(strands.g-.5)+.41*(strands.b-.5)));
-        vec4 tissue=texture(micro,vec2(.028*pos.x-.0093*pos.y,.018*pos.y)+.022*f.gr+.016*layer.rg);
-        float raw=smoothstep(.29,.95,tissue.g+.35*pores+.53*mottling+.28*(g.r-.5));
-        bed=mix(bed,vec3(.241,.038,.026),raw*.78);
-        bed=mix(bed,vec3(.77,.601,.461),smoothstep(.45,.94,tissue.r+.58*large)*.55);
-        color=mix(color,bed*vec3(.73,.64,.69),plate*.82);
-        lobules+=plate*(tissue.ba-.5)*1.66;
-        color*=1.+.21*(coat.r-.4)+.14*(marrow.g-.5);
-        wet*=.49-.12*plate;
-        rough*=.76;
-        color*=mix(vec3(2.87,3.47,3.05),vec3(1.28,1.26,1.23),plate);
-        relief+=plate*.123;
-        rough+=plate*.046;
-        vein+=.59*plate*fine.r;
+        // The capsule uses arc length around the rolled edge. Both sides
+        // share the same material frame as the deforming bed.
+        float arc=68.*uv.y-.18*pos.x;
+        vec4 network=texture(capsule,.5+vec2(pos.x,arc)/120.);
+        float plexus=network.r*(.62+.44*coat.r+.32*mottling);
+        float septa=network.g-.5;
+        float veil=smoothstep(.31,.85,.53*coat.r+.47*layer.r+.29*large+.33*septa);
+        color*=vec3(2.94,3.04,2.49)*(1.+.24*septa+.16*(coat.r-.4)+.11*(marrow.g-.5));
+        color=mix(color,vec3(.24,.093,.082),.28*veil);
+        color*=exp(-plexus*vec3(.53,1.09,.88));
+        vein=.44*vein+.42*plexus;
+        flush=.34*flush+.18*plexus;
+        lobules+=2.4*(network.ba-.5);
+        wet=.48+.26*veil+.21*plexus;
+        rough=.034+.014*(1.-veil);
+        relief=.092;
+        // The exposed plane is a union of real insertion fans. Each sample
+        // tracks footprint, separated share, torn share and powered share.
+        vec2 bedUV=(pos.xy-bounds.xy)/bounds.zw;
+        vec4 root=texture(insertion,bedUV);
+        float plate=root.r*smoothstep(-10.,-6.,arc);
+        vec2 track=vec2(.047*pos.x-.0089*pos.y,.013*pos.y)+.019*f.gr+.012*layer.rg;
+        vec4 tract=texture(collagen,track);
+        vec4 lobule=texture(micro,track*vec2(.72,1.58)+.012*tract.rg);
+        float fat=smoothstep(.31,.83,.74*lobule.r+.36*tract.r+.42*large+.27*mottling);
+        float fibre=smoothstep(.16,.76,tract.g+.51*pores+.38*mottling+.3*(lobule.g-.5));
+        float opened=smoothstep(.05,.96,root.g+root.g*(1.-root.g)*(.97*pores+.61*septa));
+        float torn=root.b;
+        float sealed=root.a*smoothstep(.3,.92,tract.g+.39*septa+.31*large);
+        float intact=plate*(1.-opened);
+        vec3 lipid=mix(vec3(.34,.133,.061),vec3(.69,.404,.174),.35+.56*lobule.r);
+        vec3 veilColor=mix(vec3(.317,.102,.079),vec3(.575,.358,.285),fibre);
+        color=mix(color,mix(veilColor,lipid,fat),intact*(.71+.29*fat));
+        // Uneven wet stroma and short pale remnants. Liquid is applied
+        // separately from the transported film, never inferred from colour.
+        float fringe=smoothstep(.36,.84,.71*tract.g+.49*lobule.r+.43*mottling+.29*pores);
+        vec3 raw=mix(vec3(.203,.036,.024),vec3(.464,.158,.104),.16+.66*lobule.g+.34*large);
+        raw=mix(raw,vec3(.631,.427,.321),fringe*(.31+.62*fibre)*(1.-.78*torn));
+        raw=mix(raw,vec3(.46,.284,.171),.53*sealed);
+        raw*=1.-vec3(.13,.38,.29)*torn;
+        raw*=.85+.23*tract.g+.31*septa+.28*pores;
+        color=mix(color,raw,plate*opened);
+        lobules+=plate*(1.19*(lobule.ba-.5)+1.46*(tract.ba-.5));
+        vein=vein*(1.-.69*plate)+.67*plate*fine.r;
+        flush*=1.-.67*plate;
+        relief+=plate*(.084+.109*opened+.065*torn);
+        rough+=plate*(.017+.014*fringe+.029*sealed);
+        wet+=plate*(.37*opened+.11*fibre-.29*sealed);
     } else if(id==1){
         float olive=sat(.31+.42*tone+.23*large+.16*mottling+.066*pores);
         color=mix(vec3(.128,.161,.132),vec3(.409,.311,.171),olive);
@@ -333,19 +378,49 @@ void main(){
         color=mix(color,vec3(.60,.316,.133),.34*bright);
         color=mix(color,vec3(.253,.051,.027),.31*septum*(1.-bright));
         lobules*=1.18;
-        wet*=.79+.35*bright;
+        // A finer membrane bridges many small adipose lobules. Bands cross
+        // the grooves, and the warmer lipid core shows between the septa.
+        vec4 fascia=texture(collagen,uv.yx*vec2(.91,.31)+.024*f.gr+.009*g.bg);
+        float band=smoothstep(.52,.81,fascia.g+.27*large-.23*mottling);
+        float pad=smoothstep(.29,.77,coat.r+.28*septum+.37*mottling);
+        color=mix(color,vec3(.696,.414,.219),.35*pad);
+        color=mix(color,vec3(.549,.251,.192),.53*band);
+        color+=vec3(.093,.081,.071)*band*smoothstep(.28,.75,marrow.g);
+        lobules+=.81*(fascia.ba-.5);
+        rough*=1.-.49*band;
+        wet*=.72+.3*bright+.62*band;
         vein*=1.16-.48*bright;
     } else if(id==3||id==4){
         color=mix(vec3(.379,.133,.088),vec3(.659,.343,.204),sat(.52+large+.72*mottling));
         color*=id==3?.83:.57;
         rough=.085; wet=.79; scatter=vec3(.92,.55,.41);
     } else if(id==5||id==6){
-        color=id==5?vec3(.389,.096,.052):vec3(.42,.311,.201);
-        color*=1.+.61*large+.41*mottling+.28*pores;
-        vein*=.28; relief=.116;
+        color=id==5?vec3(.298,.043,.028):vec3(.359,.182,.093);
+        vec4 sheath=texture(collagen,uv*vec2(2.4,3.8)+.031*g.gr);
+        float weave=smoothstep(.25,.82,sheath.g+.56*mottling+.29*pores);
+        float cuff=smoothstep(.17,.79,sheath.r+.71*large+.42*weave+.39*abs(tone));
+        color=mix(color,vec3(.57,.292,.179),.58*cuff);
+        color*=1.+.45*large+.36*mottling+.24*pores+.34*(sheath.g-.53);
+        color=mix(color,vec3(.248,.064,.041),max(0.,tone)*(.28+.48*weave));
+        vein=.61*vein+.37*fine.r; relief=.174;
+        lobules+=1.23*(sheath.ba-.5);
+        wet=.76+.43*weave; rough=.042;
     } else if(id==7){
-        color=mix(vec3(.281,.088,.062),vec3(.62,.442,.32),sat(.46+large+.73*mottling+tone+.39*pores));
-        relief=.28; wet=.7;
+        vec4 root=texture(insertion,(pos.xy-bounds.xy)/bounds.zw);
+        float exposed=root.r*root.g;
+        color=mix(vec3(.293,.081,.054),vec3(.653,.443,.284),sat(.44+large+.7*mottling+tone+.39*pores));
+        color=mix(color,vec3(.74,.547,.48),exposed*(.27+.58*coat.g));
+        color*=1.-vec3(.13,.41,.38)*root.b;
+        alpha*=.56+.73*coat.g+.39*exposed;
+        relief=.21+.12*exposed; wet=.54+.52*exposed;
+        if(tone>=2.){
+            float fibre=smoothstep(.16,.85,coat.g+.37*mottling+.29*large);
+            color=mix(vec3(.24,.066,.033),vec3(.663,.362,.15),.43*layer.r+.36*fibre+.32*(tone-2.));
+            color=mix(color,vec3(.57,.281,.179),.64*marrow.r);
+            wet=.61+.51*layer.g; relief=.136; rough=.041;
+            vein=.89*vein+.32*fine.r;
+            alpha*=.66+.52*fibre;
+        }
     } else if(id==8){
         float ridges=texture(pattern,uv*vec2(2.6,.29)).g;
         color=mix(vec3(.42,.171,.116),vec3(.86,.68,.49),sat(.48+large+.6*mottling+1.28*(ridges-.5)));
@@ -377,15 +452,17 @@ void main(){
         float density=smoothstep(.23,.86,fleece.g+.31*(thin.g-.5)+.23*mottling);
         float ridge=smoothstep(.14,.8,thin.g+.24*(fleece.r-.5));
         float knots=smoothstep(.25,.87,.62*thin.r+.38*coat.g+.33*large);
-        float opacity=id==8?.09+.52*density:.37+.97*density;
+        float opacity=id==8?.056+.41*density:.22+.82*density;
         opacity*=.51+.81*knots;
         color=mix(color,vec3(.63,.34,.21),.43*(1.-knots));
         alpha*=opacity*(.45+.72*ridge);
-        if(id==8)alpha=min(alpha,.29+.13*knots);
+        if(id==8)alpha=min(alpha,.23+.12*knots);
+        float strand=smoothstep(.24,.71,marrow.g+.46*large+.54*(fleece.r-.5));
+        alpha*=.59+.61*strand;
         if(alpha<.002)discard;
         float fill=smoothstep(.052,.41,bed.r);
         color*=vec3(.86,.75,.78)*(.73+.38*ridge+.16*fill);
-        color=mix(color,vec3(.62,.39,.246),.29*density+.32*thin.r);
+        color=mix(color,vec3(.65,.467,.337),.29*density+.32*thin.r);
         color+=.26*min(bed,vec3(.46,.18,.13));
         color*=.82+.31*knots;
         relief+=.091*ridge;
@@ -463,7 +540,7 @@ void main(){
     }
     lit+=ao*rad*(.035+.08*wet)*fres*vec3(.83,.66,.56);
     if(id==8||id==9){
-        lit+=vec3(.031,.027,.027)*(.62*layer.g+.38*pores);
+        lit+=vec3(.023,.019,.019)*(.62*layer.g+.38*pores);
         lit+=vec3(.20,.174,.138)*wet*smoothstep(.56,.91,layer.g+.34*pores)*sheen(nh,.39);
     }
     if(spilled&&(id==8||id==9)&&dot(tether.xy,tether.xy)>0.){

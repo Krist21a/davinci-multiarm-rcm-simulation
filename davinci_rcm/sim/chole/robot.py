@@ -14,7 +14,6 @@ from davinci_rcm.paths import Assets
 from . import resource
 from .distal import models, rotation
 from .mesh import unit
-from .camera import Camera
 
 KITS = {"hook": ("049", "183", "093"), "scissors": ("172", "179", "093")}
 WRIST = {"049": "0091", "183": "0093", "093": "0107", "172": "0107", "179": "0091"}
@@ -160,6 +159,8 @@ class Dock:
         return rcm_error(pose.port * 0.001, pose.pitch * 0.001, pose.shaft[:, 2])
 
     def camera(self, q):
+        from .camera import Camera
+
         p = self.fk(3, q)
         z = -p.basis[:, 2]
         x = unit(np.cross([0, 1, 0], z))

@@ -3,8 +3,8 @@
 import numpy as np
 from numpy import sin, cos, exp, pi
 from .anatomy import abdomen, hilum, adipose, liver_edge, gallbladder
-from .mesh import Mesh, xyz, grid, DUCT, LIVER, BED
-from .tissue import field, LIFT
+from .mesh import Mesh, xyz, grid, unit, ARTERY, DUCT, LIVER, BED
+from .tissue import field, template, LIFT, ROWS
 from .atlas_shape import duct
 
 
@@ -12,7 +12,34 @@ class AtlasMesh(Mesh):
     def tube(self, path, radius, kind, **kw):
         if kind == DUCT:
             path, radius = duct(path, radius, 3079 if kw.get("steps") == 78 else 3080)
-        return super().tube(path, radius, kind, **kw)
+        super().tube(path, radius, kind, **kw)
+        if kind in (ARTERY, DUCT) and kw.get("steps") == 47:
+            crimp(self.data[-1], kind)
+
+
+def crimp(vertices, kind):
+    """Shape the actual closed remnants under the clips, including contact geometry."""
+    rings = vertices.reshape(47, 33, -1)
+    p = rings[..., :3]
+    mid = p[:, :-1].mean(1, keepdims=True)
+    # Distance back from the end along the registered remnant centreline.
+    length = np.linalg.norm(np.diff(mid[::-1, 0], axis=0), axis=1)
+    s = np.r_[0, np.cumsum(length)][::-1, None]
+    clips = (3.36, 6.69) if kind == DUCT else (3.12,)
+    neck = sum(exp(-(((s - d) / 0.81) ** 2)) for d in clips)
+    folds = exp(-((s / 2.1) ** 2))
+    a = np.linspace(0.0, 2 * pi, p.shape[1])[None, :]
+    r = p - mid
+    r[..., 2] *= 1.0 - 0.42 * neck - 0.21 * folds
+    r[..., :2] *= (1.0 + 0.15 * neck)[..., None]
+    r *= (1.0 + folds * (0.11 * sin(4 * a + s) + 0.057 * cos(7 * a - 1.36 * s)))[..., None]
+    p[:] = mid + r
+    p[..., 2] -= folds * (0.28 + 0.13 * sin(3.46 * s))
+    du, dv = np.gradient(p, axis=(0, 1))
+    dv[:, 0] = dv[:, -1] = 0.5 * (p[:, 1] - p[:, -2])
+    rings[..., 3:6] = unit(np.cross(du, dv))
+    rings[..., 9] *= 1.0 - 0.34 * neck
+    rings[..., 10] = folds - neck
 
 
 def liver(m):
@@ -62,6 +89,28 @@ def skirts(m, rng):
         )
         opacity = (0.26 + 0.18 * cos(5 * u + phase)) * np.maximum(0.0, sin(pi * u) * sin(pi * v)) ** 0.39
         m.surface(xyz(x, y, z), xyz(0.02 * x + 0.02 * u, 0.03 * y), BED, 0.94, 0.32 * sin(phase), opacity)
+
+    # Lobulated folds of fatty fascia over the insertions. They lie over the
+    # contact surface and retract locally as the supporting bundles release.
+    u, v = grid(19, 23)
+    data = template()
+    span = data["top"] - data["bottom"]
+    for idx in range(0, len(data["bottom"]), 3 * ROWS):
+        root = idx + int(rng.integers(ROWS))
+        cx, cy = data["bottom"][root, :2]
+        dx, dy = span[root, :2]
+        width = rng.uniform(0.57, 1.61)
+        length = rng.uniform(1.9, 5.8)
+        phase = rng.random() * 2 * pi
+        x = cx + width * (2 * u - 1) * (1 - 0.32 * v) + 0.37 * sin(6 * v + phase)
+        x += v * length * np.clip(dx / max(1.0, dy), -0.31, 0.31)
+        y = cy - 1.13 + v * length + 0.31 * sin(8 * u + 1.6 * v + phase)
+        window = np.maximum(0, sin(pi * u) * sin(pi * v))
+        ridge = 0.13 * sin(16 * u + 4.1 * v + phase) + 0.12 * cos(13 * v + 5 * u)
+        h = window**0.63 * (rng.uniform(0.38, 0.91) + ridge)
+        z = field(x, y) + 0.046 + h
+        opacity = window**0.47 * rng.uniform(0.53, 0.92)
+        m.surface(xyz(x, y, z), xyz(x / 28, y / 32), BED, 0.92, 2.0 + h, opacity)
 
 
 def apron(m, rng):

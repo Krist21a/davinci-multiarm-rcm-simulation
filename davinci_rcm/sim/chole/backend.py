@@ -81,10 +81,7 @@ class _Engine:
             raise RuntimeError("Invalid initial docking")
 
     def _advance_scope(self):
-        camera = self.poses[3]
-        self.damage.scope.advance(
-            self.body.skin, camera.tip, camera.basis[:, 2], self.cfg.fov_deg, self.damage.active
-        )
+        self.damage.scope.advance(self.body, self.poses[3], self.cfg.fov_deg, self.damage.active)
 
     def _readback(self):
         self.parts = capsules(self.poses, self.jaws, self.dock.codes)
@@ -153,6 +150,7 @@ class _Engine:
             respiration_mm=b.excursion,
             meniscus_mm3=0.0595 * sum(n for _, n in d.buds),
             removed_faces=d.membrane.removed,
+            plate_exposure=d.plate.fraction,
             thermal_peak=float(max(d.reaction.wall.temperature.max(), d.reaction.bed.temperature.max())),
             bed_conversion=float(d.reaction.bed.converted.max()),
             wall_conversion=float(d.reaction.wall.converted.max()),
@@ -176,6 +174,7 @@ class _Engine:
             active_drops=int(np.count_nonzero(b.drops[:, 3] > 0)),
             smoke=len(d.smoke),
             scope_gain=self.damage.scope.gain,
+            focus_mm=d.scope.focus_mm,
             lens_film=self.damage.scope.film,
             haze=self.damage.scope.haze,
             critical_structure_injury=tuple(sorted(d.injury)),

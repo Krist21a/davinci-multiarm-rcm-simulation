@@ -298,6 +298,8 @@ class Console:
                     "film_mm3",
                     "wall_film_mm3",
                     "removed_faces",
+                    "plate_exposure",
+                    "focus_mm",
                     "bubbles",
                     "thermal_peak",
                     "bed_conversion",

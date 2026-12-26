@@ -184,6 +184,8 @@ class Verification(unittest.TestCase):
             "bubbles",
             "bed_conversion",
             "scope_gain",
+            "focus_mm",
+            "plate_exposure",
             "haze",
             "lens_film",
             "smoke",
@@ -191,6 +193,7 @@ class Verification(unittest.TestCase):
             self.assertEqual(s.score()[k], r[k])
         b.reset()
         d = CholeScorer(b).score()
+        self.assertEqual(d["plate_exposure"], 0.0)
         self.assertEqual((d["haze"], d["lens_film"], d["scope_gain"]), (0.0, 0.0, 1.0))
         self.assertEqual(
             d["removed_faces"] + d["thermal_peak"] + d["bed_conversion"] + sum(d["residue"]), 0.0
@@ -210,7 +213,8 @@ class Verification(unittest.TestCase):
                 if j == 105:
                     break
             state = s.score()
-            return b.observe(), [state[k] for k in ("lens_film", "haze", "scope_gain", "smoke")]
+            metrics = ("lens_film", "haze", "scope_gain", "smoke", "focus_mm", "plate_exposure")
+            return b.observe(), [state[k] for k in metrics]
 
         dense, left = run(True)
         sparse, right = run(False)
@@ -218,6 +222,17 @@ class Verification(unittest.TestCase):
         np.testing.assert_allclose(left, right, atol=5.0e-6)
         np.testing.assert_allclose(dense.depth_m, sparse.depth_m, atol=1.0e-5)
         self.assertLess(np.abs(dense.rgb.astype(float) - sparse.rgb).mean(), 0.4)
+
+    def test_optical_focus_changes_rgb_without_biasing_axial_depth(self):
+        from .lens import ScopeResponse
+
+        b, s, im = self.open()
+        self.assertTrue(100.0 < s.score()["focus_mm"] < 180.0)
+        with patch.object(ScopeResponse, "meter", lambda obj, *args: setattr(obj, "focus_mm", 65.0)):
+            blurred = b.reset()
+        np.testing.assert_array_equal(im.depth_m, blurred.depth_m)
+        self.assertGreater(np.mean(abs(im.rgb.astype(float) - blurred.rgb)), 0.35)
+        np.testing.assert_array_equal(im.rgb, b.reset().rgb)
 
     def test_conservative_two_phase_film(self):
         from .surface import wp, init, ready, spread, LOCAL
@@ -619,6 +634,8 @@ class Verification(unittest.TestCase):
         self.assertTrue(all(a["max_damage"] <= b["max_damage"] for a, b in zip(rows, rows[1:])))
         self.assertLess(rows[-1]["split_range"][1], 0.31)
         self.assertGreater(s.score()["torn"], 0)
+        self.assertGreater(s.score()["plate_exposure"], 0.0)
+        self.assertEqual(s.score()["dissection_ratio"], 0.0)
         self.assertGreater(s.score()["liver_bleed_events"], 0)
         self.assertTrue(b.reset_required)
 
@@ -630,6 +647,9 @@ class Verification(unittest.TestCase):
             if j in (72, 138, 200, 288):
                 checkpoints[j] = s.score()
         self.assertEqual(checkpoints[72]["cut"], 0)
+        self.assertEqual(checkpoints[72]["plate_exposure"], 0.0)
+        self.assertTrue(0.0 < checkpoints[138]["plate_exposure"] < checkpoints[200]["plate_exposure"])
+        self.assertAlmostEqual(checkpoints[288]["plate_exposure"], 1.0, places=6)
         self.assertLess(checkpoints[138]["cut"], checkpoints[200]["cut"])
         self.assertFalse(checkpoints[200]["verified_done"])
         self.assertTrue(checkpoints[288]["released"])
@@ -771,7 +791,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M8")
+            self.assertEqual(metadata(ep)["scene_version"], "M9")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
@@ -781,8 +801,10 @@ class Verification(unittest.TestCase):
                 self.assertEqual(z["eval_film_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_residue"].shape, (10, 4))
                 self.assertEqual(z["eval_thermal_peak"].shape, (10,))
-                for key in ("eval_scope_gain", "eval_lens_film", "eval_haze"):
+                for key in ("eval_scope_gain", "eval_lens_film", "eval_haze", "eval_focus_mm", "eval_plate_exposure"):
                     self.assertEqual(z[key].shape, (10,))
+                self.assertTrue((z["eval_focus_mm"] > 0.0).all())
+                np.testing.assert_array_equal(z["eval_plate_exposure"], 0.0)
             original = ZipFile.open
 
             def checked(z, name, *args, **kw):
