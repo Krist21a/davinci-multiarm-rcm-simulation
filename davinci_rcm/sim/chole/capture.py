@@ -7,6 +7,8 @@ from . import resource
 
 DEFORMATION={k:() for k in ('bed_indent_mm','surface_indent_mm','bed_lift_mm',
              'wall_film_mm3','meniscus_mm3','max_damage','yielded','pool_height_mm')}
+DEFORMATION.update(removed_faces=(),thermal_peak=(),bed_conversion=(),wall_conversion=(),
+                   bubbles=(),residue=(4,))
 DEFORMATION.update(pole_depth_mm=(2,),leaf_hits=(4,),film_mm3=(2,),emitted_packets=(2,))
 
 class Recorder(BaseRecorder):
@@ -31,7 +33,7 @@ class Recorder(BaseRecorder):
         path=self._stage/'meta.json'
         meta=json.loads(path.read_text(encoding='utf8'))
         atlas=json.loads(resource('manifest.json').read_text(encoding='utf8'))
-        meta.update(scene_version='M5',geometry_sha256=atlas['sha256'],attribution=atlas['credit'],
+        meta.update(scene_version='M6',geometry_sha256=atlas['sha256'],attribution=atlas['credit'],
                     jaw_atlas_sha256=json.loads(resource('contact.json').read_text())['sha256'],
                     simulation='XPBD bulk, mesh-resolved jaw contact, cohesive fibres and transported films',
                     depth_convention='Axial metres to opaque surface. Translucent film, fluid and plume excluded.')

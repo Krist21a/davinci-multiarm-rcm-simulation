@@ -1,0 +1,148 @@
+"""Reproduce the synthetic regression clips and end-to-end RGB-D timings."""
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+from time import perf_counter
+
+import imageio_ffmpeg as ffmpeg
+import numpy as np
+from PIL import Image
+
+from davinci_rcm.safety import control_context
+from .backend import CholeBackend, CholeScorer, Settings
+from .camera import check_image
+from .follow import trace
+from .robot import Dock
+from .trace import moves, dispatch
+
+# name, input sequence, kit, horizontal field of view, saved RGB-D pairs
+CASES = (
+    ("hook", "release", "hook", 44, (1, 138, 353)),
+    ("follow", "follow", "hook", 26, (66, 105, 150, 201, 278, 353)),
+    ("bite", "bite", "hook", 18, (53, 80, 96, 152)),
+    ("spill", "spill", "hook", 26, (66, 110, 135, 163, 211)),
+    ("tear", "tear", "hook", 26, (104, 105)),
+    ("scissors", "release", "scissors", 44, (74, 138, 303)),
+)
+FIELDS = (
+    "tick", "cut", "total", "torn", "removed_faces", "verified_done", "released",
+    "liver_bleed_events", "gallbladder_perforations", "critical_structure_injury",
+    "thermal_peak", "bed_conversion", "wall_conversion", "bubbles", "residue",
+    "volume_error", "limited_substeps", "withdrawn", "closed", "energy_off",
+)
+
+
+def measure(cfg, frames, out):
+    """Exclude construction, warm-up, file output and browser transport."""
+    with CholeBackend(cfg) as backend:
+        scorer = CholeScorer(backend)
+        for _ in range(45):
+            if not backend.step().allowed:
+                raise RuntimeError("Warm-up failed")
+            backend.observe()
+            scorer.score()
+        backend.reset()
+        scorer = CholeScorer(backend)
+        inputs = iter(moves(Dock(cfg.kit)))
+        elapsed = []
+        for _ in range(frames):
+            start = perf_counter()
+            with control_context():
+                actions = next(inputs)
+            decision, _ = dispatch(backend, actions)
+            obs = backend.observe()
+            result = scorer.score()
+            elapsed.append(1000 * (perf_counter() - start))
+            if not decision.allowed:
+                raise RuntimeError(decision.code)
+        check_image((obs.rgb, obs.depth_m))
+        a = np.array(elapsed)
+        np.savetxt(out / f"{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv", a,
+                   header="frame_ms", comments="", fmt="%.6f")
+        return dict(kit=cfg.kit, size=cfg.size, ss=cfg.ss, frames=len(a),
+                    gpu=result["cuda"], gl=result["gl"], fps=round(1000 / a.mean(), 2),
+                    mean_ms=round(a.mean(), 3), p95_ms=round(np.percentile(a, 95), 3),
+                    over_33ms=int((a > 1000/30).sum()), cut=result["cut"])
+
+
+@contextmanager
+def movie(path, size):
+    if path is None:
+        yield None
+        return
+    stream = ffmpeg.write_frames(
+        str(path), size, fps=30, macro_block_size=1, codec="libx264", quality=None,
+        output_params=["-crf", "16", "-preset", "fast", "-movflags", "+faststart", "-threads", "5"],
+    )
+    stream.send(None)
+    try:
+        yield stream
+    finally:
+        stream.close()
+
+
+def capture(case, out, width, encode):
+    name, scenario, kit, angle, shots = case
+    cfg = Settings(kit, width, 2, True, angle)
+    path = out / f"{name}.mp4" if encode else None
+    images = {}
+    with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
+        scorer = CholeScorer(backend)
+        for number, (_, decision, _) in enumerate(trace(backend, scenario), 1):
+            if stream is not None or number in shots or not decision.allowed:
+                obs = backend.observe()
+                if stream is not None:
+                    stream.send(obs.rgb)
+                if number in shots or not decision.allowed:
+                    label = f"{name}-{number}"
+                    state = scorer.score()
+                    images[label] = dict(check_image((obs.rgb, obs.depth_m)),
+                                         **{k: state[k] for k in FIELDS})
+                    Image.fromarray(obs.rgb).save(out / f"{label}.png")
+                    np.save(out / f"{label}_depth_m.npy", obs.depth_m, allow_pickle=False)
+        final = scorer.score()
+        if scenario == "tear":
+            valid = backend.reset_required and final["torn"] > 0 and final["liver_bleed_events"] > 0
+        elif scenario == "spill":
+            valid = decision.allowed and final["liver_bleed_events"] and final["gallbladder_perforations"]
+        elif scenario == "bite":
+            valid = decision.allowed and final["contacts"][0] == 0
+        else:
+            valid = decision.allowed and final["verified_done"]
+        if not valid or number < max(shots):
+            raise RuntimeError(f"Unexpected regression outcome in {name} at frame {number}, {decision.code}")
+        if encode and ffmpeg.count_frames_and_secs(str(path))[0] != number:
+            raise RuntimeError(f"Incomplete recording of {name}")
+        return dict(name=name, frames=number, decision=decision.code, reset_required=backend.reset_required,
+                    final={k: final[k] for k in FIELDS}, images=images)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("chole-results"))
+    parser.add_argument("--frames", type=int, default=300, help="Timed ticks per configuration, 0 skips timings.")
+    parser.add_argument("--movie", action="store_true", help="Also encode the six silent 30 Hz clips.")
+    parser.add_argument("--width", type=int, choices=(960, 1280, 1920), default=1280, help="Capture width.")
+    args = parser.parse_args()
+    if not 0 <= args.frames <= 300:
+        parser.error("--frames must be between 0 and 300")
+    args.out.mkdir(exist_ok=True, parents=True)
+    report = {"scene": "M6", "timings": [], "sequences": []}
+    for kit in ("hook", "scissors"):
+        for width, ss in ((1280, 2), (1920, 1), (1920, 2)):
+            if args.frames:
+                row = measure(Settings(kit, width, ss), args.frames, args.out)
+                report["timings"].append(row)
+                print(row, flush=True)
+    for case in CASES:
+        item = capture(case, args.out, args.width, args.movie)
+        report["sequences"].append(item)
+        print(item["name"], item["frames"], item["decision"], item["final"], flush=True)
+    (args.out / "verification.json").write_text(
+        json.dumps(report, indent=2, allow_nan=False, default=lambda x: x.tolist()) + "\n", encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()

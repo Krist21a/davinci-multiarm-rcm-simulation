@@ -2,7 +2,8 @@
 uniform vec3 eye, lamp;
 uniform sampler2D micro, sac_layer, liver_layer;
 uniform bool spilled;
-uniform sampler2D surround,collagen;
+uniform sampler2D surround,collagen,residue;
+in vec3 conditioning;
 uniform vec2 pixel;
 uniform vec3 cam_x,cam_y;
 in vec3 toolCoord;
@@ -124,7 +125,25 @@ void main(){
     vec4 pert=texture(slopes,uv)-.5;
     if(id>=10){
         float shell=id==17?.64+.31*pow(1.-sat(dot(n,v)),1.8):1.;
-        beauty=vec4(metal(id,n,v,l,f,ao)*(.44+.56*visibility)*rad,shell);
+        vec3 steel=metal(id,n,v,l,f,ao);
+        int slot=int(mat.z+.5);
+        if(id==14 || id==15 || (id==10 && slot==7)) {
+            vec2 coord=vec2((toolCoord.y-6.)*5.5,23.5+5.25*(toolCoord.z+.39*toolCoord.x));
+            vec2 tap=(clamp(coord,vec2(0.),vec2(95.,47.))+vec2(.5,48.*float(slot)+.5))/vec2(96.,768.);
+            vec4 film=texture(residue,tap);
+            vec4 flakes=texture(collagen,.013*coord+.151*float(slot));
+            vec4 swarf=texture(pattern,.022*coord+.29*flakes.rg);
+            float breakup=.55+.85*flakes.g+.49*(swarf.r-.5);
+            vec4 opacity=smoothstep(vec4(.062),vec4(.691),film*breakup);
+            float spark=pow(sat(dot(n,normalize(l+v))),81.);
+            vec3 smear=mix(vec3(.31,.139,.064),vec3(.72,.55,.37),flakes.r);
+            steel=mix(steel,smear+.37*steel,.51*opacity.r);
+            steel=mix(steel,vec3(.22,.126,.005)+.27*steel,.84*opacity.b);
+            steel=mix(steel,vec3(.146,.002,.005)+.09*steel,.94*opacity.g);
+            steel=mix(steel,vec3(.041,.013,.006)+.14*smear*flakes.g+.034*steel,.95*opacity.a);
+            steel+=vec3(.63,.59,.51)*spark*(opacity.r+.62*opacity.g+.49*opacity.b);
+        }
+        beauty=vec4(steel*(.44+.56*visibility)*rad,shell);
         return;
     }
     vec2 tex=uv+.021*(f.rg-.5)+.0037*(g.gb-.5);
@@ -215,7 +234,16 @@ void main(){
         color=mix(color,vec3(.64,.427,.232),.51*wax*shield);
         color*=vec3(.83,.763,.867)*(1.+.16*(marrow.g-.5));
         color*=vec3(1.67,1.68,1.58);
-        vein*=1.11+.42*velvet;
+        // Lipid islands share material coordinates with the actual raised
+        // lobules. Fine vessels disappear underneath their thicker cores.
+        float apron=smoothstep(.14,1.03,conditioning.x*(.63+.66*layer.r+.48*mottling+.21*pores));
+        float septum=smoothstep(.20,.83,coat.r+.37*marrow.r+.24*large);
+        vec3 lobule=mix(vec3(.383,.124,.047),vec3(.76,.492,.266),.46*septum+.44*layer.r);
+        color=mix(color,lobule,.83*apron);
+        color+=vec3(.033,.018,.011)*apron*large;
+        lobules*=1.+1.39*apron;
+        vein*=(1.11+.42*velvet)*(1.-.69*apron);
+        flush*=1.-.64*apron;
         relief=.098; rough=.039; wrap=.41; wet=1.06;
     } else if(id==2){
         color=mix(vec3(.431,.172,.072),vec3(.769,.514,.271),
@@ -283,6 +311,20 @@ void main(){
         relief+=.091*ridge;
         wet*=.74+.7*ridge;
     }
+    // INSERT_STAIN
+    float activeHeat=conditioning.y;
+    float set=conditioning.z;
+    float denature=smoothstep(.021,.52,set*(.88+.54*mottling+.62*pores));
+    float charred=smoothstep(.60,.97,set*(1.00+.31*large+.35*(layer.r-.5)));
+    float coverage=denature*(1.-.72*liquid)*(.62+.38*set);
+    vec3 cooked=mix(vec3(.39,.169,.09),vec3(.77,.564,.38),sat(.49+large+.57*mottling));
+    color=mix(color,cooked,.87*coverage);
+    color=mix(color,vec3(.081,.018,.007)*(.97+.86*pores),charred*(1.-.64*liquid));
+    vein*=1.-coverage;
+    flush*=1.-coverage;
+    wet*=1.-.71*coverage;
+    rough+=.069*coverage;
+    relief+=.155*coverage;
     vec2 bump=pert.rg+.43*(texture(slopes,uv*2.61+vec2(.54,.72)).rg-.5);
     if(id==1)bump+=.88*pert.ba;
     if(id<8 && id!=5 && id!=6){
@@ -352,5 +394,6 @@ void main(){
         lit=mix(lit,(vec3(.191,.0027,.005)+.24*spec)*rad,.93*wick);
         alpha*=1.+.55*wick;
     }
+    lit+=vec3(.21,.113,.042)*activeHeat*(.54+.8*pores)*rad;
     beauty=vec4(lit,clamp(alpha,0.,1.));
 }

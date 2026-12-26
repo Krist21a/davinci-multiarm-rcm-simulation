@@ -42,6 +42,13 @@ def buckle(surface:V,n:V,rest:V,pressure:F,free:F,result:V):
     w*=1.-wp.clamp(pressure[i]*2.6,0.,1.)
     result[i]=surface[i]+n[i]*(w*(fold+fine))
 
+@wp.kernel
+def contract(p:V,n:V,converted:F,blanch:F):
+    i=wp.tid()
+    # A bounded surface retraction after coagulation. The next tool sweep
+    # and surface normals see the new wall, without displacing held teeth.
+    p[i]=p[i]-n[i]*(.29*converted[i]*(1.-wp.clamp(blanch[i],0.,1.)))
+
 @wp.func
 def link(p:wp.vec2,delta:float,pin:float):
     # Contact-line hysteresis. A thin coating stays behind. A thicker pool
@@ -87,8 +94,18 @@ class Body(Core):
     def _surface(self,adapt=True):
         super()._surface(adapt)
         self._launch(buckle,NU*NV,self.surface,self.normal,self.seated,self.blanch,self.unfold,self.under)
+        self._launch(contract,NU*NV,self.under,self.normal,self.wall_set,self.blanch)
         wp.copy(self.surface,self.under)
         self._launch(k.normals,NU*NV,self.surface,self.normal)
+
+    def thermal_response(self,reaction):
+        # Advance the contact field on the next committed tick. Do not
+        # integrate a second time when a sensor frame is requested.
+        if reaction.bed.ever:
+            self.bed_offset=.38*reaction.bed.converted
+            self.shrink.assign(self.bed_offset)
+        if reaction.wall.ever:
+            self.wall_set.assign(reaction.wall_image('converted').ravel())
 
     def _gravity(self):
         self._launch(m.runoff,NU*(NV-1),self.wet,self.g_area,self.surface,self.next_wet)

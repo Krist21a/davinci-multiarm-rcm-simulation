@@ -40,7 +40,7 @@ class Store(_SnapshotStore):
         row=super().state_dict(**kwargs)
         with self._lock:
             if self._frame: row['chole']=self._frame['chole']
-        row['boundary']='M5 · 虚拟 RCM · 仅供仿真研究'
+        row['boundary']='M6 · 虚拟 RCM · 仅供仿真研究'
         row['backend']='chole'
         return row
 
@@ -54,7 +54,7 @@ def workstation(cfg,stop,port=0):
     name='单极电钩' if hook else '单极弯剪'
     html=server._template
     substitutions=[
-        ('四臂遥操作工作台','胆囊床剥离 · M5'),
+        ('四臂遥操作工作台','胆囊床剥离 · M6'),
         ('state.offline ? "离线合成试片" : "CoppeliaSim 实景"',f'"Warp · {name} · {cfg.fov_deg:g}°"'),
         ('离线合成试片','本地仿真'),
         ('评测参考 · Eval Reference','纤维离断 · 独立评测'),
@@ -72,7 +72,9 @@ def workstation(cfg,stop,port=0):
         + "　肝床下陷 " + (ch.bed_indent_mm || 0).toFixed(2) + " mm"
         + "　两端压痕 " + (ch.pole_depth_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
         + "　软化纤维 " + (ch.yielded || 0)
-        + "　肝床液膜 " + (ch.film_mm3 || [0,0]).reduce((x,y)=>x+y).toFixed(2) + " mm³";'''),
+        + "　肝床液膜 " + (ch.film_mm3 || [0,0]).reduce((x,y)=>x+y).toFixed(2) + " mm³"
+        + "　膜片移除 " + (ch.removed_faces || 0) + "　热响应 " + (ch.thermal_peak || 0).toFixed(2)
+        + "　微泡 " + (ch.bubbles || 0);'''),
         ('elCutTarget.textContent = `/ ${targetMm.toFixed(1)} mm`;','elCutTarget.textContent = "%";'),
         ('connected ? 70 : 400','connected ? 24 : 400'),
         ('<div class="shortcut-item"><span>开合钳口</span><kbd>F</kbd></div>',

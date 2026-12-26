@@ -114,7 +114,9 @@ def relaxed(skin):
 def template():
     x,t,B,vol=lattice()
     u,v=grid(NU,NV)
-    skin=shape(u,(v-.5)*2*np.pi).reshape(-1,3)
+    from .serosa import detail
+    offset,lipid=detail()
+    skin=shape(u,(v-.5)*2*np.pi).reshape(-1,3)+offset
     ids,w=bind(u,v)
     for edge,center in ((slice(0,NV),0),(slice(-NV,None),(NX-1)*NS)):
         ids[edge] = center
@@ -138,7 +140,7 @@ def template():
     gather=np.argsort(all_ids.ravel(),kind="stable").astype('i4')
     axis=np.arange(-EXTENT,EXTENT+STEP,STEP)
     height=field(axis[:,None],axis[None,:])
-    return dict(x=x,t=t,B=B,vol=vol,offsets=offsets,gather=gather,
+    return dict(x=x,t=t,B=B,vol=vol,lipid=lipid,offsets=offsets,gather=gather,
                 height=height.astype('f4'),skin=skin.astype('f4'),relax=relaxed(skin),ids=ids,w=w,
                 gi=gi,gw=gw,top=top.astype('f4'),bottom=bottom.astype('f4'),rest=rest.astype('f4'),
                 degree=np.bincount(t.ravel(),minlength=len(x)).astype('i4'))

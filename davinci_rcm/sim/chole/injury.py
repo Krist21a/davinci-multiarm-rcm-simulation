@@ -2,6 +2,8 @@
 import numpy as np
 from .tissue import field,NU,NV
 from .vessels import SIZE,paint,vessel_contact
+from .membrane import Membrane
+from .reaction import Reaction,Transfer
 
 # Eight-direction downhill travel on the deformed wall. Stop at a hanging
 # lip, or before the path wraps underneath the organ and out of view.
@@ -34,6 +36,9 @@ class Damage:
         self.sources=[]
         self.buds=[]
         self.paths={}
+        self.membrane=Membrane()
+        self.reaction=Reaction()
+        self.transfer=Transfer()
         self.smoke=[]
         self.exposure=0.
         self.touching=[False,False]
@@ -49,6 +54,7 @@ class Damage:
 
     def update(self,body,tip,previous,mode,new,tears,parts,crush=None):
         self.active=False
+        self.membrane.advance(body.mask,body.cracks)
         if not len(self.scorched): self.scorched=np.zeros(body.nf,bool)
         for name,point in vessel_contact(parts):
             if name not in self.injury:
@@ -74,13 +80,17 @@ class Damage:
             self.add(2,body.skin[j],j)
         self.wall_quiet=14 if hit else max(0,self.wall_quiet-1)
         self.touching=[deep,hit]
-        if mode==1 and (deep or hit or len(new)):
+        self.tip_wall=body.impact<NU*NV and (mode!=0 or body.wall_depth>.65)
+        self.reaction.advance(body,tip,new,mode==1,deep,
+                              body.impact if self.tip_wall else None)
+        body.thermal_response(self.reaction)
+        if mode==1 and (deep or self.tip_wall or len(new)):
             self.heat+=1
             self.active=True
             self.smoke.append([tip.copy(),0])
             if deep: paint(self.atlas,.5+tip[0]/96.,.5+tip[1]/96.,2,9)
-            if hit:
-                j=body.impact if crush is None else crush
+            if self.tip_wall:
+                j=body.impact
                 paint(self.wall,(j//NV)/(NU-1),(j%NV)/(NV-1),2,12)
             if len(new):
                 # Char the small cut fringe only at its actual attachments.

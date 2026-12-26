@@ -139,10 +139,10 @@ def recoil(base:H,anchors:F,caps:W,dyn:H,vel:H,out:H,press:H,resp:F):
 
 
 @wp.kernel
-def apply_floor(h:H,base:H,dyn:H,nxt:H):
+def apply_floor(h:H,base:H,dyn:H,nxt:H,shrink:H):
     i,j=wp.tid()
     dyn[i,j]=nxt[i,j]
-    h[i+80,j+80]=base[i+80,j+80]+nxt[i,j]
+    h[i+80,j+80]=base[i+80,j+80]+nxt[i,j]-shrink[i,j]
 
 
 @wp.kernel

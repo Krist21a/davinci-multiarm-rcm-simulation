@@ -139,6 +139,9 @@ class Body:
         self.neutral=wp.clone(self.g_height)
         self.dyn,self.dv,self.next,self.press=(zero((LOCAL,LOCAL),float) for _ in range(4))
         self.attachment=d['bottom'].copy()
+        self.shrink=zero((LOCAL,LOCAL),float)
+        self.wall_set=zero(NU*NV,float)
+        self.bed_offset=np.zeros((LOCAL,LOCAL),'f4')
         self.floor_map=np.zeros((LOCAL,LOCAL,2),'f4')
         self.pale=np.zeros(NU*NV,'f4')
         self.counts=[0]*3
@@ -176,7 +179,7 @@ class Body:
         self._launch(k.pierce,(NU-1)*(NV-1),self.surface,self.probe,self.hit)
         self._launch(c.relax_skin,NU*NV,self.g_skin,self.unloaded,self.unfold,self.seated)
         self._launch(c.recoil,(LOCAL,LOCAL),self.neutral,self.traction,self.caps,self.dyn,self.dv,self.next,self.press,self.breath)
-        self._launch(c.apply_floor,(LOCAL,LOCAL),self.g_height,self.neutral,self.dyn,self.next)
+        self._launch(c.apply_floor,(LOCAL,LOCAL),self.g_height,self.neutral,self.dyn,self.next,self.shrink)
         self._launch(c.attach,self.nf,self.g_bottom,self.g_height,self.roots)
         wp.copy(self.front,self.status)
         for step in range(SUB):
@@ -301,7 +304,7 @@ class Body:
             self.runoff=self.wet.numpy()
             self.sheen[:,:-1]=(self.runoff/self.area).reshape(NU,NV-1)
             self.sheen[:,-1]=self.sheen[:,0]
-        actor=self.teeth.numpy()
+        actor=self.jaw_contact=self.teeth.numpy()
         marks=self.depth.numpy()
         self.hit_counts=np.bincount(actor,minlength=5)[1:].tolist()
         self.mark=float(marks.max())
@@ -323,7 +326,7 @@ class Body:
                 self.hold[grip]=0
                 if not self.slip[k]: self.warnings+=1
                 self.slip[k]=True
-        self.floor_map[:,:,0]=self.dyn.numpy()
+        self.floor_map[:,:,0]=self.dyn.numpy()-self.bed_offset
         self.floor_map[:,:,1]=self.press.numpy()
         self.floor_sink=max(0.,float(-self.floor_map[:,:,0].min()))
         self.pale=self.blanch.numpy()

@@ -8,6 +8,7 @@ uniform sampler2D wall_pos,wall_n,strands;
 uniform sampler2D bed_state,wall_state,fracture;
 uniform float lift;
 out float compressed;
+out vec3 conditioning;
 out vec3 tether;
 out vec3 toolCoord;
 vec2 bed(vec2 xy){
@@ -23,6 +24,7 @@ void main(){
     uv=in_uv;
     n0=in_n;
     compressed=0.;
+    conditioning=vec3(0.);
     toolCoord=in_pos;
     tether=vec3(0.);
     if(id==0||id==7){
@@ -32,11 +34,14 @@ void main(){
         vec2 slope=vec2(bed(pos.xy+sx).r-bed(pos.xy-sx).r,bed(pos.xy+sx.yx).r-bed(pos.xy-sx.yx).r);
         n0=normalize(n0-vec3(slope*n0.z,0.));
         compressed=state.g;
+        conditioning.yz=textureLod(bed_state,.5+pos.yx*(2./161.),0.).ba;
     }else if(id==1){
         ivec2 q=ivec2(in_uv.yx*vec2(158.,224.)+.5);
         pos=texelFetch(wall_pos,q,0).xyz;
         n0=texelFetch(wall_n,q,0).xyz;
-        compressed=texelFetch(wall_state,q,0).x;
+        vec4 state=texelFetch(wall_state,q,0);
+        compressed=state.x;
+        conditioning=state.yzw;
     }else if(id>=10&&id!=13){
         mat4 tr=parts[int(in_mat.z+.5)];
         pos=(tr*vec4(pos,1.)).xyz;
@@ -69,6 +74,10 @@ void main(){
             mat.y=.91;
         }
         float stump=clamp(.28+.17*material+.22*rand+.063*sin(41.*uv.x),.085,.66);
+        // Shortening and twist follow the measured break position. Only
+        // powered contacts have a positive clock on a separated strand.
+        float singe=smoothstep(.01,.99,data.w);
+        stump*=1.-.43*singe;
         float recoil=1.-pow(1.-folded,2.);
         float local=2.*d*(upper?1.-at:at)*mix(1.,stump,recoil);
         float u=upper?1.-local:local;
@@ -99,6 +108,8 @@ void main(){
         mid+=neck*spanWidth*(.84-.65*tension)*(1.-folded)*
                 vec3(1.62*split,.73*fan+.29*sin(8.*u+curlPhase),.91*cos(curlPhase+5.*u));
         mid+=curl*vec3(.74*material,.66*sin(9.*d+curlPhase),-.53*rand);
+        mid+=singe*curl*vec3(.68*sin(16.*d+curlPhase),-.41*fan,.42*cos(19.*d+curlPhase));
+        conditioning.yz=vec2(4.*singe*(1.-singe),singe)*smoothstep(.20,.49,d);
         mid+=folded*d*vec3(.46*wave,.68*sin(9.*d+uv.x*45.),.51*cos(7.*d+uv.x*46.));
         if(id==9) {
             mid+=bow*(.11+.89*slack)*vec3(1.12*in_n.x+.23*sin(7.*u+in_n.x),.78*in_n.x,.81*(rand-.34));
@@ -113,10 +124,11 @@ void main(){
         pos=mid;
         mat.z=in_n.x;
         mat.w*=mix(.57,1.06,smoothstep(7.,16.,length(span)))*(.89+.25*material);
-        mat.w*=1.-.76*curl;
+        mat.w*=1.-.48*curl;
         float group=.54+.46*cos(104.*uv.x+3.*sin(29.*uv.x)+3.3*material+4.*u);
         mat.w*=id==8?.56+.97*group:.19+.91*group*group;
         mat.w*=1.-.24*tension;
+        mat.w*=1.+.64*singe+.33*fatigue;
         if(id==8)mat.w*=1.-smoothstep(.31,.90,fract(2.7*material+rand))*.54;
         if(data.w>0. && d>.29+.13*rand)mat.z=-3.-d*folded;
         compressed=folded;

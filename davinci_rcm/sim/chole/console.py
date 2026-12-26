@@ -220,4 +220,5 @@ class Console:
                     strain_history=self.history.copy(),fault=self.fault,saved=self.saved[-1] if self.saved else None,
                     chole={k:s[k] for k in ('cut','total','dissection_ratio','liver_bleed_events',
                         'gallbladder_perforations','critical_structure_injury','slip_events','released',
-                        'verified_done','heat_ticks','tick','contacts','bed_indent_mm','wall_samples','surface_indent_mm','leaf_hits','pole_depth_mm','yielded','film_mm3','wall_film_mm3')})
+                        'verified_done','heat_ticks','tick','contacts','bed_indent_mm','wall_samples','surface_indent_mm','leaf_hits','pole_depth_mm','yielded','film_mm3','wall_film_mm3',
+                        'removed_faces','bubbles','thermal_peak','bed_conversion','wall_conversion')})

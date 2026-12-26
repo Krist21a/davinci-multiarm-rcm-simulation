@@ -23,6 +23,83 @@ from .web import workstation,Operator
 
 
 class Verification(unittest.TestCase):
+    def test_asymmetric_serosa_stays_attached(self):
+        from .serosa import detail,NU,NV
+        shift,lipid=detail()
+        offset=shift.reshape(NU,NV,3)
+        np.testing.assert_allclose(offset[:,0],offset[:,-1],atol=1.e-6)
+        np.testing.assert_array_equal(offset[[0,-1]],0.)
+        np.testing.assert_array_equal(lipid[[0,-1]],0.)
+        self.assertGreater(lipid.max(),.8)
+        self.assertGreater(np.std(lipid-lipid[::-1]),.1)
+        self.assertGreater(np.linalg.norm(shift,axis=1).max(),.7)
+
+    def test_sheet_crack_grows_without_skinning_over_a_gap(self):
+        from .membrane import Membrane,ROWS,BUNDLES
+        membrane=Membrane()
+        status=np.zeros(ROWS*BUNDLES,'i4')
+        cracks=np.zeros((len(status),4),'f4')
+        idx=membrane.ends[0,7]
+        status[idx]=1
+        cracks[idx,0]=.4
+        membrane.advance(status,cracks)
+        self.assertFalse(membrane.faces[0,6:8].any())
+        self.assertTrue(membrane.faces[1:].all())
+        first=membrane.faces.copy()
+        status[idx+ROWS]=2
+        membrane.advance(status,cracks)
+        self.assertFalse(np.any(membrane.faces & ~first))
+        self.assertTrue(membrane.removed>0)
+
+    def test_heat_spreads_and_cools_without_erasing_damage(self):
+        from .reaction import Heat
+        slab=Heat((36,24),True)
+        for _ in range(9):
+            slab.add(np.array([[18,0]]),.8,direct=True)
+            slab.step()
+        self.assertGreater(slab.temperature[18,-1],0.)
+        self.assertEqual(slab.temperature[0,0],0.)
+        old=slab.converted.copy()
+        for _ in range(130):slab.step()
+        self.assertTrue(slab.idle)
+        self.assertEqual(slab.temperature.max(),0.)
+        self.assertGreater(old[18,0],.75)
+        self.assertTrue((slab.converted>=old).all())
+        self.assertLessEqual(slab.converted.max(),1.)
+
+    def test_residue_stays_on_the_contacting_leaf(self):
+        from .reaction import Transfer
+        film=Transfer()
+        film.stamp(3,np.array([[.1,15.,.2]]),(.9,.3,.1,0.))
+        self.assertGreater(film.atlas[3].max(),.45)
+        self.assertEqual(film.atlas[4:].max(),0.)
+        self.assertEqual(film.atlas[:3].max(),0.)
+        np.testing.assert_allclose(film.atlas.max(axis=(1,2)),film.sites)
+
+    def test_thermal_history_only_changes_on_ticks(self):
+        b,s,_=self.open()
+        for j,_ in enumerate(trace(b,'release'),1):
+            if j==138:break
+        r=s.score()
+        self.assertGreater(r['removed_faces'],100)
+        self.assertGreater(r['bed_conversion'],0.)
+        self.assertLessEqual(r['bed_conversion'],.431)
+        self.assertGreater(r['residue'][3],.32)
+        self.assertGreater(r['bubbles'],0)
+        before=b.observe()
+        # The energy pulse is consumed by step(). A subsequent release is
+        # legal, so use an actual tool collision to exercise post-write veto.
+        dock=Dock('hook')
+        from .robot import HOME
+        q=dock.solve(1,dock.initial[1],HOME[0]+[-1.84,3.,2.48])
+        self.assertTrue(b.apply_action(Action('psm2',q)).rolled_back)
+        np.testing.assert_array_equal(before.rgb,b.observe().rgb)
+        for k in ('tick','removed_faces','thermal_peak','residue','bubbles','bed_conversion'):
+            self.assertEqual(s.score()[k],r[k])
+        b.reset()
+        d=CholeScorer(b).score()
+        self.assertEqual(d['removed_faces']+d['thermal_peak']+d['bed_conversion']+sum(d['residue']),0.)
+
     def test_conservative_two_phase_film(self):
         from .surface import wp,init,ready,spread,LOCAL
         device=init()
@@ -399,6 +476,7 @@ class Verification(unittest.TestCase):
         for commands,d,_ in trace(b,'release'):
             self.assertTrue(d)
             z=s.score()
+            self.assertEqual(z['bubbles']+z['thermal_peak']+z['residue'][3],0.)
             if z['cut']!=n:
                 self.assertTrue(any(isinstance(a,JawAction) and a.arm=='psm2' and a.opening_rad==0
                                     for a in commands))
@@ -476,11 +554,13 @@ class Verification(unittest.TestCase):
             ep=c.saved[-1]
             self.assertEqual(metadata(ep)['steps'],10)
             self.assertEqual(metadata(ep)['camera']['fov_deg'],34)
-            self.assertEqual(metadata(ep)['scene_version'],'M5')
+            self.assertEqual(metadata(ep)['scene_version'],'M6')
             with np.load(ep/'episode.npz') as z:
                 self.assertEqual(z['eval_bed_indent_mm'].shape,(10,))
                 self.assertEqual(z['eval_leaf_hits'].shape,(10,4))
                 self.assertEqual(z['eval_film_mm3'].shape,(10,2))
+                self.assertEqual(z['eval_residue'].shape,(10,4))
+                self.assertEqual(z['eval_thermal_peak'].shape,(10,))
             original=ZipFile.open
             def checked(z,name,*args,**kw):
                 if str(name).startswith('eval_'): raise AssertionError(name)

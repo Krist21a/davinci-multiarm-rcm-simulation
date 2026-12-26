@@ -119,6 +119,11 @@ class _Engine:
                     contacts=tuple(int(np.sum(b.hold==i+1)) for i in (0,2)),
                     leaf_hits=b.hit_counts,tooth_depth_mm=b.mark,engagement=b.jaw_load,pole_depth_mm=b.marks,
                     meniscus_mm3=.0595*sum(n for _,n in d.buds),
+                    removed_faces=d.membrane.removed,
+                    thermal_peak=float(max(d.reaction.wall.temperature.max(),d.reaction.bed.temperature.max())),
+                    bed_conversion=float(d.reaction.bed.converted.max()),
+                    wall_conversion=float(d.reaction.wall.converted.max()),
+                    bubbles=len(d.reaction.bubbles),residue=d.transfer.sites.max(axis=0).tolist(),
                     yielded=int(np.sum((b.cracks[:,1]>0.)&(b.mask==0))),
                     max_damage=float(b.cracks[:,1].max()),split_range=[float(f(b.cracks[b.mask!=0,0])) for f in (np.min,np.max)] if b.mask.any() else [],
                     film_mm3=(.25*b.pools.sum((0,1),dtype=np.float64)).tolist() if flowing else [0.,0.],
@@ -206,6 +211,7 @@ class _Engine:
         self.age=np.minimum(6,self.age+(b.mask!=0))
         crush=b.crush_site[self.crush] if self.crush is not None and min(b.hit_counts[2*self.crush:2*self.crush+2])>0 else None
         self.damage.update(b,self.poses[1].tip,self.previous,self.mode,new,tears,self.parts,crush)
+        self.damage.transfer.advance(b,self.damage,self.poses,self.jaws,self.mode,new)
         self.previous=self.poses[1].tip.copy()
         self.past=[p.tip.copy() for p in self.poses]
         self.ticks+=1

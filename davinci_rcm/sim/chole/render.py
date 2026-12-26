@@ -13,6 +13,8 @@ from .optics import Optics
 from .contact import LOCAL
 from .tissue import NU, NV, BUNDLES, ROWS, template
 from .vessels import SIZE
+from .reaction import MAX_BUBBLES
+from .membrane import LAYERS,SEGMENTS
 from .solver import DROPS
 
 
@@ -21,11 +23,11 @@ def add_bridges(m):
     rng=np.random.default_rng(87623)
     # Independent strips meet at the measured intersection. Paired web cells
     # carry their neighbour ID so a live-to-cut triangle cannot cross a gap.
-    for row in (-1,1,4,6):
+    for row in (-1,*LAYERS):
         film=row>=0
         select=np.arange(max(row,0),len(d['top']),ROWS if film else 1)
         n=len(select)
-        w=np.linspace(0,.5,10)
+        w=np.linspace(0,.5,SEGMENTS+1)
         t=np.broadcast_to(np.r_[w,np.maximum(.50001,1.-w)],(n,2,20))
         f=(select[:,None,None]+2.)
         u=np.broadcast_to((select[:,None,None]//ROWS)/(BUNDLES-1.),t.shape)
@@ -69,6 +71,28 @@ def anatomy():
     solid,film=build()
     add_bridges(film)
     return solid.arrays(),film.arrays()
+
+
+class CutSheets:
+    """Keep static triangles and update only the live sheet element buffer."""
+    def __init__(self,vao,buffer,indices):
+        self.vao,self.buffer=vao,buffer
+        self.count=int(indices.size)
+        self.revision=0
+        n=len(LAYERS)*(BUNDLES-1)*2*SEGMENTS*2
+        self.prefix=indices[:-n].nbytes
+        self.sheets=indices[-n:]
+        assert self.sheets.shape==(n,3)
+
+    def update(self,state):
+        if self.revision==state.revision:return
+        keep=self.sheets[state.faces.ravel()]
+        if keep.size:self.buffer.write(keep,offset=self.prefix)
+        self.count=self.prefix//4+keep.size
+        self.revision=state.revision
+
+    def render(self):
+        self.vao.render(vertices=self.count)
 
 
 class Blend:
@@ -120,7 +144,7 @@ class Live(Optics,base.Scene):
     def scope_fragment(self):
         src=(HERE/'scope.frag').read_text(encoding='utf8')
         src=src.replace('uniform vec3 eye, lamp;','uniform vec3 eye, lamp;\nuniform sampler2D wall_wet, bed_wet;')
-        src=src.replace('    vec2 bump=',(HERE/'stain.glsl').read_text(encoding='utf8')+'\n    vec2 bump=')
+        src=src.replace('    // INSERT_STAIN',(HERE/'stain.glsl').read_text(encoding='utf8'))
         return src
 
     def load(self,mode,hook=False):
@@ -138,6 +162,12 @@ class Live(Optics,base.Scene):
         self.coating.build_mipmaps()
         self.coating.filter=(gl.LINEAR_MIPMAP_LINEAR,gl.LINEAR)
         self.pg['collagen'].value=16
+        self.pg['residue'].value=17
+        self.steel=self.keep(ctx.texture((96,48*16),4,dtype='f2'))
+        self.steel.repeat_x=self.steel.repeat_y=False
+        self.bed_channels=np.zeros((LOCAL,LOCAL,4),'f4')
+        self.wall_channels=np.zeros((NU,NV,4),'f4')
+        self.wall_channels[:,:,1]=template()['lipid']
         self.crack=self.keep(ctx.texture((BUNDLES*ROWS,1),4,dtype='f4'))
         self.flow_bed=self.keep(ctx.texture((LOCAL,LOCAL),2,dtype='f4'))
         self.flow_sac=self.keep(ctx.texture((NV,NU),1,dtype='f4'))
@@ -146,8 +176,8 @@ class Live(Optics,base.Scene):
         self.pg['fracture'].value=6
         self.pg['sac_layer'].value=4
         self.pg['liver_layer'].value=5
-        self.floor=self.keep(ctx.texture((LOCAL,LOCAL),2,dtype='f4'))
-        self.blanch=self.keep(ctx.texture((NV,NU),1,dtype='f4'))
+        self.floor=self.keep(ctx.texture((LOCAL,LOCAL),4,dtype='f4'))
+        self.blanch=self.keep(ctx.texture((NV,NU),4,dtype='f4'))
         self.floor.repeat_x=self.floor.repeat_y=self.blanch.repeat_x=self.blanch.repeat_y=False
         for pg in (self.pg,self.depthpg):
             if 'bed_state' in pg:pg['bed_state'].value=13
@@ -160,19 +190,22 @@ class Live(Optics,base.Scene):
             self.dynamic.append(tex)
             for pg in (self.pg,self.depthpg):
                 if name in pg: pg[name].value=7+i
-        def batch(pair):
+        def batch(pair,sheets=False):
             if pair is None: return None
             vertices,idx=pair
             buf=self.keep(ctx.buffer(vertices))
             ids=self.keep(ctx.buffer(idx))
-            return [self.keep(ctx.vertex_array(pg,[(buf,'3f 3f 2f 4f','in_pos','in_n','in_uv','in_mat')],
+            arrays=[self.keep(ctx.vertex_array(pg,[(buf,'3f 3f 2f 4f','in_pos','in_n','in_uv','in_mat')],
                            ids,skip_errors=True)) for pg in (self.pg,self.depthpg)]
-        self.solid,self.film=map(batch,anatomy())
+            if sheets: arrays[0]=CutSheets(arrays[0],ids,idx)
+            return arrays
+        solid,film=anatomy()
+        self.solid,self.film=batch(solid),batch(film,True)
         self.arms,self.cover=map(batch,tools(self.codes))
         self.film[0]=Blend(self,self.film[0])
         self.mpg=self.keep(ctx.program(vertex_shader=(HERE/'effects.vert').read_text(),
                                        fragment_shader=(HERE/'effects.frag').read_text()))
-        self.mbuf=self.keep(ctx.buffer(reserve=(DROPS+36)*36,dynamic=True))
+        self.mbuf=self.keep(ctx.buffer(reserve=(DROPS+MAX_BUBBLES+64)*36,dynamic=True))
         self.mist=self.keep(ctx.vertex_array(self.mpg,[(self.mbuf,'3f 1f 1f 1f 12x /i','center','radius','kind','age')]))
         self.mpg['grain'].value=0
         self.deposit=self.keep(ctx.program(vertex_shader=(HERE/'liquid.vert').read_text(),
@@ -214,6 +247,7 @@ class Live(Optics,base.Scene):
         ctx.enable(gl.DEPTH_TEST)
 
     def render(self,body,poses,jaw,damage,cam,age):
+        self.film[0].veil.update(damage.membrane)
         self.crack.write(body.cracks)
         self.crack.use(6)
         spilled=bool(damage.bile or damage.blood or damage.injury)
@@ -223,9 +257,19 @@ class Live(Optics,base.Scene):
             self.flow_sac.write(body.sheen)
         self.flow_bed.use(5)
         self.flow_sac.use(4)
-        self.floor.write(body.floor_map)
+        reaction=damage.reaction
+        self.bed_channels[:,:,:2]=body.floor_map
+        self.bed_channels[:,:,2]=reaction.bed.temperature
+        self.bed_channels[:,:,3]=reaction.bed.converted
+        self.wall_channels[:,:,0]=body.pale.reshape(NU,NV)
+        for index,plane in enumerate((reaction.wall.temperature,reaction.wall.converted),2):
+            self.wall_channels[:,:-1,index]=plane
+            self.wall_channels[:,-1,index]=plane[:,0]
+        self.steel.write(damage.transfer.atlas.astype('f2'))
+        self.steel.use(17)
+        self.floor.write(self.bed_channels)
         self.floor.use(13)
-        self.blanch.write(body.pale)
+        self.blanch.write(self.wall_channels)
         self.blanch.use(14)
         self.micro.use(15)
         self.coating.use(16)
@@ -240,7 +284,7 @@ class Live(Optics,base.Scene):
             pg['parts'].write(matrices)
         ids=np.flatnonzero(body.drops[:,3]>0)
         self.liquid_count=len(ids)+len(damage.buds)
-        self.instances=self.liquid_count+len(damage.smoke)
+        self.instances=self.liquid_count+len(damage.smoke)+len(reaction.bubbles)
         if self.instances:
             a=np.zeros((self.instances,9),'f4')
             a[:len(ids),:3]=body.drops[ids,:3]
@@ -256,6 +300,10 @@ class Live(Optics,base.Scene):
                 u=t/30.
                 a[i,:3]=point+[3.7*np.sin(5*u)+.62*np.sin(point[0]*1.8),7.*u+1.07*np.sin(3*u),10.*u]
                 a[i,3:6]=[1.18+6.6*u,4.,u]
+            for i,(point,t,r) in enumerate(reaction.bubbles,self.liquid_count+len(damage.smoke)):
+                u=t/10.
+                a[i,:3]=point+[.24*u*np.sin(point[1]),.45*u,.21*u]
+                a[i,3:6]=[r*(.51+1.09*u),5.,u]
             self.mbuf.write(a)
             for pg in (self.mpg,self.deposit):
                 base.write_uniform(pg,'vp',base.project(cam.eye,cam.look,cam.fov,self.size[0]/self.size[1],cam.roll_deg))
