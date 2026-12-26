@@ -147,9 +147,7 @@ def capture(case, out, width, encode):
             raise RuntimeError(
                 f"Unexpected regression outcome in {name} at frame {number}, {decision.code}"
             )
-        if encode and ffmpeg.count_frames_and_secs(str(path))[0] != number:
-            raise RuntimeError(f"Incomplete recording of {name}")
-        return dict(
+        result = dict(
             name=name,
             frames=number,
             decision=decision.code,
@@ -157,6 +155,10 @@ def capture(case, out, width, encode):
             final={k: final[k] for k in FIELDS},
             images=images,
         )
+    # The MP4 index is finalized only when the encoder has closed.
+    if encode and ffmpeg.count_frames_and_secs(str(path))[0] != number:
+        raise RuntimeError(f"Incomplete recording of {name}")
+    return result
 
 
 def main():
@@ -172,19 +174,25 @@ def main():
         parser.error("--frames must be between 0 and 300")
     args.out.mkdir(exist_ok=True, parents=True)
     report = {"scene": "M6", "timings": [], "sequences": []}
+
+    def checkpoint():
+        (args.out / "verification.json").write_text(
+            json.dumps(report, indent=2, allow_nan=False, default=lambda x: x.tolist()) + "\n",
+            encoding="utf-8",
+        )
+
     for kit in ("hook", "scissors"):
         for width, ss in ((1280, 2), (1920, 1), (1920, 2)):
             if args.frames:
                 row = measure(Settings(kit, width, ss), args.frames, args.out)
                 report["timings"].append(row)
+                checkpoint()
                 print(row, flush=True)
     for case in CASES:
         item = capture(case, args.out, args.width, args.movie)
         report["sequences"].append(item)
+        checkpoint()
         print(item["name"], item["frames"], item["decision"], item["final"], flush=True)
-    (args.out / "verification.json").write_text(
-        json.dumps(report, indent=2, allow_nan=False, default=lambda x: x.tolist()) + "\n", encoding="utf-8"
-    )
 
 
 if __name__ == "__main__":
