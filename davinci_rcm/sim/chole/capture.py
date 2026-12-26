@@ -43,6 +43,9 @@ DEFORMATION.update(crown_mark=(2,), pole_pallor=(2,), respiration_mm=())
 DEFORMATION.update(jaw_bulge_mm=(2,), airborne_mm3=(2,))
 DEFORMATION.update(crosslink_failures=(3,), bridge_count=())
 DEFORMATION.update(tooth_shear_mm=(2,))
+DEFORMATION.update(exposed_fraction=(), lift_mm=(), lift_p10_mm=(), load_ratio=(),
+                   contact_stops=(), travel_reduction=(), proximity_mm=(2,),
+                   tension_warning=(), contact_limited=(), wall_residual_mm=(), bed_residual_mm=())
 
 
 class Recorder(BaseRecorder):
@@ -70,10 +73,15 @@ class Recorder(BaseRecorder):
         atlas = json.loads(resource("manifest.json").read_text(encoding="utf8"))
         meta.update(
             scene_version=SCENE_VERSION,
+            episode_seed=self.last_score["episode_seed"],
+            randomize=self.cfg.randomize,
+            quality="fast" if self.cfg.fast else "high",
+            ss=self.cfg.ss,
             geometry_sha256=atlas["sha256"],
             attribution=atlas["credit"],
             jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
-            optics="Tissue focus, sleeve refraction and a finite shutter from adjacent ticks. RGB only.",
+            optics=("Single sample, shaded RGB and filmic mapping." if self.cfg.fast else
+                    "Tissue focus, sleeve refraction and a finite shutter from adjacent ticks. RGB only."),
             simulation="XPBD bulk, viscoelastic tooth contact, fibre release and two-species capillary flow",
             depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
         )

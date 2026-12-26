@@ -171,15 +171,17 @@ class Blend:
 
 
 class Live(Optics, base.Scene):
-    def __init__(self, ctx, dock):
+    def __init__(self, ctx, dock, *, fast=False):
         self.codes = dock.codes
+        self.fast = fast
+        self.lamp_offset = (5.4, 5.9)
         self.resources = []
         self.instances = 0
         self.ctx = ctx
         self.assets = {}
         self.targets = []
         self.maps = []
-        self.sun = ctx.depth_texture((2048, 2048))
+        self.sun = ctx.depth_texture((1024, 1024) if fast else (2048, 2048))
         self.sun.repeat_x = self.sun.repeat_y = False
         self.shadow = ctx.framebuffer(depth_attachment=self.sun)
         self.blit = ctx.program(vertex_shader=base.TRIANGLE, fragment_shader=base.BLIT_FRAG)
@@ -218,6 +220,7 @@ class Live(Optics, base.Scene):
         src = self.scope_fragment()
         ctx = self.ctx
         self.pg = ctx.program(vertex_shader=vert, fragment_shader=src)
+        self.pg["quick"].value = self.fast
         self.depthpg = ctx.program(
             vertex_shader=vert.replace("#version 330", "#version 330\n#define SHADOW"),
             fragment_shader="#version 330\nvoid main(){}",
@@ -265,7 +268,7 @@ class Live(Optics, base.Scene):
         self.prior_wall = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
         self.prior_bed = self.keep(ctx.texture((LOCAL, LOCAL), 1, dtype="f4"))
         self.prior_bed.repeat_x = self.prior_bed.repeat_y = False
-        self.wall_motion = np.empty((NU * NV, 4), dtype="f4")
+        self.wall_motion = np.zeros((NU * NV, 4), dtype="f4")
         self.pg["prior_wall"].value = 22
         self.pg["prior_bed"].value = 23
         self.flow_bed = self.keep(ctx.texture((LOCAL, LOCAL), 4, dtype="f4"))
@@ -421,18 +424,19 @@ class Live(Optics, base.Scene):
     def render(self, body, poses, jaw, damage, cam, shutter):
         if body.wound.revision:
             self.update_rim(body.wound)
-        prior, opening, camera, wall, floor = shutter
-        self.wall_motion[:, :3] = wall
+        if not self.fast:
+            prior, opening, camera, wall, floor = shutter
+            self.wall_motion[:, :3] = wall
+            self.prior_bed.write(floor)
+            self.prior_bed.use(23)
+            self.pg["prior_parts"].write(transforms(prior, self.codes, opening))
+            base.write_uniform(
+                self.pg, "previous_vp",
+                base.project(camera.eye, camera.look, cam.fov, self.size[0] / self.size[1], camera.roll_deg),
+            )
         self.wall_motion[:, 3] = body.rise
         self.prior_wall.write(self.wall_motion)
         self.prior_wall.use(22)
-        self.prior_bed.write(floor)
-        self.prior_bed.use(23)
-        self.pg["prior_parts"].write(transforms(prior, self.codes, opening))
-        base.write_uniform(
-            self.pg, "previous_vp",
-            base.project(camera.eye, camera.look, cam.fov, self.size[0] / self.size[1], camera.roll_deg),
-        )
         self.capsule.use(19)
         revision = (damage.plate, damage.plate.revision)
         if self.last_plate != revision:

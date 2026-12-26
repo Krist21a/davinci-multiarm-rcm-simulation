@@ -16,6 +16,70 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_episode_geometry_and_joint_calibration(self):
+        from dataclasses import replace
+        from davinci_rcm.sim.chole.distal import rotation
+        from davinci_rcm.sim.chole.robot import Dock, HOME
+        from davinci_rcm.sim.chole.task import prepare
+
+        for kit in ("hook", "scissors"):
+            lab = Dock(kit)
+            rig, case, material = prepare(kit, lab.rig, 17)
+            again, replica, duplicate = prepare(kit, lab.rig, 17)
+            other, changed, _ = prepare(kit, lab.rig, 18)
+            self.assertEqual(case, replica)
+            for key in ("scale", "yaw", "shift", "gain", "lamp"):
+                self.assertNotEqual(getattr(case, key), getattr(changed, key))
+            bent = replace(case, bonds_seed=case.bonds_seed + 1)
+            np.testing.assert_allclose(case.organ(HOME[[0, 2]]), bent.organ(HOME[[0, 2]]))
+            self.assertGreater(np.ptp(case.organ(template()["top"]) - bent.organ(template()["top"])), .1)
+            for i, q in enumerate(rig.initial):
+                np.testing.assert_array_equal(q, again.initial[i])
+                self.assertGreater(np.linalg.norm(q - other.initial[i]), 1e-5)
+                world = lab.fk(i, q)
+                local = rig.fk(i, q)
+                np.testing.assert_allclose(rotation(case.yaw) @ local.tip + case.shift, world.tip, atol=1e-7)
+                np.testing.assert_allclose(rotation(case.yaw) @ local.basis, world.basis, atol=1e-7)
+                self.assertLess(rig.drift(i, local), 1e-9)
+            np.testing.assert_array_equal(material["x"], duplicate["x"])
+            self.assertFalse(np.allclose(material["x"], template()["x"]))
+            self.assertGreater(material["vol"].min(), 0.)
+            a, b, c, e = material["x"][material["t"]].transpose(1, 0, 2)
+            f = np.stack((b - a, c - a, e - a), axis=2) @ material["B"]
+            self.assertLess(np.max(np.abs(f - np.eye(3))), 1e-4)
+            self.assertAlmostEqual(material["vol"].sum() / template()["vol"].sum(), np.prod(case.scale), places=5)
+            n = len(material["rest"])
+            np.testing.assert_array_equal(case.bonds(n), replica.bonds(n))
+            self.assertGreater(np.std(case.bonds(n)[:, 0] / changed.bonds(n)[:, 0]), .02)
+
+    def test_local_lift_extension_and_support_are_jointly_required(self):
+        from types import SimpleNamespace
+        from davinci_rcm.sim.chole.task import OUTWARD, Traction
+
+        data = template()
+        coupling = Traction(data)
+        n = len(data["top"])
+        body = SimpleNamespace(data=data, mask=np.zeros(n, int), edge=data["top"].astype(float).copy(),
+                               attachment=data["bottom"], elastic=np.full(n, .09), strength=np.ones(n),
+                               stiffness=np.ones(n),
+                               p=data["x"] + 3 * OUTWARD, hold=np.zeros(len(data["x"]), int))
+        body.hold[0], body.hold[-1] = 1, 3
+        coupling.evaluate(body)
+        self.assertFalse(coupling.ready.any())
+        body.edge[:100] += 2 * OUTWARD
+        body.elastic[5] = 0.
+        body.mask[7] = 1
+        coupling.evaluate(body)
+        self.assertEqual(coupling.ready.sum(), 98)
+        self.assertFalse(coupling.ready[[5, 7, 100]].any())
+        body.hold[-1] = 0
+        coupling.evaluate(body)
+        self.assertFalse(coupling.ready.any())
+        before = coupling.forces(body, body.p)
+        body.mask[:] = 1
+        np.testing.assert_array_equal(coupling.forces(body, body.p), 0)
+        self.assertLess(np.mean(before @ OUTWARD), 0.)
+
     def test_curved_scissors_pin_edge_and_contact_share_frames(self):
         from davinci_rcm.sim.chole import shears
         from davinci_rcm.sim.chole.contact import probes
@@ -442,6 +506,9 @@ class CholeTests(unittest.TestCase):
         for args, message in [
             (["--backend", "chole"], ".[chole]"),
             (["--kit", "hook"], "--backend chole"),
+            (["--quality", "fast"], "--backend chole"),
+            (["--seed", "0"], "--backend chole"),
+            (["--fixed"], "--backend chole"),
             (["--backend", "chole", "--offline"], "local Web UI"),
         ]:
             with self.subTest(args=args), patch.object(cli, "find_spec", return_value=None):

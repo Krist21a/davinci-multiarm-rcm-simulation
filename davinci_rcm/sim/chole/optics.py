@@ -70,7 +70,7 @@ class Optics:
         self.hdr.use(0)
         self.reduce_quad.render(vertices=3)
         self.reflection.build_mipmaps()
-        self.moving.use()
+        (self.raw if self.fast else self.moving).use()
         self.maps[0].use(0)
         self.ctx.enable_only(gl.DEPTH_TEST)
         self.reflection.use(12)
@@ -82,7 +82,8 @@ class Optics:
         eye = np.asarray(cam.eye)
         vp = project(eye, cam.look, cam.fov, w / h, cam.roll_deg)
         axis = vp[:2, :3] / np.linalg.norm(vp[:2, :3], axis=1, keepdims=True)
-        lamp = eye - 5.4 * axis[0] - 5.9 * axis[1] - 2.8 * vp[3, :3]
+        dx, dy = self.lamp_offset
+        lamp = eye - dx * axis[0] - dy * axis[1] - 2.8 * vp[3, :3]
         sun = project(lamp, cam.look, cam.fov + 9.0, w / h, cam.roll_deg)
         write_uniform(self.depthpg, "sun", sun)
         ctx.enable_only(gl.DEPTH_TEST)
@@ -92,8 +93,9 @@ class Optics:
             obj[1].render()
         if self.rim_count:
             self.rim_pass[1].render(vertices=self.rim_count)
-        self.moving.use()
-        self.moving.clear(0., 0., 0., 1.0, depth=1.0)
+        scene = self.raw if self.fast else self.moving
+        scene.use()
+        scene.clear(0., 0., 0., 1.0, depth=1.0)
         for i, tex in enumerate(self.maps):
             tex.use(i)
         self.sun.use(3)
@@ -138,5 +140,6 @@ class Optics:
         self.travel.use(7)
         self.lens["focal"].value = 0.5 * w / np.tan(np.deg2rad(0.5 * cam.fov))
         self.lens["exposure"].value = cam.exposure
+        self.lens["fast"].value = self.fast
         self.lens["distortion"].value = cam.distortion
         self.quad.render(vertices=3)

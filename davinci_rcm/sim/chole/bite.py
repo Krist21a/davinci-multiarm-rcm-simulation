@@ -79,7 +79,22 @@ def sample(p, frame, leaf, side):
     return np.where(valid, x - inner, -8.0), coords
 
 
-def preloaded(d, codes):
+def patch(skin, points, exterior, pose, opening, code):
+    """The same two-sided check for randomized starts and runtime grasps."""
+    empty = np.zeros(len(points), bool)
+    for j, (frame, leaf) in enumerate(zip(frames(pose, opening, code), surfaces(code))):
+        depth, _ = sample(skin, frame, leaf, 2 * j - 1)
+        if np.count_nonzero(depth > 0.0) < 3:
+            return empty
+    rel = pose.to_local(points)
+    pick = exterior & (rel[:, 1] > -6.5) & (rel[:, 1] < 0.78)
+    pick &= (np.abs(rel[:, 2]) < 2.46) & (np.abs(rel[:, 0]) < 2.26)
+    if np.sum(rel[pick, 0] < -0.03) < 2 or np.sum(rel[pick, 0] > 0.03) < 2:
+        return empty
+    return pick
+
+
+def preloaded(d, codes, dock=None):
     """Seat the superficial cuff along the original dock axes, in material space.
 
     The deep tetrahedra retain their reference configuration. A released cuff
@@ -88,7 +103,8 @@ def preloaded(d, codes):
     from .robot import Dock
     from .tissue import NU, NV
 
-    dock = Dock("hook" if codes[0] == "049" else "scissors")
+    if dock is None:
+        dock = Dock("hook" if codes[0] == "049" else "scissors")
     skin = d["skin"].copy()
     for arm, span, length in ((0, 17, 2.7), (2, 10, 0.66)):
         pose = dock.fk(arm, dock.initial[arm])

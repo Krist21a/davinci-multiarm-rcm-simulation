@@ -130,10 +130,13 @@ class Verification(unittest.TestCase):
             body._launch(
                 fracture_step, body.nf, body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
                 body.roots, body.g_rest, body.status, body.probe, active, body.bonds,
-                body.front, body.fracture, body.severed, body.captured, body.bend,
+                body.front, body.fracture, body.severed, body.captured, body.bend, body.exposed,
             )
             return body.severed.numpy()
 
+        substep(1)
+        self.assertEqual(body.status.numpy()[17], 0)
+        body.exposed.fill_(1)
         first = substep(1)
         self.assertEqual(body.status.numpy()[17], 1)
         np.testing.assert_allclose(first[17, :3], body.edge[17] - body.attachment[17], atol=1.0e-6)
@@ -161,10 +164,13 @@ class Verification(unittest.TestCase):
             body._launch(
                 shear, len(body.fabric), body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
                 body.roots, body.status, body.probe, active, body.weave, body.cross, body.bend, body.caught_cross,
+                body.exposed,
             )
             return body.cross.numpy()
 
         self.assertEqual(run(0)[i, 3], 0.0)
+        self.assertEqual(run(1)[i, 3], 0.0)
+        body.exposed.fill_(1)
         self.assertEqual(run(1)[i, 3], -3.0)
         state = np.zeros(body.nf, "i4")
         state[-1] = 2
@@ -314,7 +320,7 @@ class Verification(unittest.TestCase):
         from .render import Live
 
         # Use the same 18 degree optical angle as the bite regression clip.
-        b = CholeBackend(Settings("hook", 640, 1, True, 18))
+        b = CholeBackend(Settings("hook", 640, 1, True, 18, randomize=False, fast=False))
         self.addCleanup(b.close)
         b.reset()
         s = CholeScorer(b)
@@ -480,7 +486,7 @@ class Verification(unittest.TestCase):
         self.assertEqual((r["pressure_ratio"], r["rest_loss_mm3"], r["bridge_count"]), (1, 0, 0))
 
     def open(self, kit="hook", practice=True):
-        b = CholeBackend(Settings(kit, 480, 1, practice))
+        b = CholeBackend(Settings(kit, 480, 1, practice, randomize=False, fast=False))
         self.addCleanup(b.close)
         obs = b.reset()
         return b, CholeScorer(b), obs
@@ -646,7 +652,7 @@ class Verification(unittest.TestCase):
             self.assertGreaterEqual(min(r["leaf_hits"][:2]), 3)
             self.assertGreater(r["contacts"][0], 0)
         self.assertGreater(r["slip_events"], 0)
-        self.assertGreater(r["projected_substeps"], 0)
+        self.assertGreater(r["min_det"], .2199)
         self.assertEqual(r["limited_substeps"], 0)
         self.assertTrue(b.reset_required and r["torn"] > 0 and not d.allowed)
 
@@ -745,7 +751,7 @@ class Verification(unittest.TestCase):
     def test_opening_changes_depth_and_survives_rollback(self):
         from .render import Live
 
-        b = CholeBackend(Settings("hook", 960, 1, True, 18))
+        b = CholeBackend(Settings("hook", 960, 1, True, 18, randomize=False, fast=False))
         self.addCleanup(b.close)
         b.reset()
         s = CholeScorer(b)
@@ -753,13 +759,14 @@ class Verification(unittest.TestCase):
             self.assertTrue(decision)
             if j == 145:
                 break
-        # First draw since injury. Render a control with the same pose,
+        # Encoder reads may have already drawn the wound. Render a control with the same pose,
         # illumination, pigments and particles, retaining the intact topology.
         original = Live.render
         intact = []
 
         def compare(scene, *args):
-            self.assertEqual(scene.rim_revision, 0)
+            scene.wall_ids.write(scene.wall_faces)
+            scene.rim_count = scene.rim_revision = 0
             with patch.object(scene, "update_rim", lambda w: None):
                 intact.append(original(scene, *args))
             return original(scene, *args)
@@ -808,7 +815,7 @@ class Verification(unittest.TestCase):
                     )
                 return packets
 
-            with patch.object(Body, "drain", compare), CholeBackend(Settings("hook", 480, 1, True, 18)) as b:
+            with patch.object(Body, "drain", compare), CholeBackend(Settings("hook", 480, 1, True, 18, randomize=False, fast=False)) as b:
                 for _, decision, _ in trace(b, "spill"):
                     self.assertTrue(decision)
             return snapshots
@@ -921,7 +928,7 @@ class Verification(unittest.TestCase):
         self.assertGreater(result["min_J"], 0.22)
 
     def test_macro_contact_and_rollback(self):
-        b = CholeBackend(Settings("hook", 640, 2, True, 26))
+        b = CholeBackend(Settings("hook", 640, 2, True, 26, randomize=False, fast=False))
         self.addCleanup(b.close)
         b.reset()
         s = CholeScorer(b)
@@ -932,6 +939,8 @@ class Verification(unittest.TestCase):
             if j == 153:
                 a = s.score()
                 self.assertGreater(a["wall_samples"][1], 0)
+                self.assertIn("near_wall", b.advisories)
+                self.assertLessEqual(a["wall_residual_mm"], .01)
                 self.assertGreater(a["surface_indent_mm"], 0.4)
                 before = b.observe()
                 goal = Dock("hook")
@@ -951,6 +960,51 @@ class Verification(unittest.TestCase):
         a = s.score()
         self.assertEqual((a["liver_bleed_events"], a["gallbladder_perforations"], a["cut"]), (0, 0, 0))
         self.assertEqual(a["wall_samples"][1], 0)
+
+    def test_continued_pressure_stops_at_moving_wall_and_allows_retreat(self):
+        from .benchmark import press
+
+        for kit in KITS:
+            with self.subTest(kit=kit):
+                r = press(kit)
+                self.assertGreater(r["stopped_ticks"], 20)
+                self.assertLess(abs(r["actual_mm"]), 2.)
+                self.assertLess(abs(r["creep_last_20_mm"]), .2)
+                self.assertLess(r["peak_residual_mm"], .05)
+                self.assertGreater(r["retreat_mm"], 12.)
+                self.assertGreater(r["peak_indent_mm"], .5)
+                self.assertEqual((r["final_samples"], r["perforations"]), (0, 0))
+
+    def test_slack_even_with_both_graspers_cannot_cut(self):
+        from .benchmark import trial
+
+        for kit in KITS:
+            with self.subTest(kit=kit):
+                row = trial(kit, "slack", None)
+                self.assertEqual((row["cut"], row["torn"], row["vetoes"]), (0, 0, 0))
+                self.assertEqual(row["frames"], 353 if kit == "hook" else 628)
+                self.assertFalse(row["verified"])
+
+    def test_seed_reproducibility_reset_and_fast_preset(self):
+        cfg = Settings("scissors", 480, 2, True, 26, seed=11)
+        with CholeBackend(cfg) as b:
+            self.assertEqual(b.settings.ss, 1)
+            first = b.observe()
+            self.assertEqual(CholeScorer(b).score()["episode_seed"], 11)
+            second = b.reset()
+            seed = CholeScorer(b).score()["episode_seed"]
+            self.assertNotEqual(seed, 11)
+            self.assertFalse(np.array_equal(first.joint_positions, second.joint_positions))
+            self.assertFalse(np.array_equal(first.depth_m, second.depth_m))
+            with control_context():
+                self.assertIsInstance(b.advisories, tuple)
+                with self.assertRaises(TruthReadInControl):
+                    CholeScorer(b)
+        with CholeBackend(cfg) as b:
+            np.testing.assert_array_equal(b.observe().rgb, first.rgb)
+            np.testing.assert_array_equal(b.observe().depth_m, first.depth_m)
+            np.testing.assert_array_equal(b.reset().joint_positions, second.joint_positions)
+            self.assertEqual(CholeScorer(b).score()["episode_seed"], seed)
 
     def test_surface_unloads(self):
         b, s, _ = self.open(practice=False)
@@ -1064,6 +1118,7 @@ class Verification(unittest.TestCase):
         a = s.score()
         self.assertEqual(a["contacts"][0], 0)
         self.assertGreater(a["min_det"], 0.2199)
+        self.assertGreater(a["projected_substeps"], 0)
         self.assertGreater(a["limited_substeps"], 0)
         self.assertGreater(a["slip_events"], 0)
         self.assertEqual(b.apply_action(JawAction("psm2", 0.0)).code, "weak_grasp")
@@ -1074,6 +1129,11 @@ class Verification(unittest.TestCase):
         for _ in trace(b, "tear"):
             rows.append(s.score())
         self.assertGreater(max(t["yielded"] for t in rows[:-1]), 5)
+        warnings = [r["tick"] for r in rows if r["tension_warning"]]
+        slides = [r["tick"] for r in rows if r["slip_events"]]
+        self.assertLess(warnings[0], slides[0])
+        self.assertLess(slides[0], rows[-1]["tick"] - 5)
+        self.assertFalse(any(r["torn"] or r["liver_bleed_events"] for r in rows[:-1]))
         self.assertGreater(rows[-2]["crosslink_failures"][0], 0)
         self.assertTrue((np.diff([t["crosslink_failures"] for t in rows], axis=0) >= 0).all())
         self.assertTrue(all(a["max_damage"] <= b["max_damage"] for a, b in zip(rows, rows[1:])))
@@ -1156,6 +1216,7 @@ class Verification(unittest.TestCase):
         from .mesh import unit
 
         body = Body(Dock("scissors").codes)
+        body.exposed.fill_(1)
         i = 17
         a, b = body.attachment[i], body.edge[i]
         z = unit(b - a)
@@ -1172,7 +1233,7 @@ class Verification(unittest.TestCase):
             body._launch(
                 fracture_step, body.nf, body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
                 body.roots, body.g_rest, body.status, body.probe, 1, body.bonds,
-                body.front, body.fracture, body.severed, body.captured, body.bend,
+                body.front, body.fracture, body.severed, body.captured, body.bend, body.exposed,
             )
             return body.status.numpy()[i]
 
@@ -1293,7 +1354,7 @@ class Verification(unittest.TestCase):
         self.assertEqual((state["seq"], state["chole"]["tick"]), (2, 2))
 
     def test_trim_commands(self):
-        cfg = Settings("hook", 480, 1)
+        cfg = Settings("hook", 480, 1, randomize=False, fast=False)
         with CholeBackend(cfg) as b:
             c = Console(b)
             try:
@@ -1315,7 +1376,7 @@ class Verification(unittest.TestCase):
                 c.close()
 
     def test_web_and_streams(self):
-        cfg = Settings("hook", 480, 1, True, 34)
+        cfg = Settings("hook", 480, 1, True, 34, randomize=False, fast=False)
         b = CholeBackend(cfg)
         self.addCleanup(b.close)
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as dest:
@@ -1370,8 +1431,14 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M14")
+            self.assertEqual(metadata(ep)["scene_version"], "M15")
+            self.assertFalse(metadata(ep)["randomize"])
+            self.assertIsNone(metadata(ep)["episode_seed"])
+            self.assertEqual(metadata(ep)["quality"], "high")
             with np.load(ep / "episode.npz") as z:
+                self.assertEqual(z["eval_proximity_mm"].shape, (10, 2))
+                self.assertEqual(z["eval_load_ratio"].shape, (10,))
+                self.assertEqual(z["eval_contact_stops"].shape, (10,))
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
                 self.assertEqual(z["eval_crown_mark"].shape, (10, 2))

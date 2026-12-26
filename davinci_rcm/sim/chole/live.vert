@@ -10,6 +10,7 @@ uniform sampler2D layers;
 uniform sampler2D insertion;
 uniform vec4 bounds;
 #ifndef SHADOW
+uniform bool quick;
 uniform mat4 previous_vp,prior_parts[16];
 uniform sampler2D prior_wall,prior_bed;
 noperspective out vec2 travelUV;
@@ -80,7 +81,7 @@ vec3 junction(vec3 root, int ix, float u){
     vec3 span=texelFetch(strands,ivec2(ix,0),0).xyz-root;
     vec4 crack=texelFetch(fracture,ivec2(ix,0),0);
     vec2 lay=texelFetch(fracture,ivec2(ix,3),0).xy;
-    vec3 p=centreline(root,span,float(ix/8)/135.,u,lay.x,lay.y,smoothstep(.04,.53,crack.z),
+    vec3 p=centreline(root,span,float(ix/8)/135.,u,lay.x,lay.y,smoothstep(.025,.115,crack.z),
                       crack.w,0.,0.,0.,0.,false,true);
     return pinched(p,root,span,ix,u,0.);
 }
@@ -208,7 +209,7 @@ void main(){
             rand=.39+.26*cos(87.4*uv.x+row)+.17*sin(109.*uv.x-1.63*row);
         }
         float fatigue=crack.y;
-        float tension=smoothstep(.04,.53,crack.z);
+        float tension=smoothstep(.025,.115,crack.z);
         if(id==8){
             int other=int(in_mat.y-1.5);
             float neighbour=abs(texelFetch(strands,ivec2(other,0),0).w);
@@ -259,7 +260,7 @@ void main(){
             float slack=(1.-.84*tension)*(1.-folded);
             float fan=sin(6.283*(uv.x*12.+.37*sin(26.*uv.x)+.19*material)+1.2*u+1.74*material);
             float split=.67*fan+.46*sin(22.*uv.x+8.*u+2.*material);
-            mid+=bow*slack*vec3(.14*sin(21.*uv.x),-.11,.28+.35*sin(38.*uv.x+u));
+            mid+=bow*slack*vec3(.14*sin(21.*uv.x),-.58,.66+.45*sin(38.*uv.x+u));
             n0=normalize(vec3(.32*wave,-span.z,span.y)+
                          vec3(3.4*fan,1.6*split,2.8*cos(8.*u+curlPhase)));
         }
@@ -269,7 +270,7 @@ void main(){
         mat.w*=1.-.48*curl;
         float group=.54+.46*cos(104.*uv.x+3.*sin(29.*uv.x)+3.3*material+4.*u);
         mat.w*=id==8?.56+.97*group:.19+.91*group*group;
-        mat.w*=1.-.24*tension;
+        mat.w*=mix(1.46,.68,tension);
         mat.w*=mix(.61,1.47,1.-smoothstep(.05,1.43,abs(gather)));
         mat.w*=1.+.64*singe+.33*fatigue;
         vec4 bend=texelFetch(fracture,ivec2(ix,4),0);
@@ -287,6 +288,12 @@ void main(){
     gl_Position=shadow;
 #else
     gl_Position=viewproj*vec4(pos,1.);
+    if(quick){
+        if(id==1)tether.x=texelFetch(prior_wall,ivec2(in_uv.yx*vec2(158.,224.)+.5),0).w;
+        travelUV=vec2(0.);
+        gl_Position.z+=lift*.00000001;
+        return;
+    }
     vec3 old=pos;
     if(id==1){
         ivec2 q=ivec2(in_uv.yx*vec2(158.,224.)+.5);

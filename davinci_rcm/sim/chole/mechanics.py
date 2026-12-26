@@ -351,6 +351,7 @@ def fracture_step(
     severed: W,
     grasp: W,
     bend: W,
+    exposed: I,
 ):
     i = wp.tid()
     p = top[i] + follow(x, rest, ids[i], weights[i])
@@ -388,6 +389,8 @@ def fracture_step(
                         pos = hit[0]
             elif tool[6][0] > 0.5:
                 pos = hook_at(base[i], p, tool[0], tool[1])
+            if exposed[i] == 0:
+                pos = -1.0
             if pos >= 0.0:
                 status[i] = 1
         if status[i] != 0:
@@ -402,7 +405,7 @@ def fracture_step(
 
 @wp.kernel
 def shear(x: V, rest: V, ids: T, weights: W, top: V, base: V, status: I, tool: V,
-          active: int, weave: W, cross: W, bend: W, held: W):
+          active: int, weave: W, cross: W, bend: W, held: W, exposed: I):
     # One owner per chord, gathering from the completed primary-fracture
     # pass. Both endpoints see the same force in the next projection.
     i = wp.tid()
@@ -432,7 +435,7 @@ def shear(x: V, rest: V, ids: T, weights: W, top: V, base: V, status: I, tool: V
                 hit = capture[0]
         elif tool[6][0] > 0.5:
             hit = hook_at(a, b, tool[0], tool[1])
-        if hit >= 0.0:
+        if hit >= 0.0 and exposed[i] != 0 and exposed[j] != 0:
             cross[i] = wp.vec4(0.0, 0.0, 0.0, -3.0)
             return
     force = (0.000032 * (0.64 + w[3]) * stretch / length) * (b - a)

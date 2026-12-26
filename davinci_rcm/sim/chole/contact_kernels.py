@@ -139,7 +139,10 @@ def recoil(base: H, anchors: F, caps: W, dyn: H, vel: H, out: H, press: H, resp:
     iy = j + 80
     x = float(i - 80) * STEP
     y = float(j - 80) * STEP
-    z = base[ix, iy]
+    traction = wp.min(1.5, 4.25 * anchors[i * LOCAL + j])
+    excursion = resp[0] * (0.79 + 0.18 * wp.sin(0.063 * x + 0.035 * y + 0.96 * resp[0]))
+    # Contact sees the same breathing, lifted bed as the travel limiter.
+    z = base[ix, iy] + traction + excursion
     surf = wp.vec3(x, y, z)
     sink = float(0.0)
     # Bed contact differentiates the solid core from peripheral yielding
@@ -156,6 +159,16 @@ def recoil(base: H, anchors: F, caps: W, dyn: H, vel: H, out: H, press: H, resp:
         if rho < 12.0 * width * width and delta[2] < r + 0.5:
             contact_z = wp.max(0.0, r - delta[2] - 0.12 * rho)
             sink = wp.max(sink, wp.min(3.9, contact_z) * wp.exp(-0.5 * rho / (width * width)))
+            # Project the lower metal envelope at this grid location. The
+            # closest 3-D point alone underestimates an oblique tip's depth.
+            ab = b - a
+            u_xy = wp.clamp(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) /
+                            (ab[0] * ab[0] + ab[1] * ab[1] + 1.0e-8), 0.0, 1.0)
+            axis = wp.lerp(a, b, u_xy) - surf
+            rho_xy = axis[0] * axis[0] + axis[1] * axis[1]
+            if rho_xy < (r + .55) * (r + .55):
+                depth = r + .09 - axis[2] - .33 * rho_xy
+                sink = wp.max(sink, wp.min(3.9, depth))
     prev = dyn[i, j]
     lap = (
         dyn[wp.max(i - 1, 0), j]
@@ -164,13 +177,11 @@ def recoil(base: H, anchors: F, caps: W, dyn: H, vel: H, out: H, press: H, resp:
         + dyn[i, wp.min(j + 1, 160)]
         - 4.0 * prev
     )
-    traction = wp.min(1.5, 4.25 * anchors[i * LOCAL + j])
-    # Breathing moves the very same height field used for contact and
-    # attachment. Preserve a smooth falloff at the edge of the local bed.
-    excursion = resp[0] * (0.79 + 0.18 * wp.sin(0.063 * x + 0.035 * y + 0.96 * resp[0]))
     target = traction + excursion - 0.90 * sink
     speed = 0.47 * vel[i, j] + 0.42 * (target - prev) + 0.095 * lap
     disp = wp.clamp(prev + speed, -3.9, 1.7)
+    if sink > 0.0:
+        disp = wp.min(disp, traction + excursion - sink)
     fall = wp.clamp(float(wp.min(wp.min(i, j), wp.min(160 - i, 160 - j))) * 0.125, 0.0, 1.0)
     out[i, j] = disp * fall
     vel[i, j] = speed * fall

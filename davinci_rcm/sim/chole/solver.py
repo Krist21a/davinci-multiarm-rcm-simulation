@@ -12,6 +12,7 @@ from . import mechanics as m, bite
 from .tissue import template, respiration, NS, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
 from . import shears
+from .task import Traction
 from .wound import Wound
 from .lumen import BILE, Lumen, fan, volume
 from .membrane import crosslinks
@@ -54,10 +55,11 @@ class Readback:
 
 
 class Body:
-    def __init__(self, codes):
+    def __init__(self, codes, case=None, data=None):
         self.codes = codes
         self.device = init()
-        self.data = d = bite.preloaded(template(), codes)
+        self.data = d = bite.preloaded(template(), codes) if data is None else data
+        self.coupling = Traction(d)
         self.n = len(d["x"])
         self.nt = len(d["t"])
         self.nf = len(d["top"])
@@ -167,7 +169,11 @@ class Body:
         self.mark = 0.0
         self.jaw_load = [0.0] * 2
         self.marks = [0.0] * 2
-        self.bonds = wp.array(bite.bonds(self.nf), dtype=wp.vec4, device=self.device)
+        material = bite.bonds(self.nf) if case is None else case.bonds(self.nf)
+        self.strength, self.stiffness = material[:, 0], material[:, 1]
+        self.bonds = wp.array(material, dtype=wp.vec4, device=self.device)
+        self.drive = zero(self.n, wp.vec3)
+        self.exposed = zero(self.nf, int)
         self.front = zero(self.nf, int)
         self.fracture = zero(self.nf, wp.vec4)
         self.fabric = crosslinks(d)
@@ -341,13 +347,14 @@ class Body:
                 self.severed,
                 self.captured,
                 self.bend,
+                self.exposed,
             )
             self._launch(
                 m.shear, len(self.fabric), self.X, self.g_x, self.g_gi, self.g_gw,
                 self.g_top, self.roots, self.status, self.probe, int(step == 0), self.weave, self.cross,
-                self.bend, self.caught_cross,
+                self.bend, self.caught_cross, self.exposed,
             )
-            self._launch(k.predict, self.n, self.X, self.old, self.v)
+            self._launch(k.predict, self.n, self.X, self.old, self.v, self.drive, 3.0)
             for it in range(ITER):
                 self._launch(
                     k.project,
@@ -499,18 +506,9 @@ class Body:
         self.slip[i] = False
         if opening > 0.105:
             return
-        # The deformable support patch is coarser than the jaw windows. Gate
-        # it on actual two-sided intersections of the resolved material skin.
-        code = self.codes[i]
-        for j, (frame, leaf) in enumerate(zip(bite.frames(pose, opening, code), bite.surfaces(code))):
-            depth, _ = bite.sample(self.skin, frame, leaf, 2 * j - 1)
-            if np.count_nonzero(depth > 0.0) < 3:
-                return
+        pick = bite.patch(self.skin, self.p, (self.hold == 0) & self.data["exterior"],
+                          pose, opening, self.codes[i])
         rel = pose.to_local(self.p)
-        pick = (self.hold == 0) & self.data["exterior"] & (rel[:, 1] > -6.5) & (rel[:, 1] < 0.78)
-        pick &= (np.abs(rel[:, 2]) < 2.46) & (np.abs(rel[:, 0]) < 2.26)
-        if np.sum(rel[pick, 0] < -0.03) < 2 or np.sum(rel[pick, 0] > 0.03) < 2:
-            return
         self.hold[pick] = i + 1
         self.prev[pick] = self.p[pick]
         self.offsets[pick] = rel[pick]
@@ -522,6 +520,7 @@ class Body:
         active = self.mask == 0
         self.elastic = np.linalg.norm(self.edge - self.attachment, axis=1) / self.data["rest"] - 1.0
         self.strain = float(np.median(self.elastic[active])) if active.any() else 0.0
+        self.coupling.evaluate(self)
         self.loss = float(self.data["vol"] @ (self.ratio - 1.0) / self.data["vol"].sum())
         if not np.isfinite(self.ratio).all() or self.ratio.min() <= 0 or not np.isfinite(self.p).all():
             raise RuntimeError("Invalid material state")
@@ -552,6 +551,9 @@ class Body:
                 # modulates the next incremental volumetric grasp target.
                 local[:, 0] *= 1.0 - squeeze * (0.032 + 0.094 * self.jaw_load[i // 2])
                 targets[idx] = local @ poses[i].basis.T + poses[i].tip
+        self.coupling.evaluate(self)
+        self.exposed.assign(self.coupling.ready.astype("i4"))
+        self.drive.assign(self.coupling.forces(self, targets))
         t = poses[1]
         self.tool[:3] = previous, t.tip, t.yaw + t.basis @ shears.PIN
         self.tool[3:6] = t.basis.T

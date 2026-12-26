@@ -21,6 +21,8 @@ class Motion:
         self.fov = fov
         self.dock = Dock(kit)
         self.kit = kit
+        self.home = HOME[0].copy()
+        self.pan_home = self.dock.initial[3][:2].copy()
         self.wrist = False
         self.stop()
 
@@ -146,7 +148,7 @@ class Motion:
                     if not move(i, gain * delta):
                         blocked = True
             elif i == 0 and self.returning:
-                delta = HOME[0] - d.fk(0, q[0]).tip
+                delta = self.home - d.fk(0, q[0]).tip
                 length = np.linalg.norm(delta)
                 if length < 0.05 or jaw[0] <= 0.105:
                     self.returning = False
@@ -168,7 +170,7 @@ class Motion:
         if pan.any():
             self.follow = "fixed"
         elif self.follow == "home":
-            pan = np.clip(-q[3][:2] / 0.19, -1, 1)
+            pan = np.clip((self.pan_home - q[3][:2]) / 0.19, -1, 1)
             if np.linalg.norm(pan) < 0.02:
                 self.follow = "fixed"
         elif self.follow in ("hands", "cut"):
@@ -207,6 +209,10 @@ class Console:
         self.close()
         self.obs = self.backend.reset()
         self.motion = Motion(self.backend.settings.kit, self.backend.settings.fov_deg)
+        with control_context():
+            q, _ = self.motion.dock.decode(self.obs.joint_positions)
+            self.motion.home = self.motion.dock.fk(0, q[0]).tip
+            self.motion.pan_home = q[3][:2].copy()
         self.scorer = CholeScorer(self.backend)
         self.score = self.scorer.score()
         self.recorder = Recorder(self.root, self.backend, depth=self.depth)
@@ -238,6 +244,13 @@ class Console:
             self.motion.stop()
         self.fault = self.backend.reset_required
         self.obs = self.backend.observe()
+        # Cancel a blocked jaw stroke. Continuing the old setpoints would
+        # demand a discontinuous jump from the actual encoder angle.
+        with control_context():
+            _, jaw = self.motion.dock.decode(self.obs.joint_positions)
+            for a in cmds:
+                if isinstance(a, JawAction) and a.arm == "psm2" and abs(jaw[1] - a.opening_rad) > 1e-6:
+                    self.motion.drives[1].clear()
         self.score = s = self.scorer.score()
         self.history = (self.history + [float(s["median_strain"])])[-60:]
         if cmds or not self.last.allowed:
@@ -305,7 +318,7 @@ class Console:
             strain_history=self.history.copy(),
             fault=self.fault,
             saved=self.saved[-1] if self.saved else None,
-            chole={
+            chole={"advisories": self.backend.advisories} | {
                 k: s[k]
                 for k in (
                     "cut",
@@ -315,6 +328,8 @@ class Console:
                     "gallbladder_perforations",
                     "critical_structure_injury",
                     "slip_events",
+                    "exposed_fraction",
+                    "contact_stops",
                     "released",
                     "verified_done",
                     "heat_ticks",

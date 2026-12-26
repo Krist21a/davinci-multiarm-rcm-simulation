@@ -81,7 +81,7 @@ def moves(dock, which="release"):
     if which in ("tear", "slip", "prior_pull", "spread_pull"):
         direction = np.array(
             {
-                "tear": [0.067, 0.103, 0.04],
+                "tear": [0.012, 0.107, 0.061],
                 "slip": [-0.01, 0.018, 0.114],
                 "prior_pull": [0.0, 0.107, 0.061],
                 "spread_pull": [0.0, 0.107, 0.061],
@@ -92,7 +92,8 @@ def moves(dock, which="release"):
             for i in (0, 2):
                 target = point(i) + direction
                 if which == "spread_pull":
-                    target[0] += (i - 1) * 0.022
+                    # Oblique pull on one side to unload a single tooth rail.
+                    target = point(i) + ([-.05, .05, .105] if i == 0 else [.006, .107, .061])
                 q[i] = dock.solve(i, q[i], target, 3)
                 commands.append(Action(ARMS[i], tuple(map(float, q[i]))))
             yield commands
@@ -153,12 +154,32 @@ def dispatch(backend, commands):
     return (result if last is None or not result.allowed else last), applied
 
 
+def pursue(backend, dock, commands, which):
+    """Track contact-probe setpoints from encoders after a physical stop.
+
+    Keep the original release and overload scripts completely open loop.
+    """
+    if which not in ("contact", "injury", "spill", "critical", "duct") or not commands:
+        return commands
+    q, _ = dock.decode(backend.observe().joint_positions)
+    out = []
+    for action in commands:
+        i = ARMS.index(action.arm)
+        if isinstance(action, Action) and i < 3:
+            target = np.array(action.target)
+            distance = np.linalg.norm(dock.fk(i, target).tip - dock.fk(i, q[i]).tip)
+            if distance > 1.08:
+                action = Action(action.arm, tuple(q[i] + (target - q[i]) * (1.08 / distance)))
+        out.append(action)
+    return out
+
+
 def trace(backend, which):
     dock = Dock(backend.settings.kit)
     it = iter(moves(dock, which))
     while True:
         with control_context():
-            commands = next(it, None)
+            commands = pursue(backend, dock, next(it, None), which)
         if commands is None:
             break
         decision, applied = dispatch(backend, commands)

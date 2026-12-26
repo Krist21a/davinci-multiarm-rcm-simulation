@@ -150,6 +150,7 @@ class Damage:
         self.smoke = []
         self.exposure = 0.0
         self.touching = [False, False]
+        self.overpressure = 0.
         self.wall_quiet = 0
         self.rng = np.random.default_rng(722)
         self.scorched = np.zeros(0, bool)
@@ -160,7 +161,7 @@ class Damage:
         if kind == 1:
             self.blood += 1
 
-    def update(self, body, tip, previous, mode, new, tears, parts, crush=None):
+    def update(self, body, tip, previous, mode, new, tears, parts, crush=None, bed_push=0.):
         self.active = False
         self.membrane.advance(body.mask, body.cracks, body.lateral[:, 3], body.fabric)
         if not len(self.scorched):
@@ -183,7 +184,14 @@ class Damage:
         gaps = z - field(x, y) - rise * np.clip((40.0 - np.maximum(abs(x), abs(y))) / 4.0, 0.0, 1.0)
         closest = int(np.argmin(gaps))
         gap = gaps[closest]
-        deep = bool(gap < (-1.95 if mode == 0 else 0.12))
+        # Continuing to drive into an already indented bed loads the tissue
+        # without requiring a metal tip to pass through it. Count only normal
+        # travel denied by the bed, at most once per committed tick.
+        if gap < -0.75 and bed_push > 0.:
+            self.overpressure = min(3., self.overpressure + min(.6, bed_push))
+        else:
+            self.overpressure = max(0., self.overpressure - .5)
+        deep = bool(gap < (-1.95 if mode == 0 else 0.12) or (gap < -.75 and self.overpressure > 1.45))
         hit = (body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)) or crush is not None
         if mode == 0 and body.wall_depth > 0.92 and body.counts[1]:
             hit = True

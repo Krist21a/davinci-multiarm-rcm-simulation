@@ -18,7 +18,7 @@ from .camera import check_image
 from .follow import trace
 from .lumen import BILE
 from .robot import Dock
-from .trace import moves, dispatch
+from .trace import pursue, moves, dispatch
 
 # name, input sequence, kit, horizontal field of view, saved RGB-D pairs
 CASES = (
@@ -26,11 +26,19 @@ CASES = (
     ("follow", "follow", "hook", 26, (66, 105, 150, 201, 278, 353)),
     ("bite", "bite", "hook", 18, (53, 80, 96, 152)),
     ("spill", "spill", "hook", 26, (66, 110, 135, 145, 163, 211)),
-    ("tear", "tear", "hook", 26, (104, 105)),
+    ("tear", "tear", "hook", 26, (60, 85)),
     ("scissors", "release", "scissors", 26, (81, 88, 92, 94, 100, 138, 459, 474, 532, 628)),
 )
 FIELDS = (
     "tick",
+    "lift_mm",
+    "lift_p10_mm",
+    "exposed_fraction",
+    "load_ratio",
+    "tension_warning",
+    "contact_stops",
+    "wall_residual_mm",
+    "bed_residual_mm",
     "cut",
     "total",
     "torn",
@@ -118,13 +126,14 @@ def measure(cfg, frames, out, prefix="", scenario="release"):
             scorer.score()
         backend.reset()
         scorer = CholeScorer(backend)
-        inputs = iter(moves(Dock(cfg.kit), scenario))
+        dock = Dock(cfg.kit)
+        inputs = iter(moves(dock, scenario))
         elapsed = []
         first = None
         while frames is None or len(elapsed) < frames:
             start = perf_counter()
             with control_context():
-                actions = next(inputs, None)
+                actions = pursue(backend, dock, next(inputs, None), scenario)
             if actions is None:
                 if frames is not None:
                     raise RuntimeError("Trajectory ended before timing completed")
@@ -190,7 +199,7 @@ def movie(path, size):
 
 def capture(case, out, width, encode, prefix=""):
     name, scenario, kit, angle, shots = case
-    cfg = Settings(kit, width, 2, True, angle)
+    cfg = Settings(kit, width, 2, True, angle, randomize=False, fast=False)
     path = out / f"{prefix}{name}.mp4" if encode else None
     images = {}
     balance = np.zeros(2)
@@ -226,7 +235,7 @@ def capture(case, out, width, encode, prefix=""):
                     jaws[1], shears.front(jaws[1]), state["cut"],
                     np.max(np.linalg.norm(pins[1:] - pins[0], axis=1)),
                     np.max(np.linalg.norm(tips - last_tips, axis=1)),
-                    state["wall_overlap_mm"][1],
+                    state["wall_residual_mm"],
                 ))
                 last_tips = tips
             # Discharge assigns the target for the next solver step.
@@ -345,12 +354,12 @@ def main():
     for kit in ("hook", "scissors"):
         for width, ss in ((1280, 2), (1920, 1), (1920, 2)):
             if args.frames:
-                row = measure(Settings(kit, width, ss), args.frames, args.out, args.prefix)
+                row = measure(Settings(kit, width, ss, randomize=False, fast=False), args.frames, args.out, args.prefix)
                 report["timings"].append(row)
                 checkpoint()
                 print(row, flush=True)
     if args.time_spill:
-        cfg = Settings("hook", args.width, 2, True, 26)
+        cfg = Settings("hook", args.width, 2, True, 26, randomize=False, fast=False)
         report["spill_timing"] = measure(cfg, None, args.out, args.prefix, "spill")
         checkpoint()
         print("spill_timing", report["spill_timing"], flush=True)

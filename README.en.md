@@ -23,11 +23,11 @@
 
 ### Optional GPU scene · Gallbladder bed dissection
 
-[![Simulated curved scissors during closure](docs/media/chole.jpg)](docs/CHOLE.md)
+[![Simulated curved scissors at the gallbladder wall](docs/media/chole-contact.png)](docs/CHOLE.md)
 
-[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download the M13 and M14 scissors comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
+[Setup and measurements](docs/CHOLE.md) · [M15 scissors video](docs/media/chole-task.mp4) · [Task audit](docs/chole-task.json) · [M14 simulation video](docs/media/chole.mp4) · [Download the M13 and M14 scissors comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
 
-Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole --kit scissors --fov 26` for a close view of the M14 curved scissors. Press H to open or close the blades and press again to reverse. Tab enables wrist rotation about the nominal closed tip. The cutting point advances along the edges sampled from the 420179 meshes. Omit `--kit scissors` for the hook. Both kits share a hollow gallbladder model, three instrument arms, ECM tracking, RGB-D recording and independent evaluation. All footage is synthetic. Motion and contact have no hardware or clinical calibration.
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole --kit scissors --fov 26` for a close view of the M15 curved scissors. New episodes vary anatomy, tools, camera and lighting. Apply traction before closing the blades with H. The console reports proximity, contact stops, excess tension and slip. Omit `--kit scissors` for the hook. The default is fast RGB-D. Use `--quality high` for full optics, `--seed 17` to reproduce an initial case or `--fixed` for the reference layout. All footage is synthetic. Motion and contact have no hardware or clinical calibration.
 
 > The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 

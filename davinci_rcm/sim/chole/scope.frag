@@ -2,6 +2,7 @@
 uniform vec3 eye, lamp;
 uniform sampler2D micro, sac_layer, liver_layer;
 uniform bool spilled;
+uniform bool quick;
 uniform sampler2D surround,collagen,residue;
 uniform sampler2D capsule,insertion,backing,stroma;
 uniform vec4 bounds;
@@ -46,11 +47,12 @@ float vis(vec3 n,vec3 l) {
     vec2 tx=1./vec2(textureSize(shadow_map,0));
     float v=0.;
     vec2 dir=vec2(.2,.13);
-    for(int i=0;i<9;i++){
-        v+=texture(shadow_map,at+vec3(dir*sqrt(float(i)+.3)*tx*6.75,0.));
+    int count=quick?3:9;
+    for(int i=0;i<count;i++){
+        v+=texture(shadow_map,at+vec3(dir*sqrt(float(i)+.3)*tx*(quick?5.8:6.75),0.));
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
     }
-    return v/9.;
+    return v/float(count);
 }
 vec3 tissueNormal(vec3 n,vec2 slope) {
     vec3 dx=dFdx(pos),dy=dFdy(pos);

@@ -77,10 +77,12 @@ def workstation(cfg, stop, port=0):
     # Limit template changes to presentation. Keep network access and input
     # endpoints identical to the pinned application.
     name = "单极电钩" if hook else "单极弯剪"
+    preset = "快速" if cfg.fast else "高画质"
+    cases = "随机" if cfg.randomize else "固定"
     html = server._template
     substitutions = [
         ("四臂遥操作工作台", f"胆囊床剥离 · {SCENE_VERSION}"),
-        ('state.offline ? "离线合成试片" : "CoppeliaSim 实景"', f'"Warp · {name} · {cfg.fov_deg:g}°"'),
+        ('state.offline ? "离线合成试片" : "CoppeliaSim 实景"', f'"Warp · {name} · {cfg.fov_deg:g}° · {preset} · {cases}"'),
         ("离线合成试片", "本地仿真"),
         ("评测参考 · Eval Reference", "纤维离断 · 独立评测"),
         ("/ 9.0 mm", "%"),
@@ -88,11 +90,18 @@ def workstation(cfg, stop, port=0):
         ("仅显示层叠加 · 录制写入原始 RGB", "研究仿真 · 录制为无标注 RGB-D"),
         (
             '<div class="spark-box">',
+            '<div id="chole-alert" role="status" style="font-weight:600"></div>'
             '<div id="chole-status" style="font-size:12px;color:#475569;line-height:1.6"></div><div class="spark-box">',
         ),
         (
             "elCutVal.textContent = cutMm.toFixed(1);",
             """const ch = state.chole || {};
+    const labels = {slip:"钳口滑移",high_tension:"张力过高，请减小牵拉",
+        contact_stop:"接触限位",near_wall:"靠近囊壁",near_bed:"靠近肝床"};
+    const alerts = (ch.advisories || []).map(key => labels[key]);
+    const plane = ch.released ? "已游离" : ch.exposed_fraction > 0 ? "局部张紧" : "牵拉不足";
+    $("chole-alert").textContent = [...alerts, plane].join(" · ");
+    $("chole-alert").style.color = alerts.length ? "#b45309" : "#0f766e";
     elCutVal.textContent = (100 * (ch.dissection_ratio || 0)).toFixed(1);
     const injury = (ch.critical_structure_injury || []).join(" · ");
     const verdict = injury || (ch.verified_done ? "已核实游离并撤回" : (ch.released ? "已游离 · 待核验" : "未完全游离"));

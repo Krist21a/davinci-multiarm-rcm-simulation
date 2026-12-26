@@ -177,7 +177,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif name == "teleop":
             command.add_argument("--backend", choices=("chole",), help="Use the optional GPU gallbladder scene.")
             command.add_argument("--kit", choices=("hook", "scissors"), help="Chole working instrument.")
-            command.add_argument("--width", type=int, choices=(960, 1280, 1920), help="Chole frame width.")
+            command.add_argument("--width", type=int, choices=(480, 640, 960, 1280, 1920), help="Chole frame width.")
+            command.add_argument("--quality", choices=("fast", "high"), help="Chole RGB-D preset (default fast).")
+            cases = command.add_mutually_exclusive_group()
+            cases.add_argument("--seed", type=int, help="First random chole case, then a repeatable sequence.")
+            cases.add_argument("--fixed", action="store_true", help="Repeat the reference chole geometry.")
             command.add_argument("--ss", type=int, choices=(1, 2), help="Chole samples per axis.")
             command.add_argument("--fov", type=int, choices=(18, 26, 34, 44), help="Horizontal optical angle.")
             command.add_argument("--open-jaws", action="store_true", help="Start chole without initial traction.")
@@ -252,11 +256,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .sim.chole.backend import Settings
                 from .sim.chole.web import serve
 
-                cfg = Settings(args.kit or "hook", args.width or 1280, args.ss or 2,
-                               not args.open_jaws, args.fov or 44)
+                if args.seed is not None and args.seed < 0:
+                    parser.error("--seed must be nonnegative")
+                if args.quality == "fast" and args.ss == 2:
+                    parser.error("--quality fast uses --ss 1")
+                fast = args.quality == "fast" or (args.quality is None and args.ss != 2)
+                cfg = Settings(args.kit or "hook", args.width or (960 if fast else 1280),
+                               args.ss or (1 if fast else 2), not args.open_jaws, args.fov or 44,
+                               randomize=not args.fixed, seed=args.seed, fast=fast)
                 serve(cfg, args)
                 return 0
-            if args.kit or args.width or args.ss or args.fov or args.open_jaws:
+            if (args.kit or args.width or args.ss or args.fov or args.open_jaws or args.quality
+                    or args.fixed or args.seed is not None):
                 parser.error("chole scene options require --backend chole")
             if args.smoke:
                 if not args.offline or not args.record:

@@ -9,13 +9,15 @@ from davinci_rcm.safety import JawAction
 from davinci_rcm.safety.shield import Readings
 from davinci_rcm.safety.truth import require_independent_scoring
 from .camera import window
-from .robot import Dock, profile, identify, capsules, clearance
+from .robot import profile, identify, capsules, clearance
+from .barrier import Travel
 from .surface import Body
 from .injury import Damage
 from .render import Live
 from .lumen import BILE
 from . import DT
 from . import shears
+from .task import prepare
 
 ARMS3 = ARMS[:3]
 
@@ -23,10 +25,13 @@ ARMS3 = ARMS[:3]
 @dataclass(frozen=True)
 class Settings:
     kit: str = "hook"
-    width: int = 1280
+    width: int = 960
     ss: int = 2
     practice: bool = True
     fov_deg: float = 44.0
+    randomize: bool = True
+    seed: int | None = None
+    fast: bool = True
 
     @property
     def size(self):
@@ -39,14 +44,39 @@ class CholeBackend(SimBackend):
             raise ValueError("Invalid framebuffer")
         if settings.fov_deg not in (18, 26, 34, 44):
             raise ValueError("Unsupported optical angle")
-        self.settings = settings
-        super().__init__(lambda assets, rig: _Engine(rig, settings), root=root)
+        if settings.seed is not None and (type(settings.seed) is not int or settings.seed < 0):
+            raise ValueError("Expected a nonnegative episode seed")
+        if settings.seed is not None and not settings.randomize:
+            raise ValueError("A fixed reference case has no episode seed")
+        self.settings = replace(settings, ss=1) if settings.fast else settings
+        self.__signals = ()
+        stream = np.random.default_rng(settings.seed)
+        first = True
+
+        def publish(signals):
+            self.__signals = signals
+
+        def factory(assets, rig):
+            nonlocal first
+            seed = None
+            if settings.randomize:
+                seed = settings.seed if first and settings.seed is not None else int(stream.integers(2**63))
+            first = False
+            return _Engine(rig, self.settings, seed, publish)
+
+        super().__init__(factory, root=root)
+
+    @property
+    def advisories(self):
+        """Discrete haptic warnings from the last committed tick, no geometry."""
+        return self.__signals
 
 
 class _Engine:
-    def __init__(self, rig, cfg):
+    def __init__(self, rig, cfg, seed, publish):
+        self.publish = publish
         self.rig = profile(rig, cfg.kit)
-        self.dock = Dock(cfg.kit, self.rig)
+        self.dock, self.case, self.data = prepare(cfg.kit, self.rig, seed)
         self.cfg = cfg
         self.session = self.scene = self.saved = self.cached = None
         self.ticks = self.mode = self.old_open = 0
@@ -54,9 +84,13 @@ class _Engine:
         self.crush = None
         self.current_exposure = None
         self.elapsed = {}
+        self.stop = self.last_stop = 0.
+        self.stops = 0
+        self.bed_push = 0.
+        self.proximity = (50., 50.)
 
     def open(self):
-        self.body = Body(self.dock.codes)
+        self.body = Body(self.dock.codes, self.case, self.data)
         self.damage = Damage()
         self.q = [p.copy() for p in self.dock.initial]
         self.jaws = self.dock.default_jaws.copy()
@@ -71,10 +105,14 @@ class _Engine:
         self.past = [p.tip.copy() for p in self.poses]
         for i in (0, 2):
             self.body.grasp(i, self.poses[i], self.jaws[i])
+        self.travel = Travel(self.body, self.poses, self.jaws)
+        self.proximity = tuple(map(float, self.travel.scan(1, self.poses, self.jaws, self.poses, self.jaws)[2:]))
+        self._warn()
         self._readback()
         self.session = window(self.cfg.size, False)
         _, ctx = self.session.__enter__()
-        self.scene = Live(ctx, self.dock)
+        self.scene = Live(ctx, self.dock, fast=self.cfg.fast)
+        self.scene.lamp_offset = self.case.lamp
         self.scene.resize(self.cfg.size, self.cfg.ss)
         self.renderer = ctx.info["GL_RENDERER"]
         if not self.renderer or ctx.error != "GL_NO_ERROR":
@@ -86,13 +124,22 @@ class _Engine:
         if self.gap <= 0 or not self.valid or max(self.drift) > 0.0005:
             raise RuntimeError("Invalid initial docking")
 
+    def _warn(self):
+        self.publish(tuple(name for name, active in (
+            ("slip", any(self.body.slip)),
+            ("high_tension", self.body.coupling.warning),
+            ("contact_stop", self.last_stop > 0.),
+            ("near_wall", self.proximity[0] < 1.6),
+            ("near_bed", self.proximity[1] < 1.6),
+        ) if active))
+
     def _advance_scope(self):
         self.damage.scope.advance(self.body, self.poses[3], self.cfg.fov_deg, self.damage.active)
         # Keep two accepted poses. Rendering or rejecting an action must not
         # consume shutter history. Skin readbacks are replaced each tick.
         frame = (
             tuple(self.poses), self.jaws.copy(), self.q[3].copy(),
-            self.body.skin, self.body.floor_map[:, :, 0].copy(),
+            self.body.skin, None if self.cfg.fast else self.body.floor_map[:, :, 0].copy(),
         )
         self.last_exposure = self.current_exposure or frame
         self.current_exposure = frame
@@ -113,9 +160,9 @@ class _Engine:
     def observe(self):
         if self.cached is None:
             start = perf_counter()
-            camera = replace(self.dock.camera(self.q[3]), fov=self.cfg.fov_deg)
+            camera = replace(self.dock.camera(self.q[3]), fov=self.cfg.fov_deg, exposure=.98 * self.case.gain)
             prior, opening, ecm, wall, bed = self.last_exposure
-            shutter = (prior, opening, self.dock.camera(ecm), wall, bed)
+            shutter = None if self.cfg.fast else (prior, opening, self.dock.camera(ecm), wall, bed)
             rgb, z = self.scene.render(self.body, self.poses, self.jaws, self.damage, camera, shutter)
             if self.scene.ctx.error != "GL_NO_ERROR":
                 raise RuntimeError("Invalid render pass")
@@ -148,6 +195,18 @@ class _Engine:
         sides = (b.coating[:mid], b.coating[mid:])
         return dict(
             tick=self.ticks,
+            episode_seed=self.case.seed,
+            exposed_fraction=float(np.mean(b.coupling.ready)),
+            lift_mm=float(np.mean(b.coupling.lift)),
+            lift_p10_mm=float(np.percentile(b.coupling.lift, 10)),
+            load_ratio=b.coupling.ratio,
+            tension_warning=b.coupling.warning,
+            contact_limited=self.last_stop > 0.,
+            travel_reduction=self.last_stop,
+            contact_stops=self.stops,
+            proximity_mm=self.proximity,
+            wall_residual_mm=max(0., -self.proximity[0]),
+            bed_residual_mm=max(0., -self.proximity[1]),
             clock_s=self.ticks * DT,
             kit=self.cfg.kit,
             cut=int(np.sum(b.mask == 1)),
@@ -254,6 +313,8 @@ class _Engine:
             self.crush,
             self.cached,
             snap,
+            self.stop,
+            self.bed_push,
         )
         return True
 
@@ -301,6 +362,24 @@ class _Engine:
             change = shears.tips(p, self.jaws[1]) - self.body.last_tips
             if np.max(np.linalg.norm(change, axis=1)) > 1.25:
                 return False
+        if self.gap > 0 and self.valid and i < 3 and (
+            not isinstance(action, JawAction) or (i == 1 and self.cfg.kit == "scissors")
+        ):
+            q, jaws, poses = self.saved[:3]
+            scan = self.travel.scan(i, poses, jaws, self.poses, self.jaws)
+            fraction = float(min(scan[:2]))
+            if fraction < 1.0:
+                self.stop = max(self.stop, 1.0 - fraction)
+                if isinstance(action, JawAction):
+                    self.jaws[i] = jaws[i] + (self.jaws[i] - jaws[i]) * fraction
+                    self.mode = 2 if self.jaws[i] < self.old_open - 1e-8 else 0
+                else:
+                    requested = self.poses[i].tip
+                    self.q[i] = q[i] + (self.q[i] - q[i]) * fraction
+                    self.poses[i] = self.dock.fk(i, self.q[i])
+                    if i == 1 and scan[1] <= scan[0]:
+                        self.bed_push = max(self.bed_push, float(self.poses[i].tip[2] - requested[2]))
+                self._readback()
         return True
 
     def commit(self):
@@ -312,7 +391,8 @@ class _Engine:
     def rollback(self):
         if self.saved is None:
             return False
-        self.q, self.jaws, self.poses, self.mode, self.old_open, self.crush, cached, snap = self.saved
+        (self.q, self.jaws, self.poses, self.mode, self.old_open, self.crush, cached, snap,
+         self.stop, self.bed_push) = self.saved
         if snap is not None:
             b = self.body
             b.hold, b.prev, b.offsets, b.slip = snap
@@ -328,6 +408,11 @@ class _Engine:
         b = self.body
         prev = b.mask.copy()
         b.advance(self.poses, self.previous, self.mode, self.old_open, self.jaws)
+        self.last_stop, self.stop = self.stop, 0.
+        self.stops += int(self.last_stop > 0)
+        gap = self.travel.scan(1, self.poses, self.jaws, self.poses, self.jaws)
+        self.proximity = tuple(map(float, gap[2:]))
+        self._warn()
         self.old_open = self.jaws[1]
         gpu_done = perf_counter()
         new = np.flatnonzero((prev == 0) & (b.mask == 1))
@@ -337,7 +422,9 @@ class _Engine:
             if self.crush is not None and min(b.hit_counts[2 * self.crush : 2 * self.crush + 2]) > 0
             else None
         )
-        self.damage.update(b, self.poses[1].tip, self.previous, self.mode, new, tears, self.parts, crush)
+        self.damage.update(b, self.poses[1].tip, self.previous, self.mode, new, tears, self.parts,
+                           crush, self.bed_push)
+        self.bed_push = 0.
         self.damage.transfer.advance(b, self.damage, self.poses, self.jaws, self.mode, new)
         self._advance_scope()
         self.previous = self.poses[1].tip.copy()
@@ -350,6 +437,7 @@ class _Engine:
         self.elapsed["tick_ms"] = (perf_counter() - start) * 1000.0
 
     def close(self):
+        self.publish(())
         try:
             if self.scene is not None:
                 self.scene.ctx.screen.use()
@@ -373,7 +461,7 @@ class CholeScorer:
         ratio = d["cut"] / d["total"]
         # All load-bearing attachments must actually be gone. A high fraction
         # alone does not verify a release, and a tear is never a safe cut.
-        free = d["cut"] + d["torn"] == d["total"]
+        free = d["cut"] + d["torn"] == d["total"] and d["lift_p10_mm"] > 1.5
         safe = not (
             d["critical_structure_injury"]
             or d["torn"]

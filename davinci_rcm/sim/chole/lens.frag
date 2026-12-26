@@ -6,6 +6,7 @@ uniform float last_level;
 uniform vec2 size_px;
 uniform float focal, exposure, phase, focus_mm;
 uniform float distortion;
+uniform bool fast;
 in vec2 st;
 layout(location=0) out vec4 rgb;
 layout(location=1) out float z_m;
@@ -27,6 +28,13 @@ void main(){
     vec2 px=1./size_px;
     vec4 source=texture(hdr,at);
     vec3 col=source.rgb;
+    if(fast){
+        // Same axial depth and actual shaded field, no PSF, shutter
+        // convolution, cosmetic glass, scatter, colour fringing or noise.
+        vec3 signal=max(col,vec3(0.))*history.x*exposure;
+        rgb=vec4(pow(filmic(signal),vec3(.454545)),1.);
+        return;
+    }
     float transmittance=smoothstep(.03,.95,source.a);
     vec2 aberration=p*r2*px*.61;
     col.r=mix(col.r,texture(hdr,at+aberration).r,.73);

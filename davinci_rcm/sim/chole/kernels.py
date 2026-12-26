@@ -37,10 +37,10 @@ def follow(x: V, rest: V, t: wp.vec4i, w: wp.vec4):
 
 
 @wp.kernel
-def predict(x: V, old: V, v: V):
+def predict(x: V, old: V, v: V, load: V, gravity: float):
     i = wp.tid()
     old[i] = x[i]
-    x[i] += 0.925 * v[i] + wp.vec3(0.0, -0.000035, -0.00012)
+    x[i] += 0.925 * v[i] + load[i] + gravity * wp.vec3(0.0, -0.000035, -0.00012)
 
 
 @wp.kernel

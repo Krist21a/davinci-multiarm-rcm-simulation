@@ -7,6 +7,7 @@ from .kernels import wp, V, H, F, W
 from .tissue import NU, NV
 from .contact import LOCAL
 from .solver import Body as Core, init
+from .barrier import seat_wall
 
 Film = wp.array2d(dtype=wp.vec2)
 
@@ -143,9 +144,9 @@ def ready():
 
 
 class Body(Core):
-    def __init__(self, codes):
+    def __init__(self, codes, case=None, data=None):
         self.grain = wp.array(ready(), dtype=float, device=init())
-        super().__init__(codes)
+        super().__init__(codes, case, data)
         self.skin = self.surface.numpy()
         self.coating = self.layers.numpy()
 
@@ -156,6 +157,8 @@ class Body(Core):
         )
         self._launch(contract, NU * NV, self.under, self.normal, self.wall_set, self.blanch)
         wp.copy(self.surface, self.under)
+        if adapt:
+            self._launch(seat_wall, NU * NV, self.surface, self.caps, self.holes, self.blanch)
         self._launch(k.normals, NU * NV, self.surface, self.normal)
         self._launch(laminate, NU * NV, self.surface, self.seated, self.blanch, self.layers)
 

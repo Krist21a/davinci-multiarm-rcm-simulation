@@ -23,11 +23,11 @@
 
 ### 可选 GPU 场景 · 胆囊床剥离
 
-[![合成腹腔镜视野，弯剪连续闭合过程](docs/media/chole.jpg)](docs/CHOLE.md)
+[![合成腹腔镜视野，弯剪在囊壁受阻](docs/media/chole-contact.png)](docs/CHOLE.md)
 
-[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [下载 M13 与 M14 弯剪逐帧对照页](docs/media/chole-compare.html) · [资产与许可](models/chole/README.md)
+[运行与实测](docs/CHOLE.md) · [M15 弯剪录像](docs/media/chole-task.mp4) · [分局结果](docs/chole-task.json) · [M14 仿真录像](docs/media/chole.mp4) · [下载 M13 与 M14 弯剪逐帧对照页](docs/media/chole-compare.html) · [资产与许可](models/chole/README.md)
 
-安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole --kit scissors --fov 26` 进入 M14 弯剪近景。按 H 开合，再按可中途反向。按 Tab 切换转腕，杆部会补偿名义尖端位移。弯剪按 420179 网格的刃口轮廓逐段离断连接。省略 `--kit scissors` 使用电钩。两套器械共用空腔囊壁、肝床、三臂协作、ECM 跟随、RGB-D 录制与独立评分。画面由仿真生成，未经实机或临床标定。
+安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole --kit scissors --fov 26` 进入 M15 弯剪近景。默认每次重置随机化解剖、四臂和光照，启用快速 RGB-D。先牵拉显露附着层，再按 H 逐段闭剪。工作台提示靠近组织、接触限位、张力过高及滑移。省略 `--kit scissors` 使用电钩。用 `--seed 17` 复现首局，`--fixed` 练习参考布局，`--quality high` 开启演示光学。画面由仿真生成，未经实机或临床标定。
 
 > 下文的 v1 基准针对**非解剖 PBD 仿真试片**。原有 M3 解剖定位仍受阻，封存基准与上方可选场景独立。
 
