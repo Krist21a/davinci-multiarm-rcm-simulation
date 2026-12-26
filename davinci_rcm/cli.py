@@ -175,6 +175,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--port", type=int, default=25670, help="Private simulator RPC port.")
             command.add_argument("--exe", type=Path, help="CoppeliaSim executable for a dedicated instance.")
         elif name == "teleop":
+            command.add_argument("--backend", choices=("chole",), help="Use the optional GPU gallbladder scene.")
+            command.add_argument("--kit", choices=("hook", "scissors"), help="Chole working instrument.")
+            command.add_argument("--width", type=int, choices=(960, 1280, 1920), help="Chole frame width.")
+            command.add_argument("--ss", type=int, choices=(1, 2), help="Chole samples per axis.")
+            command.add_argument("--fov", type=int, choices=(18, 26, 34, 44), help="Horizontal optical angle.")
+            command.add_argument("--open-jaws", action="store_true", help="Start chole without initial traction.")
             command.add_argument("--record", type=Path, metavar="DIR", help="Start recording on run (F9 toggles).")
             command.add_argument("--no-depth", action="store_true", help="Omit the depth stream.")
             command.add_argument("--exe", type=Path, help="CoppeliaSim executable (or COPPELIASIM_ROOT).")
@@ -190,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--no-browser", action="store_true",
                                  help="Start the web UI server without auto-opening a browser.")
         elif name == "replay":
+            command.add_argument("--mp4", type=Path, help="Save a chole episode as a silent video.")
             command.add_argument("path", type=Path, help="Directory containing meta.json and episode.npz.")
             command.add_argument("--contact-sheet", type=Path, metavar="PNG", help="Save sampled RGB frames.")
             command.add_argument("--export-hdf5", type=Path, metavar="H5", help="Write grouped demonstrations.")
@@ -237,6 +244,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.error("Fault scenarios are available only on the offline backend")
             return demo(args, SCENARIOS if args.all_scenarios else (args.scenario,))
         if args.command == "teleop":
+            if args.backend == "chole":
+                if args.offline or args.smoke or args.exe or args.ui != "web":
+                    parser.error("chole uses the local Web UI and its own simulation")
+                if not all(find_spec(name) for name in ("warp", "moderngl", "glfw")):
+                    parser.error('Install the GPU extra with python -m pip install -e ".[chole]"')
+                from .sim.chole.backend import Settings
+                from .sim.chole.web import serve
+
+                cfg = Settings(args.kit or "hook", args.width or 1280, args.ss or 2,
+                               not args.open_jaws, args.fov or 44)
+                serve(cfg, args)
+                return 0
+            if args.kit or args.width or args.ss or args.fov or args.open_jaws:
+                parser.error("chole scene options require --backend chole")
             if args.smoke:
                 if not args.offline or not args.record:
                     parser.error("--smoke requires --offline and --record DIR")
@@ -252,6 +273,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             return launch_web(args)
         if args.command == "replay":
+            import json
+
+            if json.loads((args.path / "meta.json").read_text(encoding="utf-8")).get("backend") == "chole":
+                if args.contact_sheet or args.export_jsonl:
+                    parser.error("chole replay supports --mp4 and --export-hdf5")
+                from .sim.chole.records import metadata, replay, export
+
+                meta = metadata(args.path)
+                print(f"chole {meta['kit']} | {meta['steps']} frames")
+                if args.mp4:
+                    replay(args.path, args.mp4)
+                if args.export_hdf5:
+                    export(args.path, args.export_hdf5)
+                return 0
+            if args.mp4:
+                parser.error("--mp4 requires a chole recording")
             from .teleop import export_hdf5, export_lerobot_manifest, read_episode
             from .teleop.replay import contact_sheet, summary
 

@@ -1,0 +1,504 @@
+"""Offline integration checks using the real CUDA solver and real off-screen GL."""
+import json
+from pathlib import Path
+from threading import Event
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from zipfile import ZipFile
+import numpy as np
+import h5py
+from davinci_rcm.safety import Action, JawAction, control_context
+from davinci_rcm.safety.truth import TruthReadInControl
+from davinci_rcm.teleop.controls import Input
+from .backend import CholeBackend, CholeScorer, Settings
+from .console import Console
+from .records import metadata, training, export, replay
+from .robot import Dock, KITS, identify
+from .tissue import template, field
+from .trace import trace
+from .web import workstation,Operator
+
+
+class Verification(unittest.TestCase):
+    def test_conservative_two_phase_film(self):
+        from .surface import wp,init,ready,spread,LOCAL
+        device=init()
+        rng=np.random.default_rng(457)
+        grain=wp.array(ready(),dtype=float,device=device)
+        shape=(LOCAL,LOCAL)
+        h=wp.array(rng.normal(0.,2.4,(321,321)).astype('f4'),dtype=float,device=device)
+        # Include both species on the boundary, exercising the no-flux faces.
+        src=rng.lognormal(-4.,1.7,shape+(2,)).astype('f4')
+        src[src<.09]=0
+        ref=src.sum(axis=(0,1),dtype=np.float64)
+        a=wp.array(src,dtype=wp.vec2,device=device)
+        b=wp.empty_like(a)
+        for i in range(120):
+            wp.launch(spread,shape,inputs=[a,h,grain,b],device=device)
+            a,b=b,a
+        out=a.numpy()
+        self.assertGreaterEqual(out.min(),0.)
+        self.assertTrue(np.isfinite(out).all())
+        self.assertGreater(np.abs(src-out).mean(),.001)
+        np.testing.assert_allclose(out.sum(axis=(0,1),dtype=np.float64),ref,rtol=2.e-6)
+
+    def test_folds_respect_teeth_caps_and_seam(self):
+        from .surface import wp,init,buckle,NU,NV
+        device=init()
+        skin=template()['skin'].copy()
+        normal=np.zeros_like(skin)
+        normal[:,2]=1.
+        p=wp.array(skin,dtype=wp.vec3,device=device)
+        n=wp.array(normal,dtype=wp.vec3,device=device)
+        buf=wp.empty_like(p)
+        def depth(pressure,free):
+            g=wp.full(NU*NV,float(pressure),dtype=float,device=device)
+            u=wp.full(2,float(free),dtype=float,device=device)
+            wp.launch(buckle,NU*NV,inputs=[p,n,p,g,u,buf],device=device)
+            return (buf.numpy()-skin).reshape(NU,NV,3)
+        held=depth(0,0)
+        relaxed=depth(0,1)
+        np.testing.assert_allclose(depth(1,0),0.,atol=1.e-7)
+        np.testing.assert_allclose(held[:,0],held[:,-1],atol=3.e-5)
+        np.testing.assert_allclose(held[[0,-1]],0.,atol=1.e-7)
+        self.assertGreater(np.abs(held-relaxed).max(),.08)
+        self.assertLess(np.abs(relaxed).max(),.046)
+
+    def test_downhill_meniscus_is_material_bound(self):
+        from types import SimpleNamespace
+        from .injury import path_on_wall,NU,NV
+        pos=template()['skin']
+        body=SimpleNamespace(skin=pos,normals=np.zeros_like(pos))
+        paths=[path_on_wall(body,NU//2*NV+c) for c in range(0,NV,13)]
+        self.assertGreater(max(map(len,paths)),3)
+        for path in paths:
+            x=pos[path]
+            self.assertLessEqual(np.linalg.norm(np.diff(x,axis=0),axis=1).sum(),3.251)
+            self.assertTrue(np.all(np.diff(x[:,2]+.316*x[:,1])<0.))
+            self.assertEqual(len(path),len(set(path)))
+
+    def test_shed_and_reset(self):
+        b,s,_=self.open()
+        rows=[s.score() for _ in trace(b,'spill')]
+        counts=[r['meniscus_mm3'] for r in rows]
+        bursts=np.where(np.diff(counts)<-.05)[0]
+        self.assertGreater(len(bursts),4)
+        self.assertGreater(len(set(np.diff(bursts))),1)
+        for r in rows:
+            if sum(r['emitted_packets'])==0:continue
+            self.assertGreaterEqual(r['meniscus_mm3'],0.)
+            self.assertGreaterEqual(min(r['film_mm3']),0.)
+        b.reset()
+        r=CholeScorer(b).score()
+        self.assertEqual(r['active_drops']+r['wall_film_mm3']+r['meniscus_mm3'],0.)
+
+    def open(self,kit='hook',practice=True):
+        b=CholeBackend(Settings(kit,480,1,practice))
+        self.addCleanup(b.close)
+        obs=b.reset()
+        return b,CholeScorer(b),obs
+
+    def test_template(self):
+        t=template()
+        self.assertEqual(t['t'].shape,(4680,4))
+        self.assertEqual(len(t['rest']),1088)
+        self.assertGreater(t['vol'].min(),0)
+        x,y,z=t['skin'].T
+        self.assertGreater((z-field(x,y)).min(),0)
+        cell=t['t']
+        faces=np.vstack([np.delete(cell,i,axis=1) for i in range(4)])
+        incidence=np.unique(np.sort(faces,axis=1),axis=0,return_counts=True)[1]
+        self.assertEqual(incidence.max(),2)
+        self.assertEqual(np.sum(incidence==1),1160)
+
+    def test_blender_leaves(self):
+        from .bite import atlas,surfaces,sample,frames
+        from .hardware import sign,transforms
+        self.assertEqual(len(atlas()),6)
+        for kit in ('hook','scissors'):
+            dock=Dock(kit)
+            poses=[dock.fk(i,q) for i,q in enumerate(dock.initial)]
+            jaws=dock.default_jaws
+            matrices=transforms(poses,dock.codes,jaws).transpose(0,2,1)
+            for i in (0,2):
+                code=dock.codes[i]
+                for n in (1,2):
+                    j=int(sign(code,n)<0)
+                    leaf=surfaces(code)[j]
+                    frame=frames(poses[i],jaws[i],code)[j]
+                    tr=matrices[5*i+2+n]
+                    np.testing.assert_allclose(tr[:3,:3],frame[1:].T,atol=2.e-6)
+                    np.testing.assert_allclose(tr[:3,3],frame[0],atol=3.e-6)
+                    opened=frames(poses[i],.52,code)[j]
+                    dist,_=sample(template()['skin'],opened,leaf,2*j-1)
+                    self.assertFalse(np.any(dist>0))
+                    hits=leaf[...,0]>-7.
+                    self.assertTrue(np.all(leaf[...,1][hits]>=leaf[...,0][hits]-1.e-5))
+                    if code=='172':continue
+                    # A void inside a row with solid flanking rails.
+                    hole=~hits & np.maximum.accumulate(hits,axis=1) & np.maximum.accumulate(hits[:,::-1],axis=1)[:,::-1]
+                    y,z=np.nonzero(hole)
+                    self.assertGreater(len(y),300)
+                    xyz=np.column_stack([np.full_like(y,2*j-1),10.+.04*y,-3.2+.04*z])
+                    gap,_=sample(xyz@frame[1:]+frame[0],frame,leaf,2*j-1)
+                    self.assertTrue(np.all(gap==-8.))
+
+    def test_two_sided_bite_and_recovery(self):
+        b,s,_=self.open()
+        r=[]
+        for _,d,_ in trace(b,'bite'):
+            self.assertTrue(d)
+            r.append(s.score())
+        self.assertGreater(min(r[79]['leaf_hits']),3)
+        self.assertGreater(r[79]['pole_depth_mm'][0],r[52]['pole_depth_mm'][0]+.04)
+        self.assertLess(r[95]['pole_depth_mm'][0],.1)
+        self.assertEqual(r[-1]['leaf_hits'][:2],(0,0))
+        self.assertGreater(r[-1]['pole_depth_mm'][1],.4)
+        self.assertEqual(r[-1]['gallbladder_perforations'],0)
+
+    def test_unsupported_patch_releases(self):
+        b,s,_=self.open()
+        rows=[]
+        for _,d,_ in trace(b,'prior_pull'):
+            r=s.score()
+            rows.append(r)
+            for k in range(2):
+                if len(rows)>=3 and all(min(z['leaf_hits'][2*k:2*k+2])<3 for z in rows[-3:]):
+                    self.assertEqual(r['contacts'][k],0)
+        self.assertEqual(r['contacts'][0],0)
+        self.assertGreater(r['slip_events'],0)
+        self.assertGreater(r['projected_substeps'],0)
+        self.assertEqual(r['limited_substeps'],0)
+        self.assertTrue(b.reset_required and r['torn']>0 and not d.allowed)
+
+    def test_film_budget(self):
+        b,s,_=self.open()
+        rows=[]
+        for _,d,_ in trace(b,'spill'):
+            self.assertTrue(d)
+            rows.append(s.score())
+        r=rows[-1]
+        self.assertEqual(r['active_drops'],0)
+        self.assertEqual(r['emitted_packets'],(315,147))
+        self.assertGreater(max(t['meniscus_mm3'] for t in rows),.2)
+        self.assertGreater(r['wall_film_mm3'],.5)
+        self.assertGreater(min(r['film_mm3']),.5)
+        np.testing.assert_allclose(np.add(r['film_mm3'],[0.,r['wall_film_mm3']]),
+                np.multiply(r['emitted_packets'],[.046,.0595]),rtol=1.e-5)
+        self.assertTrue(b.step(32))
+        np.testing.assert_allclose(s.score()['film_mm3'],r['film_mm3'],atol=.00005)
+        b.reset()
+        self.assertEqual(CholeScorer(b).score()['film_mm3'],(0.,0.))
+
+    def test_kit_and_four_arm_fk(self):
+        for kit in KITS:
+            d=Dock(kit)
+            self.assertEqual(identify(kit),tuple('420'+x for x in d.codes))
+            self.assertEqual(len(d.encoders(d.initial,d.default_jaws)),48)
+            q,j=d.decode(d.encoders(d.initial,d.default_jaws))
+            for i,p in enumerate(q):
+                np.testing.assert_allclose(p,d.initial[i],atol=1e-10)
+                pose=d.fk(i,p)
+                self.assertLess(d.drift(i,pose),1e-9)
+                np.testing.assert_allclose(pose.basis.T@pose.basis,np.eye(3),atol=1e-9)
+
+    def test_atlas_alignment(self):
+        from .atlas_shape import atlas
+        from .structures import build
+        from .vessels import vascular
+        from .tissue import NU,NV
+        from .mesh import LIVER
+        from .anatomy import sac
+        from .mesh import grid
+        from .tissue import LIFT
+        a=atlas()
+        self.assertEqual(a['radius'].shape,(111,144))
+        self.assertTrue(np.all(a['radius']>0.))
+        self.assertAlmostEqual(np.linalg.det(a['basis']),1.,places=8)
+        t=template()
+        u,v=grid(NU,NV)
+        base=sac(u,(v-.5)*2*np.pi,LIFT).reshape(-1,3)
+        self.assertGreater(np.linalg.norm(t['skin']-base,axis=1).mean(),.45)
+        for key in ('skin','relax'):
+            surface=t[key].reshape(NU,NV,3)
+            np.testing.assert_allclose(surface[:,0],surface[:,-1],atol=1.e-5)
+        liver=next(part for part in build()[0].data if part[0,8]==LIVER)
+        x,y,z=liver[liver[:,7]>.075,:3].T
+        valid=(abs(x)<34)&(abs(y)<31)
+        np.testing.assert_allclose(z[valid],field(x[valid],y[valid]),atol=4.e-4)
+        self.assertEqual(len(vascular()),2)
+
+    def test_paired_unpowered_probe(self):
+        from .pair import compare
+        result=compare()
+        self.assertEqual(result['n'],212)
+        self.assertGreater(result['peak_samples'],2)
+        self.assertGreater(result['min_J'],.22)
+
+    def test_macro_contact_and_rollback(self):
+        b=CholeBackend(Settings('hook',640,2,True,26))
+        self.addCleanup(b.close)
+        b.reset()
+        s=CholeScorer(b)
+        for j,(_,decision,_) in enumerate(trace(b,'contact'),1):
+            self.assertTrue(decision)
+            if j==45:self.assertGreater(s.score()['bed_indent_mm'],.25)
+            if j==153:
+                a=s.score()
+                self.assertGreater(a['wall_samples'][1],0)
+                self.assertGreater(a['surface_indent_mm'],.4)
+                before=b.observe()
+                goal=Dock('hook')
+                q=goal.solve(1,goal.initial[1],goal.fk(0,goal.initial[0]).tip)
+                self.assertTrue(b.apply_action(Action('psm2',q)).rolled_back)
+                after=b.observe()
+                for field_name in ('tick','bed_indent_mm','wall_samples','surface_indent_mm','gallbladder_perforations'):
+                    self.assertEqual(s.score()[field_name],a[field_name])
+                np.testing.assert_array_equal(before.depth_m,after.depth_m)
+                np.testing.assert_array_equal(before.rgb,after.rgb)
+        a=s.score()
+        self.assertEqual((a['liver_bleed_events'],a['gallbladder_perforations'],a['cut']),(0,0,0))
+        self.assertEqual(a['wall_samples'][1],0)
+
+    def test_surface_unloads(self):
+        b,s,_=self.open(practice=False)
+        for _ in trace(b,'grasp'):pass
+        a=s.score()
+        self.assertGreater(a['fold_relaxation'][0],.999)
+        self.assertEqual(a['fold_relaxation'][1],0.)
+        self.assertEqual(a['contacts'][0],0)
+
+    def test_truth_and_lifetime(self):
+        b,s,o=self.open()
+        with control_context():
+            with self.assertRaises(TruthReadInControl): s.score()
+            with self.assertRaises(TruthReadInControl): b.scoring_channel()
+        with self.assertRaises(ValueError): o.rgb.flags.writeable=True
+        b.reset()
+        with self.assertRaises(RuntimeError): s.score()
+
+    def test_collision_rollback(self):
+        b,s,o=self.open()
+        dock=Dock('hook')
+        goal=dock.fk(0,dock.initial[0]).tip
+        q=dock.solve(1,dock.initial[1],goal)
+        before=s.score()
+        d=b.apply_action(Action('psm2',q))
+        self.assertTrue(d.rolled_back)
+        self.assertEqual(d.code,'collision')
+        after=s.score()
+        for k in ('clock_s','contacts_mm','volume_error','cut','pose_bounds','active_drops'):
+            self.assertEqual(before[k],after[k])
+        obs=b.observe()
+        for k in ('rgb','depth_m','joint_positions'): np.testing.assert_array_equal(getattr(o,k),getattr(obs,k))
+        self.assertTrue(b.step())
+        self.assertEqual(s.score()['tick'],1)
+
+    def test_limit_and_no_support(self):
+        b,s,o=self.open(practice=False)
+        self.assertEqual(s.score()['contacts'],(0,0))
+        self.assertEqual(b.apply_action(JawAction('psm2',0.)).code,'weak_grasp')
+        self.assertEqual(b.apply_action(Action('ecm',(0.,0.,.1))).code,'joint_limit')
+        self.assertEqual(b.apply_action(JawAction('psm2',.3)).code,'joint_limit')
+        for a in ('psm1','psm3'): self.assertTrue(b.apply_action(JawAction(a,.058)))
+        self.assertTrue(b.step())
+        self.assertEqual(s.score()['contacts'],(20,20))
+
+    def test_pending_release_rejected(self):
+        b,s,o=self.open()
+        self.assertTrue(b.apply_action(JawAction('psm2',0.)))
+        bad=b.apply_action(JawAction('psm1',.7))
+        self.assertTrue(bad.rolled_back)
+        self.assertEqual(s.score()['contacts'],(20,20))
+        self.assertTrue(b.step())
+        self.assertEqual(s.score()['cut'],0)
+        self.assertTrue(b.apply_action(JawAction('psm1',.7)))
+        self.assertEqual(s.score()['contacts'][0],0)
+
+    def test_crush_and_persistence(self):
+        b,s,o=self.open()
+        self.assertTrue(b.apply_action(JawAction('psm1',.0)))
+        self.assertTrue(b.step(3))
+        a=s.score()
+        self.assertEqual(a['gallbladder_perforations'],1)
+        self.assertGreater(a['meniscus_mm3'],0.)
+        self.assertEqual(a['active_drops'],0)
+        self.assertGreater(a['wall_film_mm3'],0.)
+        self.assertTrue(b.step(5))
+        self.assertGreater(s.score()['active_drops'],0)
+        self.assertTrue(b.step(120))
+        self.assertEqual(s.score()['gallbladder_perforations'],1)
+        self.assertEqual(s.score()['active_drops'],0)
+        self.assertFalse(s.score()['verified_done'])
+
+    def test_thermal_injury(self):
+        b,s,o=self.open()
+        for _,d,_ in trace(b,'injury'): self.assertTrue(d)
+        z=s.score()
+        self.assertEqual(z['liver_bleed_events'],1)
+        self.assertGreater(z['heat_ticks'],0)
+        self.assertGreater(z['gallbladder_perforations'],0)
+        self.assertFalse(z['verified_done'])
+
+    def test_vessel_latches(self):
+        b,s,_=self.open()
+        for label,name in [('duct','common_duct'),('critical','artery')]:
+            if label=='critical':
+                b.reset()
+                s=CholeScorer(b)
+            for _ in trace(b,label): pass
+            a=s.score()
+            self.assertIn(name,a['critical_structure_injury'])
+            self.assertTrue(b.reset_required)
+            self.assertEqual(b.step().code,'reset_required')
+            self.assertEqual(b.apply_action(JawAction('psm1',.55)).code,'reset_required')
+            self.assertEqual(s.score()['tick'],a['tick'])
+
+    def test_slip_and_volume_barrier(self):
+        b,s,_=self.open()
+        for _,d,_ in trace(b,'slip'): self.assertTrue(d)
+        a=s.score()
+        self.assertEqual(a['contacts'][0],0)
+        self.assertGreater(a['min_det'],.2199)
+        self.assertGreater(a['limited_substeps'],0)
+        self.assertGreater(a['slip_events'],0)
+        self.assertEqual(b.apply_action(JawAction('psm2',0.)).code,'weak_grasp')
+
+    def test_tear_latches(self):
+        b,s,_=self.open()
+        rows=[]
+        for _ in trace(b,'tear'):rows.append(s.score())
+        self.assertGreater(max(t['yielded'] for t in rows[:-1]),5)
+        self.assertTrue(all(a['max_damage']<=b['max_damage'] for a,b in zip(rows,rows[1:])))
+        self.assertLess(rows[-1]['split_range'][1],.31)
+        self.assertGreater(s.score()['torn'],0)
+        self.assertGreater(s.score()['liver_bleed_events'],0)
+        self.assertTrue(b.reset_required)
+
+    def test_hook_guarded_release(self):
+        b,s,_=self.open()
+        checkpoints={}
+        for j,(_,d,_) in enumerate(trace(b,'release'),1):
+            self.assertTrue(d)
+            if j in (72,138,200,288): checkpoints[j]=s.score()
+        self.assertEqual(checkpoints[72]['cut'],0)
+        self.assertLess(checkpoints[138]['cut'],checkpoints[200]['cut'])
+        self.assertFalse(checkpoints[200]['verified_done'])
+        self.assertTrue(checkpoints[288]['released'])
+        self.assertFalse(checkpoints[288]['verified_done'])
+        self.assertTrue(s.score()['verified_done'])
+        lo,hi=s.score()['split_range']
+        self.assertGreater(hi-lo,.1)
+
+    def test_scissors_closure_only(self):
+        b,s,_=self.open('scissors')
+        n=0
+        for commands,d,_ in trace(b,'release'):
+            self.assertTrue(d)
+            z=s.score()
+            if z['cut']!=n:
+                self.assertTrue(any(isinstance(a,JawAction) and a.arm=='psm2' and a.opening_rad==0
+                                    for a in commands))
+            n=z['cut']
+        self.assertTrue(s.score()['verified_done'])
+
+    def test_blur_disarms(self):
+        k=Operator(True)
+        k.enable()
+        k.press('space')
+        k.release('space')
+        k.press('h')
+        self.assertIn('h',k.poll().events)
+        self.assertIn('h',k.poll().events)
+        k.blur()
+        self.assertTrue(k.poll().paused)
+        k.press('space')
+        self.assertNotIn('h',k.poll().events)
+
+    def test_trim_commands(self):
+        cfg=Settings('hook',480,1)
+        with CholeBackend(cfg) as b:
+            c=Console(b)
+            try:
+                def tap(k):
+                    c.tick(Input(frozenset(['shift']),(k,)))
+                    return c.motion.dock.decode(c.obs.joint_positions)[1]
+                self.assertAlmostEqual(tap('f')[0],.048)
+                self.assertAlmostEqual(tap('g')[0],.058)
+                self.assertAlmostEqual(tap('1')[2],.048)
+                self.assertAlmostEqual(tap('3')[2],.058)
+                self.assertFalse(c.motion.returning)
+                self.assertEqual(c.score['gallbladder_perforations'],0)
+                for _ in range(6):tap('f')
+                self.assertEqual(c.score['gallbladder_perforations'],1)
+            finally:c.close()
+
+    def test_web_and_streams(self):
+        cfg=Settings('hook',480,1,True,34)
+        b=CholeBackend(cfg)
+        self.addCleanup(b.close)
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as dest:
+            c=Console(b,dest)
+            try:
+                with workstation(cfg,Event()) as web:
+                    web.keys.enable()
+                    web.update(c.display(),paused=True)
+                    html=urlopen(web.url).read().decode()
+                    self.assertIn('胆囊床剥离',html)
+                    self.assertIn('Shift + F / G',html)
+                    self.assertIn('Shift + 1 / 3',html)
+                    def send(code,event='down',token=web.token):
+                        data=json.dumps(dict(code=code,type=event)).encode()
+                        request=Request(web.url+'api/key',data,headers={'X-Davinci-Token':token})
+                        with urlopen(request) as r: return r.read()
+                    with self.assertRaises(HTTPError): send('Space',token='bad')
+                    send('Space')
+                    initial=c.obs
+                    for code in ('KeyR','KeyL','KeyH','Digit2','ArrowUp','Digit5','Tab','KeyI','KeyF','KeyH'):
+                        send(code)
+                        c.tick(web.keys.poll())
+                        send(code,'up')
+                        web.update(c.display())
+                    self.assertEqual(c.last.code,'weak_grasp')
+                    self.assertEqual(json.load(urlopen(web.url+'api/state'))['chole']['tick'],10)
+                    send('ShiftLeft')
+                    send('KeyF')
+                    adjust=web.keys.poll()
+                    self.assertIn('shift',adjust.held)
+                    self.assertIn('f',adjust.events)
+                    send('KeyF','up')
+                    send('ShiftLeft','up')
+                    self.assertEqual(urlopen(web.url+'api/frame').read()[:2],b'\xff\xd8')
+            finally: c.close()
+            ep=c.saved[-1]
+            self.assertEqual(metadata(ep)['steps'],10)
+            self.assertEqual(metadata(ep)['camera']['fov_deg'],34)
+            self.assertEqual(metadata(ep)['scene_version'],'M5')
+            with np.load(ep/'episode.npz') as z:
+                self.assertEqual(z['eval_bed_indent_mm'].shape,(10,))
+                self.assertEqual(z['eval_leaf_hits'].shape,(10,4))
+                self.assertEqual(z['eval_film_mm3'].shape,(10,2))
+            original=ZipFile.open
+            def checked(z,name,*args,**kw):
+                if str(name).startswith('eval_'): raise AssertionError(name)
+                return original(z,name,*args,**kw)
+            with patch.object(ZipFile,'open',checked):
+                frames=list(training(ep))
+            np.testing.assert_array_equal(frames[0]['obs_rgb'],initial.rgb)
+            self.assertEqual(frames[2]['action'][-2],1)
+            self.assertEqual(len(frames),10)
+            self.assertFalse(frames[-1]['action_applied'][1])
+            with h5py.File(export(ep,Path(dest)/'episode.h5')) as h, np.load(ep/'episode.npz') as z:
+                self.assertEqual(set(h.keys()),set(z.files))
+                for key in z.files:
+                    actual=h[key][:]
+                    if actual.dtype.kind=='S': actual=actual.astype('U64')
+                    np.testing.assert_array_equal(actual,z[key])
+            replay(ep,Path(dest)/'replay.mp4')
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)

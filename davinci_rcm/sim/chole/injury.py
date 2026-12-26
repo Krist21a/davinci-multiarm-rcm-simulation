@@ -1,0 +1,151 @@
+"""Surface-wetting leak sources with a material-space runoff path."""
+import numpy as np
+from .tissue import field,NU,NV
+from .vessels import SIZE,paint,vessel_contact
+
+# Eight-direction downhill travel on the deformed wall. Stop at a hanging
+# lip, or before the path wraps underneath the organ and out of view.
+def path_on_wall(body,start):
+    offsets=np.array([(x,y) for x in (-1,0,1) for y in (-1,0,1) if x or y])
+    path=[int(start)]
+    length=0.
+    for _ in range(15):
+        i=path[-1]
+        row,col=divmod(i,NV)
+        if row==0 or row==NU-1:break
+        nearest=(row+offsets[:,0])*NV+(col+offsets[:,1])%(NV-1)
+        step=body.skin[nearest]-body.skin[i]
+        ds=np.linalg.norm(step,axis=1)
+        gain=(-step[:,2]-.316*step[:,1])/np.maximum(.09,ds)
+        j=int(gain.argmax())
+        if gain[j]<.14 or length+ds[j]>3.25:break
+        length+=ds[j]
+        path.append(int(nearest[j]))
+        if body.normals[path[-1],2]<-.46:break
+    return path
+
+
+class Damage:
+    def __init__(self):
+        self.atlas=np.zeros((SIZE,SIZE,4),'u1')
+        self.wall=np.zeros_like(self.atlas)
+        self.blood=self.bile=self.heat=0
+        self.injury=set()
+        self.sources=[]
+        self.buds=[]
+        self.paths={}
+        self.smoke=[]
+        self.exposure=0.
+        self.touching=[False,False]
+        self.wall_quiet=0
+        self.rng=np.random.default_rng(722)
+        self.scorched=np.zeros(0,bool)
+        self.active=False
+
+    def add(self,kind,point,index=None):
+        self.sources.append((kind,point.copy(),index,0,0))
+        if kind==1: self.blood+=1
+        if kind==2: self.bile+=1
+
+    def update(self,body,tip,previous,mode,new,tears,parts,crush=None):
+        self.active=False
+        if not len(self.scorched): self.scorched=np.zeros(body.nf,bool)
+        for name,point in vessel_contact(parts):
+            if name not in self.injury:
+                self.injury.add(name)
+                if name=='artery': self.add(3,point)
+        if len(tears):
+            self.add(1,body.attachment[tears[0]])
+        # A continuous dwell is one event. A second strike after withdrawal
+        # starts a new source. Contact comes from the moving wall triangle test.
+        gap=tip[2]-field(tip[0],tip[1])
+        deep=bool(gap<(-1.95 if mode==0 else .12))
+        hit=(body.impact<NU*NV and (mode!=0 or body.wall_depth>.65)) or crush is not None
+        if mode==0 and body.wall_depth>.92 and body.counts[1]:
+            hit=True
+            if body.impact>=NU*NV:
+                body.impact=int(np.argmin(np.linalg.norm(body.skin-tip,axis=1)))
+        if deep and not self.touching[0]:
+            point=tip.copy()
+            point[2]-=gap
+            self.add(1,point)
+        if hit and not self.touching[1] and self.wall_quiet==0:
+            j=crush if crush is not None else body.impact
+            self.add(2,body.skin[j],j)
+        self.wall_quiet=14 if hit else max(0,self.wall_quiet-1)
+        self.touching=[deep,hit]
+        if mode==1 and (deep or hit or len(new)):
+            self.heat+=1
+            self.active=True
+            self.smoke.append([tip.copy(),0])
+            if deep: paint(self.atlas,.5+tip[0]/96.,.5+tip[1]/96.,2,9)
+            if hit:
+                j=body.impact if crush is None else crush
+                paint(self.wall,(j//NV)/(NU-1),(j%NV)/(NV-1),2,12)
+            if len(new):
+                # Char the small cut fringe only at its actual attachments.
+                self.scorched[new]=True
+        self.smoke=[[p,age+1] for p,age in self.smoke if age<28][-28:]
+        nxt=[]
+        self.buds=[]
+        for kind,point,index,age,pending in self.sources:
+            n=8 if kind==3 else 3
+            point=body.skin[index] if index is not None else point
+            if age<(105 if kind!=2 else 49):
+                vel=self.rng.normal(0.,.046 if kind==3 else .022,(n,3))
+                vel+=np.array([.18,-.25,1.88] if kind==3 else [.025*np.sin(age*.22),-.115,.125])
+                if kind==2:
+                    # Retain one packet on the moving wall. Shed the rest
+                    # intermittently, with the local outward velocity.
+                    if age==0:self.paths[index]=path_on_wall(body,index)
+                    track=self.paths[index]
+                    tip_id=track[min(len(track)-1,int(age*1.45))]
+                    body.coat(tip_id)
+                    point=body.skin[tip_id]
+                    direction=body.normals[tip_id]
+                    paint(self.wall,(tip_id//NV)/(NU-1),(tip_id%NV)/(NV-1),1,3)
+                    pending+=2
+                    # A meniscus stays attached until its simulated weight
+                    # exceeds adhesion, then breaks into a short cluster.
+                    limit=(12 if age<9 else 17)+int(4.55*np.sin(.52*age)+1.9*direction[2])
+                    if pending>=limit or age==48:
+                        # One cohesive head and a faster satellite at the lip.
+                        drift=np.linspace(0.,1.,pending)
+                        neck=drift**(2.+1.3*np.sin(.41*age))
+                        vel=self.rng.normal(0.,.011,(pending,3))
+                        vel+=direction*(.115+.058*np.cos(.61*age))
+                        vel[:,0]+=.071*np.sin(.28*age)+.048*neck
+                        vel[:,1]-=.123+.079*np.cos(.42*age)+.075*neck
+                        vel[:,2]+=.051-(.27+.21*np.sin(age*.877))*neck
+                        start=point+.34*direction+np.outer(neck,[.04,-.25,-.88])
+                        body.emit(start,kind,vel)
+                        pending=0
+                    if pending:
+                        self.buds.append((point+.23*direction,pending))
+                else:
+                    body.emit(point,kind,vel)
+                if kind==3 and age==0:
+                    # The shield latches this same tick. Represent the initial
+                    # burst within this frame, without advancing after lockout.
+                    for length in (.5,1.,1.5):
+                        body.emit(point+length*vel[0],kind,vel[:2])
+                if kind!=2: self.exposure+=(.07 if kind==3 else .012)
+            radius=6+int(min(18.,2*np.sqrt(age)))
+            if index is not None:
+                u,v=(index//NV)/(NU-1),(index%NV)/(NV-1)
+                paint(self.wall,u,v,1,min(5,radius))
+            else:
+                paint(self.atlas,.5+point[0]/96.,.5+point[1]/96.,0,min(14,radius))
+            if age<112: nxt.append((kind,point,index,age+1,pending))
+        self.sources=nxt
+        ids=np.flatnonzero(body.drops[:,3]>0)
+        if not len(ids): return
+        xy=body.drops[ids,:3]
+        from .atlas_shape import sample
+        x,y=xy[:,:2].T
+        base=sample(body.data['height'],160+2*x,160+2*y)
+        delta=sample(body.floor_map[:,:,0],80+2*x,80+2*y)
+        on_bed=xy[:,2]<base+delta+.21
+        for j in ids[on_bed][::9]:
+            x,y,z,_=body.drops[j]
+            paint(self.atlas,.5+x/96.,.5+y/96.,int(body.speed[j,3]==2),5)

@@ -1,0 +1,132 @@
+#version 330
+in vec3 in_pos;
+in vec3 in_n;
+in vec2 in_uv;
+in vec4 in_mat;
+uniform mat4 parts[16],viewproj,sun;
+uniform sampler2D wall_pos,wall_n,strands;
+uniform sampler2D bed_state,wall_state,fracture;
+uniform float lift;
+out float compressed;
+out vec3 tether;
+out vec3 toolCoord;
+vec2 bed(vec2 xy){
+    return textureLod(bed_state,.5+xy.yx*(2./161.),0.).rg;
+}
+out vec3 pos,n0;
+out vec4 shadow,mat;
+out vec2 uv;
+void main(){
+    int id=int(in_mat.x+.5);
+    pos=in_pos;
+    mat=in_mat;
+    uv=in_uv;
+    n0=in_n;
+    compressed=0.;
+    toolCoord=in_pos;
+    tether=vec3(0.);
+    if(id==0||id==7){
+        vec2 state=bed(pos.xy);
+        pos.z+=state.r;
+        vec2 sx=vec2(.5,0.);
+        vec2 slope=vec2(bed(pos.xy+sx).r-bed(pos.xy-sx).r,bed(pos.xy+sx.yx).r-bed(pos.xy-sx.yx).r);
+        n0=normalize(n0-vec3(slope*n0.z,0.));
+        compressed=state.g;
+    }else if(id==1){
+        ivec2 q=ivec2(in_uv.yx*vec2(158.,224.)+.5);
+        pos=texelFetch(wall_pos,q,0).xyz;
+        n0=texelFetch(wall_n,q,0).xyz;
+        compressed=texelFetch(wall_state,q,0).x;
+    }else if(id>=10&&id!=13){
+        mat4 tr=parts[int(in_mat.z+.5)];
+        pos=(tr*vec4(pos,1.)).xyz;
+        n0=mat3(tr)*n0;
+    }else if((id==8||id==9)&&in_mat.z>=2.){
+        int ix=int(in_mat.z-1.5);
+        vec4 data=texelFetch(strands,ivec2(ix,0),0);
+        float folded=abs(data.w), t=uv.y;
+        bool upper=t>0.5;
+        float d=upper?1.-t:t;
+        float rand=fract(17.17*in_n.x);
+        vec4 crack=texelFetch(fracture,ivec2(ix,0),0);
+        float at=crack.x<0.?.5:crack.x;
+        float material=crack.w;
+        if(id==8){
+            // A lamina varies across a tract, not independently per vertex.
+            float row=float(ix%8);
+            material=.53+.26*sin(28.*uv.x+row*.91)+.12*cos(83.*uv.x+row);
+            rand=.39+.26*cos(87.4*uv.x+row)+.17*sin(109.*uv.x-1.63*row);
+        }
+        float fatigue=crack.y;
+        float tension=smoothstep(.04,.53,crack.z);
+        if(id==8){
+            int other=int(in_mat.y-1.5);
+            float neighbour=abs(texelFetch(strands,ivec2(other,0),0).w);
+            if((neighbour>0.)!=(folded>0.)){
+                gl_Position=vec4(2.,2.,2.,1.);
+                return;
+            }
+            mat.y=.91;
+        }
+        float stump=clamp(.28+.17*material+.22*rand+.063*sin(41.*uv.x),.085,.66);
+        float recoil=1.-pow(1.-folded,2.);
+        float local=2.*d*(upper?1.-at:at)*mix(1.,stump,recoil);
+        float u=upper?1.-local:local;
+        tether=vec3(pos.xy,upper&&folded>0.?1.:u);
+        mat.w*=1.-.36*fatigue;
+        pos.z+=bed(pos.xy).r;
+        vec3 span=data.xyz-pos;
+        float bow=sin(3.14159265*u);
+        float wave=sin(40.*uv.x+1.7*u);
+        vec3 wiggle=vec3(.20*wave+.064*sin(106.*uv.x-3.*u),.12*wave,.19+.15*cos(47.*uv.x+u));
+        float lateral=sin(19.*uv.x+2.*u+sin(17.*uv.x))+.64*sin(59.*uv.x-2.*u);
+        float slack=(1.-.84*tension)*(1.-folded);
+        // Narrow collagen fans twist into common insertions. The two half
+        // spans stop sharing a path once their attachment fails.
+        float sector=uv.x*12.+.37*sin(26.*uv.x)+.19*material;
+        float fan=sin(6.283*sector+1.2*u+1.74*material);
+        float neck=sin(3.141593*u);
+        float split=.67*fan+.46*sin(22.*uv.x+8.*u+2.*material);
+        float curlPhase=18.*uv.x+6.*material;
+        float spanWidth=clamp(length(span)*.067,.31,1.42);
+        vec3 mid=pos+u*span+bow*slack*(wiggle+vec3(.74*lateral,.36*wave,.38*sin(28.*uv.x+u)));
+        float curl=2.*d*folded;
+        mid+=curl*curl*vec3(.48*sin(11.*d+7.*material+rand),.36*cos(7.*d+3.*rand),-.62*rand);
+        float tangle=sin(3.14159265*u);
+        vec3 shear=vec3(.52*sin(4.77*material+6.8*u+in_n.x),
+                        .28*cos(8.8*u+material*5.),.24*sin(8.*u+in_n.x));
+        mid+=tangle*(1.-.88*tension)*shear*(1.-folded);
+        mid+=neck*spanWidth*(.84-.65*tension)*(1.-folded)*
+                vec3(1.62*split,.73*fan+.29*sin(8.*u+curlPhase),.91*cos(curlPhase+5.*u));
+        mid+=curl*vec3(.74*material,.66*sin(9.*d+curlPhase),-.53*rand);
+        mid+=folded*d*vec3(.46*wave,.68*sin(9.*d+uv.x*45.),.51*cos(7.*d+uv.x*46.));
+        if(id==9) {
+            mid+=bow*(.11+.89*slack)*vec3(1.12*in_n.x+.23*sin(7.*u+in_n.x),.78*in_n.x,.81*(rand-.34));
+            float width=(.68+.44*sin(9.*u+curlPhase)+.69*(1.-neck))*(1.-.82*curl);
+            mid+=in_n.z*(1.-.31*tension)*width*vec3(1.,.19*wave,.17);
+            n0=normalize(vec3(0.,-span.z,span.y)+vec3(.16*wave,0.,0.));
+        }else{
+            mid+=bow*slack*vec3(.14*sin(21.*uv.x),-.11,.28+.35*sin(38.*uv.x+u));
+            n0=normalize(vec3(.32*wave,-span.z,span.y)+
+                         vec3(3.4*fan,1.6*split,2.8*cos(8.*u+curlPhase)));
+        }
+        pos=mid;
+        mat.z=in_n.x;
+        mat.w*=mix(.57,1.06,smoothstep(7.,16.,length(span)))*(.89+.25*material);
+        mat.w*=1.-.76*curl;
+        float group=.54+.46*cos(104.*uv.x+3.*sin(29.*uv.x)+3.3*material+4.*u);
+        mat.w*=id==8?.56+.97*group:.19+.91*group*group;
+        mat.w*=1.-.24*tension;
+        if(id==8)mat.w*=1.-smoothstep(.31,.90,fract(2.7*material+rand))*.54;
+        if(data.w>0. && d>.29+.13*rand)mat.z=-3.-d*folded;
+        compressed=folded;
+        uv=vec2(in_uv.x*.91+in_n.x*(id==8?.001:.017),u*.61+.096*material);
+    }
+    shadow=sun*vec4(pos,1.);
+#ifdef SHADOW
+    gl_Position=shadow;
+#else
+    gl_Position=viewproj*vec4(pos,1.);
+#endif
+    gl_Position.z+=lift*.00000001;
+}

@@ -1,0 +1,223 @@
+"""Operator path. The planner only consumes keys and simulated encoders."""
+from pathlib import Path
+from time import perf_counter
+from types import SimpleNamespace
+import numpy as np
+from davinci_rcm.safety import Action, JawAction, SafetyDecision, control_context
+from davinci_rcm.teleop.controls import axes
+from davinci_rcm.teleop.schema import GOALS, ARMS
+from .backend import CholeScorer
+from .robot import Dock, HOME, FOV
+from .capture import Recorder
+from .records import NAMES
+from .trace import dispatch
+
+
+class Motion:
+    def __init__(self,kit,fov=FOV):
+        self.fov=fov
+        self.dock=Dock(kit)
+        self.kit=kit
+        self.goal='off'
+        self.follow='fixed'
+        self.wrist=False
+        self.remaining=0
+        self.returning=False
+
+    def project(self,q,size):
+        w,h=size
+        cam=self.dock.fk(3,q[3])
+        out={}
+        for i,a in enumerate(ARMS[:3]):
+            x,y,z=cam.to_local(self.dock.fk(i,q[i]).tip)
+            f=.5*w/np.tan(np.deg2rad(.5*self.fov))
+            if z>0.: out[a]=(w*.5+x*f/z,h*.5+y*f/z)
+        return out
+
+    def plan(self,cmd,obs):
+        d=self.dock
+        q,jaw=d.decode(obs.joint_positions)
+        keys=cmd.held
+        fine='shift' in keys
+        left_step=fine and bool({'f','g'}.intersection(cmd.events))
+        right_step=fine and bool({'1','3'}.intersection(cmd.events))
+        for key in cmd.events:
+            if key=='tab': self.wrist=not self.wrist
+            if key in ('0','1','2','3'):
+                self.goal=GOALS[int(key)]
+                self.remaining=32 if key=='2' else 0
+            if key in ('4','5','6'): self.follow={'4':'hands','5':'cut','6':'home'}[key]
+            if key=='g' and not fine: self.returning=not self.returning
+        if left_step:self.returning=False
+        if right_step:
+            self.remaining=0
+            self.goal='off'
+        vector=np.zeros(len(NAMES))
+        vector[-1]=GOALS.index(self.goal)
+        out=[]
+        cam=d.fk(3,q[3])
+        gain=.25 if 'shift' in keys else 1.
+        def grip(i,value):
+            vector[7*i+6]=value-jaw[i]
+            out.append(JawAction(ARMS[i],float(value)))
+        def trim(i,close,open_):
+            direction=int(open_ in cmd.events)-int(close in cmd.events)
+            if direction:
+                # Fine adjustments operate on commanded aperture, never on
+                # simulated damage, tissue coordinates or estimated pressure.
+                step=.01 if jaw[i]<.12 else .04
+                grip(i,float(np.clip(jaw[i]+direction*step,0.,.58)))
+        def move(i,delta):
+            vector[7*i:7*i+3]=delta*.001
+            target=d.enc_action(i,q[i],delta)
+            if target is None:
+                self.returning=False
+                return False
+            out.append(Action(ARMS[i],target))
+            return True
+        blocked=False
+        for i in (0,1):
+            v=axes(keys,('ad','sw','qe') if i==0 else ('jl','ki','uo'))
+            if i==0 and left_step:
+                trim(0,'f','g')
+                continue
+            if i==0 and 'f' in cmd.events:
+                grip(0,.58 if jaw[0]<=.105 else .058)
+                self.returning=False
+                continue
+            if i==1 and self.kit=='scissors' and 'h' in cmd.events:
+                grip(1,.56 if jaw[1]<.1 else 0.)
+                continue
+            if np.any(v) or (i==0 and (keys&{'r','t'})):
+                if i==0: self.returning=False
+                if self.wrist and v.any():
+                    inc=v[[2,1,0]]*gain*np.deg2rad(.38 if i==0 else 1.3)
+                    target=q[i].copy()
+                    target[3:]+=inc
+                    vector[7*i+3:7*i+6]=inc
+                    out.append(Action(ARMS[i],tuple(target)))
+                else:
+                    if i==0 and keys&{'r','t'}:
+                        delta=np.array([-.046,.075,.062])*(int('r' in keys)-int('t' in keys))
+                    else:
+                        delta=cam.basis@(v*[1,-1,1])*(.109 if i==0 and jaw[0]<=.105 else .32)
+                    if not move(i,gain*delta): blocked=True
+            elif i==0 and self.returning:
+                delta=HOME[0]-d.fk(0,q[0]).tip
+                length=np.linalg.norm(delta)
+                if length<.05 or jaw[0]<=.105: self.returning=False
+                else: blocked|=not move(0,delta*min(1.,.32/length))
+        if self.kit=='hook' and 'h' in cmd.events and not blocked:
+            out.append(JawAction('psm2',0.))
+            vector[-2]=1
+        if right_step:
+            trim(2,'1','3')
+        elif self.goal=='release' and jaw[2]<=.105:
+            grip(2,.58)
+        elif self.goal in ('grip','auto'):
+            if jaw[2]>.105:
+                grip(2,.058)
+            elif self.remaining>0:
+                self.remaining-=1
+                blocked|=not move(2,np.array([.015,.035,.05625]))
+        pan=axes(keys,(('left','right'),('up','down')))
+        if pan.any(): self.follow='fixed'
+        elif self.follow=='home':
+            pan=np.clip(-q[3][:2]/.19,-1,1)
+            if np.linalg.norm(pan)<.02: self.follow='fixed'
+        elif self.follow in ('hands','cut'):
+            aim=d.fk(1,q[1]).tip
+            if self.follow=='hands': aim=(aim+d.fk(0,q[0]).tip)*.5
+            rel=cam.to_local(aim)
+            if np.linalg.norm(rel[:2])>1.1: pan=np.clip(rel[:2]*.34,-1,1)
+        if pan.any():
+            target=q[3].copy()
+            target[:2]=np.clip(q[3][:2]+pan*.19,-6,6)
+            vector[21:23]=target[:2]-q[3][:2]
+            out.append(Action('ecm',tuple(target)))
+        return out,vector,blocked
+
+
+class Console:
+    def __init__(self,backend,record=None,depth=True):
+        self.backend=backend
+        self.root=Path(record) if record else Path('recordings')
+        self.recording=bool(record)
+        self.depth=depth
+        self.saved=[]
+        self.recorder=None
+        self.reset()
+
+    def close(self):
+        if self.recorder:
+            path=self.recorder.close()
+            if path:
+                print(f'Saved {path}',flush=True)
+                self.saved.append(path)
+
+    def reset(self):
+        self.close()
+        self.obs=self.backend.reset()
+        self.motion=Motion(self.backend.settings.kit,self.backend.settings.fov_deg)
+        self.scorer=CholeScorer(self.backend)
+        self.score=self.scorer.score()
+        self.recorder=Recorder(self.root,self.backend,depth=self.depth)
+        self.recorder.recording=self.recording
+        self.last=SafetyDecision(True,'ready','ok')
+        self.fault=False
+        self.applied=[False]*4
+        self.history=[]
+        self.events=[]
+
+    def tick(self,cmd):
+        if cmd.reset:
+            self.reset()
+            return
+        if 'f9' in cmd.events:
+            self.recording=self.recorder.toggle()
+        if self.fault or cmd.paused:
+            self.recorder.break_segment()
+            return
+        before=self.obs
+        now=perf_counter()
+        with control_context():
+            cmds,vector,blocked=self.motion.plan(cmd,before)
+        self.last,self.applied=dispatch(self.backend,cmds)
+        if blocked and self.last.allowed:
+            self.last=SafetyDecision(False,'IK outside virtual workspace','unreachable')
+        self.fault=self.backend.reset_required
+        self.obs=self.backend.observe()
+        self.score=s=self.scorer.score()
+        self.history=(self.history+[float(s['median_strain'])])[-60:]
+        if cmds or not self.last.allowed:
+            self.events=(self.events+[dict(step=s['tick'],arms=list(dict.fromkeys(a.arm for a in cmds)),
+                code=self.last.code,reason=self.last.reason,allowed=self.last.allowed,
+                rolled_back=self.last.rolled_back)])[-8:]
+        self.recorder.append(before,vector,self.last,s,self.applied,now)
+
+    def display(self):
+        s,m=self.score,self.motion
+        with control_context():
+            q,jaw=m.dock.decode(self.obs.joint_positions)
+            marks=m.project(q,self.backend.settings.size)
+        arms=[]
+        for i,a in enumerate(ARMS):
+            lo,hi=m.dock.limits[i][2]
+            fixed=i==3 or (i==1 and m.kit=='hook')
+            arms.append(dict(arm=a,model='RGB-D' if i==3 else '420'+m.dock.codes[i],
+                             depth_mm=q[i][2]*1000,depth_ratio=(q[i][2]-lo)/(hi-lo),
+                             jaw_ratio=None if fixed else jaw[i]/m.dock.rig.jaw_limit(a),
+                             jaw_deg=None if fixed else np.rad2deg(jaw[i]),committed=self.applied[i]))
+        label=', '.join(s['critical_structure_injury'])
+        card=SimpleNamespace(cut_mm=31*s['dissection_ratio'],target_mm=31.,torn=s['torn'],
+            verified_done=s['verified_done'],median_strain=s['median_strain'],safety_vetoes=s['safety_vetoes'],
+            failure_reason=label or None)
+        return dict(rgb=self.obs.rgb,marks=marks,recording=self.recording,
+                    steps=self.recorder.steps,wrist=m.wrist,goal=m.goal,follow=m.follow,
+                    decision=self.last.code,decision_reason=label or self.last.reason,
+                    decision_allowed=self.last.allowed,decision_rolled_back=self.last.rolled_back,
+                    veto_count=s['safety_vetoes'],score=card,arms=arms,events=self.events.copy(),
+                    strain_history=self.history.copy(),fault=self.fault,saved=self.saved[-1] if self.saved else None,
+                    chole={k:s[k] for k in ('cut','total','dissection_ratio','liver_bleed_events',
+                        'gallbladder_perforations','critical_structure_injury','slip_events','released',
+                        'verified_done','heat_ticks','tick','contacts','bed_indent_mm','wall_samples','surface_indent_mm','leaf_hits','pole_depth_mm','yielded','film_mm3','wall_film_mm3')})

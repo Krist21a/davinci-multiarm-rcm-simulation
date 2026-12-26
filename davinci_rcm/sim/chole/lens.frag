@@ -1,0 +1,87 @@
+#version 330
+uniform sampler2D hdr, zbuf, surround;
+uniform float last_level;
+uniform vec2 size_px;
+uniform float focal, exposure, phase;
+uniform float distortion;
+in vec2 st;
+layout(location=0) out vec4 rgb;
+layout(location=1) out float z_m;
+
+float mm(vec2 uv){return 1900./(380.-375.*texture(zbuf,uv).r);}
+float lum(vec3 x){return dot(x,vec3(.27,.59,.14));}
+float rnd(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+vec3 filmic(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){
+    vec2 p=(st-.5)*vec2(2.,1.125);
+    float r2=dot(p,p);
+    vec2 at=.5+(st-.5)*(1.+distortion*(r2-1.34));
+    float z=mm(at);
+    z_m=z*.001;
+    vec2 px=1./size_px;
+    vec4 source=texture(hdr,at);
+    vec3 col=source.rgb;
+    float transmittance=smoothstep(.03,.95,source.a);
+    vec2 aberration=p*r2*px*.61;
+    col.r=mix(col.r,texture(hdr,at+aberration).r,.73);
+    col.b=mix(col.b,texture(hdr,at-aberration).b,.73);
+    vec3 a=texture(hdr,at+vec2(0.,1.)*px).rgb;
+    vec3 b=texture(hdr,at-vec2(0.,1.)*px).rgb;
+    vec3 c=texture(hdr,at+vec2(1.,0.)*px).rgb;
+    vec3 d=texture(hdr,at-vec2(1.,0.)*px).rgb;
+    vec3 soft=.25*(a+b+c+d);
+    float edges=abs(lum(soft-col))/(.054+lum(col));
+    col=mix(col,soft,.27+.27*smoothstep(.07,.52,edges));
+    float seed=rnd(gl_FragCoord.xy);
+    float shot=rnd(gl_FragCoord.xy+vec2(.613,1.37)*phase);
+    vec2 dir=vec2(cos(seed*6.28),sin(seed*6.28));
+    vec3 halo=vec3(0.);
+    vec3 diffuse=vec3(0.);
+    float mass=0.;
+    float occ=0.;
+    float scale=focal/max(z,1.);
+    float zFocus=140.;
+    float blur=clamp(.125*abs(z-zFocus)-.66,0.,4.1)*transmittance;
+    vec3 defocus=vec3(0.);
+    for(int i=0;i<16;i++){
+        float q=(float(i)+.6)/16.;
+        float radius=.19+q*q*9.;
+        vec2 samp=at+px*dir*radius*scale;
+        float dz=z-mm(samp);
+        float shadow=smoothstep(.09,1.41,(dz-.046)/radius);
+        occ+=shadow*(1.-smoothstep(.72,3.1,dz/(1.+radius)));
+        vec3 light=texture(hdr,at+px*dir*(2.+q*13.)*size_px.x/1280.).rgb;
+        float weight=exp(-.9*abs(dz)-.28*radius);
+        vec3 sampleRGB=texture(hdr,samp).rgb;
+        diffuse+=min(vec3(.89),sampleRGB)*weight;
+        mass+=weight;
+        halo+=max(light-.52,vec3(0.));
+        defocus+=texture(hdr,at+px*dir*sqrt(q)*(.15+.79*r2+blur)*size_px.x/1280.).rgb;
+        dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
+    }
+    col=mix(col,defocus/16.,clamp(.12+.38*r2+.24*blur,0.,.97));
+    // Lateral scattering is longer in red and stops at the depth boundary.
+    float isTissue=smoothstep(.004,.07,col.r-col.b*.86);
+    vec3 spread=(diffuse+col)/(mass+1.);
+    col+=vec3(.28,.115,.046)*isTissue*(spread-min(vec3(.89),col));
+    col*=exp(-vec3(1.36,1.96,2.16)*occ*transmittance/16.);
+    // Finite entrance pupil halo and low-amplitude red backscatter.
+    float meter=textureLod(surround,vec2(.5),last_level).a;
+    // Log average of the actual illuminated field, excluding tools and smoke.
+    float gain=clamp(exp2(.27*(-3.90-meter)),.78,1.24);
+    vec3 stray=textureLod(surround,at,3.6).rgb;
+    col+=.071*halo/16.+vec3(.0014,.00055,.00095);
+    col+=.015*stray;
+    col=mix(col,soft,.14+.06*r2);
+    col+=vec3(.029,.008,.003)*lum(col)*min(1.,occ*.17);
+    col*=gain*exposure*vec3(1.013,.970,1.018)*max(.124,1.-.328*r2-.181*r2*r2);
+    col*=.966+.027*dot(p,vec2(-.32,.86));
+    vec3 enc=pow(filmic(col),vec3(.454545));
+    enc+=.0062*(seed-.5)+(.007+.006*enc.g)*(shot-.5)+.004*(rnd(gl_FragCoord.yx)-.5);
+    // The sensor clips the core of a specular before the shoulder.
+    enc=mix(vec3(lum(enc)),enc,1.02);
+    enc+=.028*smoothstep(.59,1.32,lum(col));
+    enc+=vec3(.003,.001,.011)*(1.-smoothstep(.06,.38,enc.g));
+    enc=enc*.978+vec3(.011,.008,.009);
+    rgb=vec4(enc,1.);
+}

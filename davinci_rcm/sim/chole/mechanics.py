@@ -1,0 +1,250 @@
+"""Committed-tick contact, cohesive attachment and two-species surface flow."""
+from .kernels import wp,V,W,T,F,H,I,follow,bed,jaw_space
+from .tissue import NU,NV
+from .contact import LOCAL
+
+# One leaf identifier per sample. No force on missing cells of a fenestrated jaw.
+@wp.kernel
+def bite(p:V,axes:V,profiles:W,raw:V,leaf:I):
+    i=wp.tid()
+    q=p[i]
+    best=float(0.)
+    shift=wp.vec3(0.)
+    ident=int(0)
+    for k in range(4):
+        axis=axes[4*k+1]*float(2*(k%2)-1)
+        r=q-axes[4*k]
+        x=wp.dot(r,axis)
+        u=int(wp.floor(25.*(wp.dot(r,axes[4*k+2])-10.)+.5))
+        v=int(wp.floor(25.*(wp.dot(r,axes[4*k+3])+3.2)+.5))
+        if u>=0 and u<288 and v>=0 and v<161 and x>0.:
+            a=profiles[(k*288+u)*161+v]
+            if a[0]>-7. and x<a[1]+.36:
+                # Rounded tooth shoulders, including the boundaries of windows.
+                d=wp.clamp(x-a[0],0.,1.48)*a[2]*wp.clamp((a[1]+.36-x)*2.75,0.,1.)
+                if d>best:
+                    best=d
+                    ident=k+1
+                    shift=-axis*d
+    raw[i]=shift
+    leaf[i]=ident
+
+@wp.kernel
+def recover(p:V,raw:V,memory:V,blanch:F,out:V,depth:F):
+    i=wp.tid()
+    u=i/NV
+    v=i%NV
+    # Material space low-pass across the circumferential seam. The loaded
+    # tooth centre deforms more than the shoulders. A released fold relaxes.
+    a=u*NV+wp.where(v==0,NV-2,v-1)
+    b=u*NV+wp.where(v==NV-1,1,v+1)
+    c=wp.max(i-NV,v)
+    d=wp.min(i+NV,(NU-1)*NV+v)
+    z=raw[i]*.58+.105*(raw[a]+raw[b]+raw[c]+raw[d])
+    prev=memory[i]
+    t=wp.where(wp.dot(z,z)>wp.dot(prev,prev),.80,.26)
+    disp=wp.lerp(prev,z,t)
+    memory[i]=disp
+    depth[i]=wp.length(disp)
+    blanch[i]=wp.max(blanch[i],wp.min(1.,depth[i]*1.37))
+    out[i]=p[i]+disp
+
+@wp.func
+def hook_at(a:wp.vec3,b:wp.vec3,c:wp.vec3,d:wp.vec3):
+    u=b-a
+    v=d-c
+    e=a-c
+    uu=wp.dot(u,u)+1.e-10
+    uv=wp.dot(u,v)
+    vv=wp.dot(v,v)+1.e-10
+    ue=wp.dot(u,e)
+    ve=wp.dot(v,e)
+    s=wp.clamp((uv*ve-vv*ue)/wp.max(uu*vv-uv*uv,1.e-9),0.,1.)
+    t=wp.clamp((ve+uv*s)/vv,0.,1.)
+    s=wp.clamp((uv*t-ue)/uu,0.,1.)
+    return wp.where(wp.length(e+s*u-t*v)<1.06,s,-1.)
+
+@wp.func
+def blade_at(p:wp.vec3,q:wp.vec3,tool:V):
+    a=jaw_space(p,tool)
+    b=jaw_space(q,tool)
+    low=float(0.)
+    high=float(1.)
+    for k in range(6):
+        side=float(1-2*(k%2))
+        u=side*(a[1]-6.1)-4.58
+        v=side*(b[1]-6.1)-4.58
+        if k<2:
+            u=side*a[0]-.24-tool[6][1]*a[1]
+            v=side*b[0]-.24-tool[6][1]*b[1]
+        elif k<4:
+            u=side*(a[2]-.14*a[1])-.53
+            v=side*(b[2]-.14*b[1])-.53
+        if u>0. and v>0.:
+            return -1.
+        if u>0.:
+            low=wp.max(low,u/(u-v))
+        elif v>0.:
+            high=wp.min(high,u/(u-v))
+    return wp.where(high>=low,.5*(high+low),-1.)
+
+@wp.kernel
+def fracture_step(x:V,rest:V,ids:T,weights:W,top:V,base:V,lengths:F,status:I,
+                  tool:V,active:int,bonds:W,prior:I,fracture:W):
+    i=wp.tid()
+    p=top[i]+follow(x,rest,ids[i],weights[i])
+    u=base[i]-p
+    length=wp.max(wp.length(u),.001)
+    e=wp.max(length-lengths[i],0.)
+    if status[i]==0:
+        mat=bonds[i]
+        strain=e/lengths[i]
+        # Use only the last committed front. No concurrent reads of newly
+        # split neighbours, so CUDA scheduling cannot steer the crack.
+        edge=int(0)
+        if i>=8 and prior[i-8]!=0:
+            edge+=1
+        if i+8<status.shape[0] and prior[i+8]!=0:
+            edge+=1
+        if i%8>0 and prior[i-1]!=0:
+            edge+=1
+        if i%8<7 and prior[i+1]!=0:
+            edge+=1
+        ratio=strain*(1.+.045*float(edge))/mat[0]
+        soft=wp.max(fracture[i][1],wp.clamp((ratio-.57)/.43,0.,1.))
+        pos=float(-1.)
+        if ratio>=1.:
+            pos=mat[2]
+            status[i]=2
+        elif active==1 and tool[6][0]>.5:
+            if tool[6][0]<1.5:
+                pos=hook_at(base[i],p,tool[0],tool[1])
+            else:
+                pos=blade_at(base[i],p,tool)
+            if pos>=0.:
+                status[i]=1
+        fracture[i]=wp.vec4(pos,soft,strain,mat[3])
+
+@wp.kernel
+def links(x:V,rest:V,ids:T,weights:W,top:V,base:V,lengths:F,status:I,
+          delta:V,offset:int,bonds:W,fracture:W):
+    i=wp.tid()
+    force=wp.vec3(0.)
+    if status[i]==0:
+        u=base[i]-top[i]-follow(x,rest,ids[i],weights[i])
+        length=wp.max(wp.length(u),.001)
+        e=wp.max(length-lengths[i],0.)
+        force=(.000092*bonds[i][1]*(1.-.62*fracture[i][1])*e/length)*u
+    for j in range(4):
+        delta[offset+4*i+j]=weights[i][j]*force
+
+@wp.kernel
+def protect(x:V,tet:T,ref:F,delta:V,approach:I,step:int):
+    # Signed volume projection local to compressed elements. Shared vertices
+    # gather in deterministic order before the global admissibility check.
+    i=wp.tid()
+    t=tet[i]
+    a=x[t[0]]
+    b=x[t[1]]-a
+    c=x[t[2]]-a
+    d=x[t[3]]-a
+    six=6.*ref[i]
+    deficit=.345*six-wp.dot(b,wp.cross(c,d))
+    if deficit>0.:
+        wp.atomic_add(approach,step,1)
+        g1=wp.cross(c,d)
+        g2=wp.cross(d,b)
+        g3=wp.cross(b,c)
+        g0=-g1-g2-g3
+        scale=deficit/(1.e-10+wp.dot(g0,g0)+wp.dot(g1,g1)+wp.dot(g2,g2)+wp.dot(g3,g3))
+        delta[4*i]=scale*g0
+        delta[4*i+1]=scale*g1
+        delta[4*i+2]=scale*g2
+        delta[4*i+3]=scale*g3
+    else:
+        for j in range(4):
+            delta[4*i+j]=wp.vec3(0.)
+
+@wp.kernel
+def heal(x:V,offset:I,incident:I,degree:I,delta:V,approach:I,step:int):
+    i=wp.tid()
+    if approach[step]>0:
+        correction=wp.vec3(0.)
+        count=float(0.)
+        for j in range(offset[i],offset[i]+degree[i]):
+            d=delta[incident[j]]
+            if wp.dot(d,d)>0.:
+                correction+=d
+                count+=1.
+        x[i]+=correction/wp.max(1.,count)
+
+# One volume packet is transferred once, on impact. Integer counters make
+# co-located impacts deterministic. Surface state is depth in mm on .5 mm cells.
+Film=wp.array2d(dtype=wp.vec2)
+@wp.kernel
+def land(p:W,v:W,h:H,rain:I):
+    i=wp.tid()
+    a=p[i]
+    if a[3]>0.:
+        b=v[i]
+        u=.96*wp.vec3(b[0],b[1],b[2])+wp.vec3(.0,-.026,-.082)
+        q=wp.vec3(a[0],a[1],a[2])+u
+        life=a[3]-1.
+        if q[2]<=bed(q,h)+.12:
+            x=wp.clamp(int(80.5+2.*q[0]),0,LOCAL-1)
+            y=wp.clamp(int(80.5+2.*q[1]),0,LOCAL-1)
+            wp.atomic_add(rain,(x*LOCAL+y)*2+wp.where(b[3]==2.,1,0),1)
+            life=0.
+        p[i]=wp.vec4(q[0],q[1],q[2],life)
+        v[i]=wp.vec4(u[0],u[1],u[2],b[3])
+
+@wp.kernel
+def deposit(rain:I,f:Film):
+    i,j=wp.tid()
+    k=2*(i*LOCAL+j)
+    f[i,j]=f[i,j]+wp.vec2(.184*float(rain[k]),.238*float(rain[k+1]))
+    rain[k]=0
+    rain[k+1]=0
+
+@wp.func
+def flow(a:wp.vec2,s:float):
+    # At most 21 percent to one neighbour, with a thin adherent residue.
+    return wp.vec2(wp.min(.21,.146*s)*wp.max(0.,a[0]-.012),
+                   wp.min(.21,.239*s)*wp.max(0.,a[1]-.006))
+
+@wp.kernel
+def transport(f:Film,h:H,dst:Film):
+    i,j=wp.tid()
+    a=f[i,j]
+    da=wp.vec2(0.)
+    for k in range(4):
+        x=wp.clamp(i+wp.where(k<2,2*k-1,0),0,LOCAL-1)
+        y=wp.clamp(j+wp.where(k>1,2*k-5,0),0,LOCAL-1)
+        b=f[x,y]
+        s=(h[i+80,j+80]-h[x+80,y+80])+.158*float(j-y)+(a[0]+a[1])-(b[0]+b[1])
+        da+=flow(b,wp.max(-s,0.))-flow(a,wp.max(s,0.))+.016*(b-a)
+    dst[i,j]=a+da
+
+# Bile retained on the sac is transported on the moving, periodic skin.
+# Store volume per material cell. The area is estimated from rest triangles.
+@wp.func
+def potential(p:wp.vec3):
+    return p[2]+.316*p[1]
+
+@wp.kernel
+def runoff(src:F,area:F,p:V,dst:F):
+    i=wp.tid()
+    r=i/(NV-1)
+    v=i%(NV-1)
+    a=src[i]
+    p0=p[r*NV+v]
+    delta=float(0.)
+    for k in range(4):
+        u=wp.clamp(r+wp.where(k<2,2*k-1,0),0,NU-1)
+        w=(v+NV-1+wp.where(k>1,2*k-5,0))%(NV-1)
+        j=u*(NV-1)+w
+        b=src[j]
+        p1=p[u*NV+w]
+        s=(potential(p0)-potential(p1)+.72*(a/area[i]-b/area[j]))/wp.max(.21,wp.length(p1-p0))
+        delta+=.018*(b-a)+.208*(wp.clamp(-s,0.,1.)*b-wp.clamp(s,0.,1.)*a)
+    dst[i]=a+delta
