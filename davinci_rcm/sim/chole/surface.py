@@ -88,7 +88,14 @@ def link(p: wp.vec2, delta: float, pin: float):
     shear = wp.max(0.0, delta - 0.087 * pin)
     x = wp.max(p[0] - 0.018 * pin, 0.0)
     y = wp.max(p[1] - 0.009 * pin, 0.0)
-    return wp.vec2(x * wp.min(0.21, 0.175 * shear), y * wp.min(0.21, 0.27 * shear))
+    # Shear thinning and lubrication by a mixed film. Bound the per-edge
+    # flux so even four outgoing neighbours + diffusion cannot overdraw.
+    layer = x + y
+    mobile = layer / (layer + 0.056)
+    dilute = y / (layer + 0.012)
+    drive = shear * (0.38 + 0.82 * mobile)
+    blood = 0.089 + 0.116 * shear / (0.18 + shear) + 0.04 * dilute
+    return wp.vec2(x * wp.min(0.21, blood * drive), y * wp.min(0.21, 0.283 * drive))
 
 
 @wp.func

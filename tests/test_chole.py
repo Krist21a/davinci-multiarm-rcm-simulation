@@ -16,6 +16,69 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_finite_reserve_responds_to_aperture_compression_and_pressure(self):
+        from davinci_rcm.sim.chole.lumen import Lumen
+
+        site = 82 * NV + 40
+
+        def emitted(area, load=0.0):
+            chamber = Lumen(template())
+            for _ in range(7):
+                chamber.advance({site: area}, 0.0, [0.0, load], 0.0)
+            return chamber.capacity - chamber.left
+
+        self.assertEqual(emitted(0, 1.5), 0)
+        self.assertLess(emitted(0.9), emitted(3.0))
+        self.assertLess(emitted(3.0), emitted(3.0, 1.4))
+        self.assertGreater(emitted(0.045), 0)
+
+    def test_multi_outlet_budget_and_rest_determinants(self):
+        from davinci_rcm.sim.chole.lumen import Lumen, BILE
+
+        data = template()
+        start = data["B"].copy()
+        chamber = Lumen(data)
+        a, b = 82 * NV + 40, 114 * NV
+        sent = {a: 0, b: 0}
+        for _ in range(140):
+            packets = chamber.advance({a: 2.25, b: 0.75}, 0.0, [0.0, 0.0], 0.0)
+            for key, amount in packets.items():
+                sent[key] += amount
+            self.assertAlmostEqual(chamber.relaxed, BILE * sum(sent.values()), places=7)
+        self.assertEqual(sum(sent.values()), chamber.capacity)
+        self.assertAlmostEqual(sent[b], 0.25 * chamber.capacity, delta=1)
+        self.assertEqual(chamber.advance({a: 3.0}, -0.2, [1.2, 1.3], 1.0), {})
+        self.assertEqual((chamber.pressure, chamber.left, chamber.rate), (0, 0, 0))
+        np.testing.assert_array_equal(start, data["B"])
+        # Independent of the solver's internal reference-volume accumulator.
+        volumes = 1.0 / (6.0 * np.linalg.det(chamber.inverse))
+        initial = 1.0 / (6.0 * np.linalg.det(start.astype(float)))
+        self.assertGreater((volumes / initial).min(), 0.59)
+        self.assertLess(np.count_nonzero(volumes != initial), len(initial) // 2)
+        self.assertAlmostEqual(float(np.sum(initial - volumes)), chamber.capacity * BILE, delta=1e-4)
+
+    def test_oblique_links_open_local_slits_before_anchor_failure(self):
+        from davinci_rcm.sim.chole.membrane import crosslinks
+
+        fabric = crosslinks(template())
+        self.assertEqual(fabric.shape, ((BUNDLES - 1) * ROWS, 4))
+        np.testing.assert_array_equal(fabric, crosslinks(template()))
+        self.assertTrue((fabric[:, 2:] > 0).all())
+        sheet = Membrane()
+        mask = np.zeros(ROWS * BUNDLES, "i4")
+        cracks = np.zeros((len(mask), 4), "f4")
+        state = np.zeros(len(fabric))
+        state[sheet.ends[0, 18]] = -1
+        state[sheet.ends[1, 17]] = -3
+        sheet.advance(mask, cracks, state, fabric)
+        missing = (~sheet.faces).sum((2, 3, 4))
+        self.assertEqual(np.count_nonzero(missing), 2)
+        self.assertGreater(min(missing[0, 18], missing[1, 17]), 0)
+        self.assertLess(missing.max(), 12)
+        state.fill(0)
+        sheet.advance(mask, cracks, state, fabric)
+        self.assertEqual(sheet.removed, missing.sum())
+
     def test_wound_replaces_only_clipped_faces_and_merges_overlaps(self):
         from davinci_rcm.sim.chole.mesh import unit
         from davinci_rcm.sim.chole.wound import Wound, triangles
@@ -37,6 +100,8 @@ class CholeTests(unittest.TestCase):
         w.update(skin, normals, coat)
         self.assertGreater(w.area, first)
         self.assertLess(w.area, first * 2)
+        self.assertEqual(set(w.areas), {index, index + 2})
+        self.assertAlmostEqual(sum(w.areas.values()), w.area)
         self.assertEqual(len(w.contact), len(w.faces) - len(w.floor))
         self.assertFalse((w.band[w.contact[:, :3]] == 5).all(1).any())
 
@@ -69,6 +134,8 @@ class CholeTests(unittest.TestCase):
         normals = np.tile([0.0, 0.0, -1.0], (len(skin), 1))
         w.update(skin, normals, np.ones((len(skin), 4)))
         np.testing.assert_array_equal(w.level[::NV], w.level[NV - 1 :: NV])
+        np.testing.assert_array_equal(w.owner[::NV], w.owner[NV - 1 :: NV])
+        self.assertEqual(set(w.areas), {114 * NV})
         u, v = w.uv[w.source].T
         for band in range(1, 6):
             rows = []

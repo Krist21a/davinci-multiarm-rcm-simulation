@@ -630,6 +630,12 @@ void main(){
     float wetEdge=clamp(liquid*.86+smoothstep(.14,.59,length(liquidSlope)),0.,1.);
     spec+=wetEdge*(.068*sheen(nh,.31)+5.8*sheen(nh3,.034));
     spec+=contactLine*(.059*sheen(nh,.29)+1.9*sheen(nh2,.068));
+    if(wetEdge>.01){
+        // The extended emitter stretches along the local meniscus.
+        vec2 axis=liquidSlope/max(.02,length(liquidSlope));
+        float streak=abs(dot(axis,vec2(dot(n,cam_x),dot(n,cam_y))));
+        spec+=wetEdge*(.31+.92*streak)*sheen(nh2,.088+.071*streak);
+    }
     float breakup=smoothstep(.51,.77,coat.g+.26*pores+.22*(cells.r-.5));
     spec+=wet*breakup*(.21*sheen(nh,.125)+.061*sheen(nh,.24));
     vec3 incident=color*(diff*diff*.81+.038)+transmitted*.44;

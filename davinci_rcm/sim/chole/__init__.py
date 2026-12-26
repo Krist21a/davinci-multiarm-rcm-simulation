@@ -4,7 +4,7 @@ from pathlib import Path
 from davinci_rcm.paths import Assets
 
 DT = 1.0 / 30
-SCENE_VERSION = "M11"
+SCENE_VERSION = "M12"
 HERE = Path(__file__).resolve().parent
 
 

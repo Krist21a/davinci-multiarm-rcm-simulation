@@ -73,12 +73,17 @@ void main(){
         diffuse+=min(vec3(.89),sampleRGB)*weight;
         mass+=weight;
         // Reuse the near scatter taps for flare, with a much shorter tail.
-        halo+=clamp(sampleRGB-.43,0.,4.2)*exp(-.86*radius);
+        // The stop clips the radial part of an off-axis highlight. The
+        // tangential skirt persists a little farther across the sensor.
+        float axial=dot(p,dir);
+        halo+=clamp(sampleRGB-.43,0.,4.2)*exp(-(.79+.31*axial*axial)*radius);
         vec2 aperture=dir-.22*p*dot(p,dir);
         float shutter=fract(float(i)*.3+.035*seed);
-        vec2 ray=at+px*(aperture*sqrt(q)*width+sweep*(shutter-.25));
+        float scan=.13*(.5-at.y);
+        vec2 ray=at+px*(aperture*sqrt(q)*width+sweep*(shutter-.17+scan));
         float gap=mm(ray)-z;
         float keep=1.-.94*smoothstep(1.1,6.,abs(gap));
+        keep*=1.-moving*.33*(2.*shutter-1.)*(2.*shutter-1.);
         defocus+=texture(hdr,ray).rgb*keep;
         accepted+=keep;
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;

@@ -24,6 +24,8 @@ class Wound:
 
     def __init__(self):
         self.level = np.ones(NU * NV, "f4")
+        self.owner = np.full(NU * NV, -1, "i4")
+        self.areas = {}
         self.revision = 0
         self.area = 0.0
         self.rim_faces = 0
@@ -55,6 +57,9 @@ class Wound:
         new = np.minimum(self.level[idx], values[valid]).astype("f4")
         if np.array_equal(self.level[idx], new):
             return
+        changed = idx[new < self.level[idx]]
+        self.owner[changed] = i * NV + j % (NV - 1)
+        self.owner[NV - 1 :: NV] = self.owner[::NV]
         self.level[idx] = new
         self.level[NV - 1 :: NV] = self.level[::NV]
         self._clip()
@@ -66,7 +71,7 @@ class Wound:
         # Represent each point by its two material endpoints and fraction.
         # The same crossing is used on both sides of a shared edge.
         nodes, refs = {}, []
-        outer, boundary, floor = [], [], []
+        outer, boundary, floor, vents = [], [], [], []
 
         def node(a, b):
             if (a, b) not in nodes:
@@ -96,6 +101,9 @@ class Wound:
                 boundary.append((entry_edge, exit_edge))
             fan(outside, outer)
             fan(inside, floor)
+            # Assign each clipped polygon once, including overlaps. Its most
+            # interior material vertex determines the outlet on this face.
+            vents.extend([self.owner[face[self.level[face].argmin()]]] * (len(inside) - 2))
 
         self.a, self.b, t = zip(*refs)
         self.a, self.b = np.array(self.a), np.array(self.b)
@@ -114,6 +122,7 @@ class Wound:
             sides.extend(np.stack((v, u, x, v, x, y), -1).reshape(-1, 3))
         self.rim_faces = len(sides)
         self.floor = np.asarray(floor)
+        self.sites, self.region = np.unique(vents, return_inverse=True)
         self.faces = np.vstack([outer, sides, lower[self.floor]]).astype("u4")
         # The dark fluid behind the rim occludes the camera but cannot be cut.
         self.solid = len(outer) + len(sides)
@@ -139,7 +148,9 @@ class Wound:
     def update(self, skin, normals, coating):
         base = self.mix(skin)
         p, q, r = base[self.floor].transpose(1, 0, 2)
-        self.area = float(0.5 * np.linalg.norm(np.cross(q - p, r - p), axis=1).sum())
+        areas = 0.5 * np.linalg.norm(np.cross(q - p, r - p), axis=1)
+        self.areas = dict(zip(self.sites.tolist(), np.bincount(self.region, areas).tolist()))
+        self.area = sum(self.areas.values())
         n = unit(self.mix(normals))
         # Dual tangent basis gives the direction of decreasing material level.
         a = self.a

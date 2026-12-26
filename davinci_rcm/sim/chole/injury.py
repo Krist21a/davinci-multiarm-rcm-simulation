@@ -8,6 +8,7 @@ from .plate import Plate
 from .lens import ScopeResponse
 from .reaction import Reaction, Transfer
 from .atlas_shape import sample
+from .lumen import BILE
 
 
 # Eight-direction downhill travel on the deformed wall. Stop at a hanging
@@ -82,10 +83,52 @@ def bridges(body):
             continue
         # Shorter, younger ligaments have larger cross sections. During pinch
         # off the neck drains into the leading drop.
-        radius = (len(ids) * 0.0595 * 0.23873) ** (1.0 / 3.0)
+        radius = (len(ids) * BILE * 0.23873) ** (1.0 / 3.0)
         neck = radius * (0.93 - 0.069 * age) / np.sqrt(1.0 + 0.86 * length)
         result.append((base, head, length, float(neck)))
     return result
+
+
+class Lip:
+    """Attached fluid on one material outlet, charged by a shared reservoir."""
+
+    def __init__(self):
+        self.revision = -1
+        self.age = self.received = self.pending = 0
+
+    def advance(self, body, index, count, rng):
+        if self.revision != body.wound.revision:
+            path = path_on_wall(body, index)
+            self.path = [j for j in path if body.wound.level[j] >= 0]
+            if not self.path:
+                dist = np.linalg.norm(body.skin - body.skin[index], axis=1)
+                dist[body.wound.level < 0] = np.inf
+                self.path = [int(np.argmin(dist))]
+            self.revision = body.wound.revision
+        root = self.path[min(len(self.path) - 1, self.received // 3)]
+        point, axis = body.skin[root], body.normals[root]
+        # Wet the lip on first contact, then retain one packet in four.
+        film = (self.received + count + 3) // 4 - (self.received + 3) // 4
+        if film:
+            body.coat(root, film)
+        self.received += count
+        self.pending += count - film
+        self.age += 1
+        limit = 18 + int(3.3 * np.sin(0.41 * self.age) + 1.9 * axis[2] + 1.6 * axis[1])
+        if self.pending and (self.pending >= limit or not body.lumen.left):
+            # Less head shortens the jet. A narrow trailing satellite keeps
+            # the material anchor until the GPU neck constraint lets go.
+            age, n = self.age, self.pending
+            stretch = np.linspace(0.0, 1.0, n) ** (2.0 + 1.3 * np.sin(0.41 * age))
+            vel = rng.normal(0.0, 0.011, (n, 3))
+            vel += axis * (0.084 + 0.102 * body.lumen.pressure**0.5)
+            vel[:, 0] += 0.071 * np.sin(0.28 * age) + 0.048 * stretch
+            vel[:, 1] -= 0.123 + 0.079 * np.cos(0.42 * age) + 0.075 * stretch
+            vel[:, 2] += 0.051 - (0.27 + 0.21 * np.sin(age * 0.877)) * stretch
+            start = point + 0.34 * axis + np.outer(stretch, [0.04, -0.25, -0.88])
+            body.emit(start, 2, vel, anchor=root)
+            self.pending = 0
+        return root, point + 0.23 * axis
 
 
 class Damage:
@@ -97,7 +140,7 @@ class Damage:
         self.sources = []
         self.buds = []
         self.bridges = []
-        self.paths = {}
+        self.lips = {}
         self.membrane = Membrane()
         self.plate = Plate()
         self.reaction = Reaction()
@@ -111,16 +154,14 @@ class Damage:
         self.scorched = np.zeros(0, bool)
         self.active = False
 
-    def add(self, kind, point, index=None):
-        self.sources.append((kind, point.copy(), index, 0, 0))
+    def add(self, kind, point):
+        self.sources.append((kind, point.copy(), 0))
         if kind == 1:
             self.blood += 1
-        if kind == 2:
-            self.bile += 1
 
     def update(self, body, tip, previous, mode, new, tears, parts, crush=None):
         self.active = False
-        self.membrane.advance(body.mask, body.cracks)
+        self.membrane.advance(body.mask, body.cracks, body.lateral[:, 3], body.fabric)
         if not len(self.scorched):
             self.scorched = np.zeros(body.nf, bool)
         for name, point in vessel_contact(parts):
@@ -150,7 +191,7 @@ class Damage:
             self.add(1, point)
         if hit and not self.touching[1] and self.wall_quiet == 0:
             j = crush if crush is not None else body.impact
-            self.add(2, body.skin[j], j)
+            self.bile += 1
             body.wound.cut(body.skin, j, tip - previous, crush is not None)
             incision(self.wall, body.skin, j, tip - previous if crush is None else np.zeros(3))
         if body.wound.revision:
@@ -191,10 +232,22 @@ class Damage:
         self.smoke = plume
         nxt = []
         self.buds = []
-        for kind, point, index, age, pending in self.sources:
+        packets = body.drain()
+        for index in packets:
+            if index not in self.lips:
+                self.lips[index] = Lip()
+        for index, lip in self.lips.items():
+            if index not in packets and not lip.pending:
+                continue
+            root, bud = lip.advance(body, index, packets.get(index, 0), self.rng)
+            paint(self.wall, (root // NV) / (NU - 1), (root % NV) / (NV - 1), 1, 3)
+            if lip.pending:
+                self.buds.append((bud, lip.pending))
+        if body.sent[1]:
+            body.update_sheen()
+        for kind, point, age in self.sources:
             n = 8 if kind == 3 else 3
-            point = body.skin[index] if index is not None else point
-            if age < (105 if kind != 2 else 49):
+            if age < 105:
                 if kind == 1:
                     # Keep the emitter on the yielding surface after the
                     # instrument withdraws. Its UV pigment stays in place.
@@ -206,60 +259,17 @@ class Damage:
                 vel += np.array(
                     [0.18, -0.25, 1.88] if kind == 3 else [0.025 * np.sin(age * 0.22), -0.115, 0.125]
                 )
-                if kind == 2:
-                    # Retain one packet on the moving wall. Shed the rest
-                    # intermittently, with the local outward velocity.
-                    if age == 0:
-                        path = path_on_wall(body, index)
-                        # Begin wetting at intact tissue on the downhill lip.
-                        # A short path can end inside the hole on a steep wall.
-                        path = [j for j in path if body.wound.level[j] >= 0]
-                        if not path:
-                            dist = np.linalg.norm(body.skin - point, axis=1)
-                            dist[body.wound.level < 0] = np.inf
-                            path = [int(np.argmin(dist))]
-                        self.paths[index] = path
-                    track = self.paths[index]
-                    tip_id = track[min(len(track) - 1, int(age * 1.45))]
-                    body.coat(tip_id)
-                    point = body.skin[tip_id]
-                    direction = body.normals[tip_id]
-                    paint(self.wall, (tip_id // NV) / (NU - 1), (tip_id % NV) / (NV - 1), 1, 3)
-                    pending += 2
-                    # A meniscus stays attached until its simulated weight
-                    # exceeds adhesion, then breaks into a short cluster.
-                    limit = (12 if age < 9 else 17) + int(4.55 * np.sin(0.52 * age) + 1.9 * direction[2])
-                    if pending >= limit or age == 48:
-                        # One cohesive head and a faster satellite at the lip.
-                        drift = np.linspace(0.0, 1.0, pending)
-                        neck = drift ** (2.0 + 1.3 * np.sin(0.41 * age))
-                        vel = self.rng.normal(0.0, 0.011, (pending, 3))
-                        vel += direction * (0.115 + 0.058 * np.cos(0.61 * age))
-                        vel[:, 0] += 0.071 * np.sin(0.28 * age) + 0.048 * neck
-                        vel[:, 1] -= 0.123 + 0.079 * np.cos(0.42 * age) + 0.075 * neck
-                        vel[:, 2] += 0.051 - (0.27 + 0.21 * np.sin(age * 0.877)) * neck
-                        start = point + 0.34 * direction + np.outer(neck, [0.04, -0.25, -0.88])
-                        body.emit(start, kind, vel, anchor=tip_id)
-                        pending = 0
-                    if pending:
-                        self.buds.append((point + 0.23 * direction, pending))
-                else:
-                    body.emit(point, kind, vel)
+                body.emit(point, kind, vel)
                 if kind == 3 and age == 0:
                     # The shield latches this same tick. Represent the initial
                     # burst within this frame, without advancing after lockout.
                     for length in (0.5, 1.0, 1.5):
                         body.emit(point + length * vel[0], kind, vel[:2])
-                if kind != 2:
-                    self.exposure += 0.07 if kind == 3 else 0.012
+                self.exposure += 0.07 if kind == 3 else 0.012
             radius = 6 + int(min(18.0, 2 * np.sqrt(age)))
-            if index is not None:
-                u, v = (index // NV) / (NU - 1), (index % NV) / (NV - 1)
-                paint(self.wall, u, v, 1, min(5, radius))
-            else:
-                paint(self.atlas, 0.5 + point[0] / 96.0, 0.5 + point[1] / 96.0, 0, min(14, radius))
+            paint(self.atlas, 0.5 + point[0] / 96.0, 0.5 + point[1] / 96.0, 0, min(14, radius))
             if age < 112:
-                nxt.append((kind, point, index, age + 1, pending))
+                nxt.append((kind, point, age + 1))
         self.sources = nxt
         self.bridges = bridges(body)
         ids = np.flatnonzero(body.drops[:, 3] > 0)

@@ -15,6 +15,7 @@ from . import SCENE_VERSION
 from .backend import CholeBackend, CholeScorer, Settings
 from .camera import check_image
 from .follow import trace
+from .lumen import BILE
 from .robot import Dock
 from .trace import moves, dispatch
 
@@ -40,6 +41,8 @@ FIELDS = (
     "film_mm3",
     "wall_film_mm3",
     "emitted_packets",
+    "crosslink_failures",
+    "bridge_count",
     "meniscus_mm3",
     "bridge_length_mm",
     "airborne_mm3",
@@ -50,6 +53,10 @@ FIELDS = (
     "gallbladder_perforations",
     "aperture_mm2",
     "rim_faces",
+    "pressure_ratio",
+    "reservoir_mm3",
+    "discharge_mm3_s",
+    "rest_loss_mm3",
     "critical_structure_injury",
     "thermal_peak",
     "bed_conversion",
@@ -84,7 +91,17 @@ def tonality(rgb):
     )
 
 
-def measure(cfg, frames, out, prefix=""):
+def frame_stats(a):
+    return dict(
+        frames=len(a),
+        fps=round(float(1000 / a.mean()), 2),
+        mean_ms=round(float(a.mean()), 3),
+        p95_ms=round(float(np.percentile(a, 95)), 3),
+        over_33ms=int((a > 1000 / 30).sum()),
+    )
+
+
+def measure(cfg, frames, out, prefix="", scenario="release"):
     """Exclude construction, warm-up, file output and browser transport."""
     with CholeBackend(cfg) as backend:
         scorer = CholeScorer(backend)
@@ -95,40 +112,53 @@ def measure(cfg, frames, out, prefix=""):
             scorer.score()
         backend.reset()
         scorer = CholeScorer(backend)
-        inputs = iter(moves(Dock(cfg.kit)))
+        inputs = iter(moves(Dock(cfg.kit), scenario))
         elapsed = []
-        for _ in range(frames):
+        first = None
+        while frames is None or len(elapsed) < frames:
             start = perf_counter()
             with control_context():
-                actions = next(inputs)
+                actions = next(inputs, None)
+            if actions is None:
+                if frames is not None:
+                    raise RuntimeError("Trajectory ended before timing completed")
+                break
             decision, _ = dispatch(backend, actions)
             obs = backend.observe()
             result = scorer.score()
             elapsed.append(1000 * (perf_counter() - start))
             if not decision.allowed:
                 raise RuntimeError(decision.code)
+            if first is None and result["gallbladder_perforations"]:
+                first = len(elapsed) - 1
         check_image((obs.rgb, obs.depth_m))
         a = np.array(elapsed)
+        tag = cfg.kit if scenario == "release" else scenario
         np.savetxt(
-            out / f"{prefix}{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv",
+            out / f"{prefix}{tag}-{cfg.width}-ss{cfg.ss}.csv",
             a,
             header="frame_ms",
             comments="",
             fmt="%.6f",
         )
-        return dict(
+        row = dict(
             kit=cfg.kit,
             size=cfg.size,
             ss=cfg.ss,
-            frames=len(a),
             gpu=result["cuda"],
             gl=result["gl"],
-            fps=round(1000 / a.mean(), 2),
-            mean_ms=round(a.mean(), 3),
-            p95_ms=round(np.percentile(a, 95), 3),
-            over_33ms=int((a > 1000 / 30).sum()),
+            **frame_stats(a),
             cut=result["cut"],
         )
+        if scenario == "spill":
+            if first is None or not result["liver_bleed_events"]:
+                raise RuntimeError("Injury timing did not exercise bleeding and perforation")
+            row.update(
+                first_open_frame=first + 1,
+                first_open_ms=round(float(a[first]), 3),
+                from_opening=frame_stats(a[first:]),
+            )
+        return row
 
 
 @contextmanager
@@ -158,9 +188,13 @@ def capture(case, out, width, encode, prefix=""):
     path = out / f"{prefix}{name}.mp4" if encode else None
     images = {}
     balance = np.zeros(2)
+    reservoir_error = rest_error = 0.0
+    flow, cohorts = [], []
+    profile = {key: [] for key in ("aperture_mm2", "pressure_ratio", "reservoir_mm3")}
     lengths = []
     with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
         scorer = CholeScorer(backend)
+        reserve = scorer.score()["reservoir_mm3"]
         for number, (_, decision, _) in enumerate(trace(backend, scenario), 1):
             # Independent audit after control, including unsaved frames. The
             # attached bud is pending until its packets actually enter flight.
@@ -168,8 +202,16 @@ def capture(case, out, width, encode, prefix=""):
             lengths.append(state["bridge_length_mm"])
             fluid = np.add(state["film_mm3"], state["airborne_mm3"])
             fluid[1] += state["wall_film_mm3"]
-            emitted = np.multiply(state["emitted_packets"], (0.046, 0.0595))
+            emitted = np.multiply(state["emitted_packets"], (0.046, BILE))
             balance = np.maximum(balance, np.abs(fluid - emitted))
+            drained = reserve - state["reservoir_mm3"]
+            reservoir_error = max(reservoir_error, abs(drained - state["meniscus_mm3"] - fluid[1]))
+            rest_error = max(rest_error, abs(drained - state["rest_loss_mm3"]))
+            flow.append(state["discharge_mm3_s"])
+            cohorts.append(state["bridge_count"])
+            if scenario == "spill":
+                for key in profile:
+                    profile[key].append(round(float(state[key]), 6))
             if stream is not None or number in shots or not decision.allowed:
                 obs = backend.observe()
                 if stream is not None:
@@ -200,12 +242,27 @@ def capture(case, out, width, encode, prefix=""):
             decision=decision.code,
             reset_required=backend.reset_required,
             max_balance_error_mm3=balance.tolist(),
+            max_reservoir_error_mm3=reservoir_error,
+            max_rest_error_mm3=rest_error,
+            peak_discharge_mm3_s=max(flow),
+            first_discharge_frame=next((i for i, v in enumerate(flow, 1) if v), None),
+            last_discharge_frame=max((i for i, v in enumerate(flow, 1) if v), default=None),
+            peak_bridge_count=max(cohorts),
             bridge_intervals=int(np.count_nonzero(np.diff(np.sign([0.0] + lengths)) > 0.0)),
             peak_bridge_mm=max(lengths),
             peak_bridge_frame=int(np.argmax(lengths)) + 1 if max(lengths) > 0.0 else None,
             final={k: final[k] for k in FIELDS},
             images=images,
         )
+        if scenario == "spill":
+            # One sample per committed tick. Index zero corresponds to frame
+            # one, even when only selected RGB-D pairs were saved.
+            result["profile"] = dict(
+                **profile,
+                discharge_mm3_s=np.round(flow, 6).tolist(),
+                bridge_length_mm=np.round(lengths, 6).tolist(),
+                bridge_count=cohorts,
+            )
     # The MP4 index is finalized only when the encoder has closed.
     if encode and ffmpeg.count_frames_and_secs(str(path))[0] != number:
         raise RuntimeError(f"Incomplete recording of {name}")
@@ -219,6 +276,7 @@ def main():
         "--frames", type=int, default=300, help="Timed ticks per configuration, 0 skips timings."
     )
     parser.add_argument("--movie", action="store_true", help="Also encode the six silent 30 Hz clips.")
+    parser.add_argument("--time-spill", action="store_true", help="Time the full injury trace at capture resolution.")
     parser.add_argument("--width", type=int, choices=(960, 1280, 1920), default=1280, help="Capture width.")
     parser.add_argument("--prefix", default="", help="Optional filename prefix to retain prior captures.")
     args = parser.parse_args()
@@ -242,6 +300,11 @@ def main():
                 report["timings"].append(row)
                 checkpoint()
                 print(row, flush=True)
+    if args.time_spill:
+        cfg = Settings("hook", args.width, 2, True, 26)
+        report["spill_timing"] = measure(cfg, None, args.out, args.prefix, "spill")
+        checkpoint()
+        print("spill_timing", report["spill_timing"], flush=True)
     for case in CASES:
         item = capture(case, args.out, args.width, args.movie, args.prefix)
         report["sequences"].append(item)

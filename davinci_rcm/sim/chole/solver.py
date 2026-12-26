@@ -13,6 +13,8 @@ from .tissue import template, respiration, NS, NA, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
 from .robot import HINGE
 from .wound import Wound
+from .lumen import BILE, Lumen
+from .membrane import crosslinks
 from functools import lru_cache
 
 
@@ -121,6 +123,8 @@ class Body:
         self.projected = 0
         self.hit = zero(1, int)
         self.wound = Wound()
+        self.lumen = Lumen(d)
+        self.holes = zero(NU * (NV - 1), int)
         self.removed = zero(2 * (NU - 1) * (NV - 1), int)
         self.rim_revision = 0
         self.fluids = zero(DROPS, wp.vec4)
@@ -148,6 +152,10 @@ class Body:
         self.bonds = wp.array(bite.bonds(self.nf), dtype=wp.vec4, device=self.device)
         self.front = zero(self.nf, int)
         self.fracture = zero(self.nf, wp.vec4)
+        self.fabric = crosslinks(d)
+        self.weave = wp.array(self.fabric, dtype=wp.vec4, device=self.device)
+        self.cross = zero(len(self.fabric), wp.vec4)
+        self.lateral = np.zeros_like(self.fabric)
         self.severed = zero(self.nf, wp.vec4)
         self.breaks = np.zeros((self.nf, 4), "f4")
         self.cracks = np.zeros((self.nf, 4), "f4")
@@ -209,7 +217,7 @@ class Body:
         self.solid_host = Readback(
             self.X, self.end, self.surface, self.extruded, self.normal, self.status, self.det,
             self.hit, self.blocked, self.guard, self.roots, self.fracture, self.severed, self.teeth,
-            self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor,
+            self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor, self.cross,
         )
         self.fluid_host = Readback(self.fluids, self.vel, self.ties, self.film, self.wave, self.wet)
         with wp.ScopedCapture(device=self.device) as capture:
@@ -302,6 +310,10 @@ class Body:
                 self.fracture,
                 self.severed,
             )
+            self._launch(
+                m.shear, len(self.fabric), self.X, self.g_x, self.g_gi, self.g_gw,
+                self.g_top, self.roots, self.status, self.probe, int(step == 0), self.weave, self.cross,
+            )
             self._launch(k.predict, self.n, self.X, self.old, self.v)
             for it in range(ITER):
                 self._launch(
@@ -330,6 +342,8 @@ class Body:
                     4 * self.nt,
                     self.bonds,
                     self.fracture,
+                    self.weave,
+                    self.cross,
                 )
                 self._launch(
                     k.combine,
@@ -398,14 +412,33 @@ class Body:
         w.update(self.skin, self.normals, self.coating)
         if self.rim_revision != w.revision:
             self.removed.assign(w.removed.astype("i4"))
+            missing = (w.level.reshape(NU, NV)[:, :-1] < 0).ravel()
+            self.holes.assign(missing.astype("i4"))
+            # A fresh cut through an old liquid neck releases the group
+            # without removing or re-emitting its airborne mass.
+            attached = np.flatnonzero(self.links)
+            lost = w.level[self.links[attached] - 1] < 0
+            self.links[attached[lost]] = 0
+            # A second cut can remove already wet material. Transfer that
+            # film to the closest surviving lip before the next runoff pass.
+            wet = np.flatnonzero(missing & (self.runoff > 0.0))
+            if len(wet):
+                from scipy.spatial import cKDTree
+
+                points = self.skin.reshape(NU, NV, 3)[:, :-1].reshape(-1, 3)
+                live = np.flatnonzero(~missing)
+                nearest = cKDTree(points[live]).query(points[wet])[1]
+                np.add.at(self.runoff, live[nearest], self.runoff[wet])
+                self.runoff[wet] = 0
+                self.changed = True
             self.rim = wp.empty(len(w.xyz), dtype=wp.vec3, device=self.device)
             self.rim_faces = wp.array(w.contact, dtype=wp.vec4i, device=self.device)
             self.rim_revision = w.revision
         self.rim.assign(w.xyz)
 
     def _gravity(self):
-        self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.next_wet)
-        self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.wet)
+        self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.holes, self.next_wet)
+        self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.holes, self.wet)
         self._launch(m.cohere, DROPS, self.fluids, self.vel, self.impulse)
         self._launch(m.neck, DROPS, self.fluids, self.vel, self.impulse, self.ties, self.surface)
         self._launch(m.land, DROPS, self.fluids, self.vel, self.g_height, self.rain, self.impulse)
@@ -519,11 +552,10 @@ class Body:
             self.ripples = fluid[self.wave]
         self.attachment = solid[self.roots]
         self.cracks = solid[self.fracture]
+        self.lateral = solid[self.cross]
         self.breaks = solid[self.severed]
         if self.sent[1]:
             self.runoff = fluid[self.wet]
-            self.sheen[:, :-1] = (self.runoff / self.area).reshape(NU, NV - 1)
-            self.sheen[:, -1] = self.sheen[:, 0]
         actor = self.jaw_contact = solid[self.teeth]
         marks = solid[self.depth]
         self.hit_counts = np.bincount(actor, minlength=5)[1:].tolist()
@@ -594,11 +626,24 @@ class Body:
                     self.hold[chosen[lost]] = 0
         self._metrics()
 
-    def coat(self, index):
+    def drain(self):
+        packets = self.lumen.advance(self.wound.areas, self.loss, self.jaw_load, max(self.overlap))
+        if packets:
+            # The captured XPBD graph reads the new rest shapes next tick.
+            self.g_B.assign(self.lumen.inverse.astype("f4"))
+        return packets
+
+    def coat(self, index, count):
         row, col = divmod(int(index), NV)
-        self.runoff[row * (NV - 1) + col % (NV - 1)] += 0.0595
-        self.sent[1] += 1
+        self.runoff[row * (NV - 1) + col % (NV - 1)] += count * BILE
+        self.sent[1] += count
         self.changed = True
+
+    def update_sheen(self):
+        # Include new lip deposits and excised patches in this tick's
+        # material transfer and image, with the periodic seam restored.
+        self.sheen[:, :-1] = (self.runoff / self.area).reshape(NU, NV - 1)
+        self.sheen[:, -1] = self.sheen[:, 0]
 
     def emit(self, point, kind, vel, anchor=None):
         n = len(vel)

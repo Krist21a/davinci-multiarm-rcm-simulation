@@ -30,7 +30,11 @@ class ScopeResponse:
         # Sparse first tissue returns exclude the back of the sac, instrument
         # shafts and vapour. This meter also runs on ticks with no RGB readback.
         self.floor[..., 2] = body.data["height"][80:241:5, 80:241:5] + body.floor_map[::5, ::5, 0]
-        samples = np.vstack((body.skin[::37], self.floor.reshape(-1, 3)))
+        skin = body.skin[::37]
+        if body.wound.revision:
+            rim = body.wound
+            skin = np.vstack((skin[rim.level[::37] >= 0], rim.xyz[::7]))
+        samples = np.vstack((skin, self.floor.reshape(-1, 3)))
         local = (samples - camera.tip) @ camera.basis
         self.meter(local, fov, active)
 

@@ -31,15 +31,17 @@
         vec3 spill=mix(plasma,bile,green);
         color=mix(color,vec3(.079,.025,.011),m.b*(sac?.33:.72));
         color=tau*color+(1.-tau)*spill*(.91+.33*mottling);
-        color+=contactLine*vec3(.046,.018,.003)*green;
+        // A thin amber edge and a darker red core follow the advancing
+        // front, independent of the old stain left behind in material UV.
+        color+=contactLine*mix(vec3(.025,.002,.001),vec3(.062,.041,.004),green);
         float coverage=max(.52*pigment,cover);
         wet=mix(wet,1.14+.65*contactLine,coverage);
-        rough=mix(rough,.026,coverage);
+        rough=mix(rough,mix(.047,.024,green)+.014*contactLine,coverage);
         vein*=1.-coverage;
         scatter*=1.-coverage*.84;
         relief*=1.-coverage*.83;
         float wave=sac?0.:bedLayer.z*cover;
-        float depth=.48*(1.-exp(-2.*h))+wave+.012*contactLine+.022*opening;
+        float depth=.48*(1.-exp(-2.*h))+wave+(.024-.008*green)*contactLine+.022*opening;
         vec3 dx=dFdx(pos),dy=dFdy(pos);
         vec3 u=cross(dy,n),w=cross(n,dx);
         float det=dot(dx,u);

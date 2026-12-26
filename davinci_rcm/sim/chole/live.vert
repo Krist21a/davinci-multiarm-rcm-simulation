@@ -26,6 +26,55 @@ vec2 bed(vec2 xy){
 out vec3 pos,n0;
 out vec4 shadow,mat;
 out vec2 uv;
+// Shared centreline for the parent fibre and both ends of a lateral tie.
+vec3 centreline(vec3 root, vec3 span, float x, float u, float gather, float seed,
+                float tension, float material, float folded, float d, float kick,
+                float singe, bool upper, bool fibre){
+    float rand=fract(17.17*seed);
+    float bow=sin(3.14159265*u);
+    float wave=sin(40.*x+1.7*u+1.12*gather);
+    vec3 wiggle=vec3(.20*wave+.064*sin(106.*x-3.*u),.12*wave,.19+.15*cos(47.*x+u));
+    float lateral=sin(19.*x+2.*u+sin(17.*x))+.64*sin(59.*x-2.*u);
+    float slack=(1.-.84*tension)*(1.-folded);
+    // Narrow collagen fans twist into common insertions. The two half
+    // spans stop sharing a path once their attachment fails.
+    float sector=x*12.+.37*sin(26.*x)+.19*material;
+    float fan=sin(6.283*sector+1.2*u+1.74*material);
+    float neck=sin(3.141593*u);
+    float split=.67*fan+.46*sin(22.*x+8.*u+2.*material);
+    float curlPhase=18.*x+6.*material;
+    float spanWidth=clamp(length(span)*.067,.31,1.42);
+    vec3 mid=root+u*span+bow*slack*(wiggle+vec3(.74*lateral,.36*wave,.38*sin(28.*x+u)));
+    float curl=2.*d*folded;
+    mid+=d*kick*vec3(.86*fan,.54*wave,upper?1.27:-1.27);
+    mid+=curl*curl*vec3(.48*sin(11.*d+7.*material+rand),.36*cos(7.*d+3.*rand),-.62*rand);
+    float tangle=sin(3.14159265*u);
+    vec3 shear=vec3(.52*sin(4.77*material+6.8*u+seed),
+                    .28*cos(8.8*u+material*5.),.24*sin(8.*u+seed));
+    mid+=tangle*(1.-.88*tension)*shear*(1.-folded);
+    mid+=neck*spanWidth*(.84-.65*tension)*(1.-folded)*
+            vec3(1.62*split,.73*fan+.29*sin(8.*u+curlPhase),.91*cos(curlPhase+5.*u));
+    mid+=curl*vec3(.74*material,.66*sin(9.*d+curlPhase),-.53*rand);
+    mid+=singe*curl*vec3(.68*sin(16.*d+curlPhase),-.41*fan,.42*cos(19.*d+curlPhase));
+    mid+=folded*d*vec3(.46*wave,.68*sin(9.*d+x*45.),.51*cos(7.*d+x*46.));
+    // Convergent tracts share both end points with the mechanics.
+    // Tension straightens the centre, free edges retain the local lay.
+    float fork=sin(3.141593*u)*(.78-.44*tension);
+    float sway=sin(6.28*u+6.8*material+1.76*gather);
+    float fascicle=gather*(.92+.33*sway)+.29*material*sway;
+    mid+=fork*vec3(fascicle,.62*gather+.21*sway,.46*abs(gather)*sway);
+    if(fibre)
+        mid+=bow*(.11+.89*slack)*vec3(1.12*seed+.23*sin(7.*u+seed),.78*seed,.81*(rand-.34));
+    return mid;
+}
+vec3 junction(vec3 root, int ix, float u){
+    root.z+=bed(root.xy).r;
+    vec3 span=texelFetch(strands,ivec2(ix,0),0).xyz-root;
+    vec4 crack=texelFetch(fracture,ivec2(ix,0),0);
+    vec2 lay=texelFetch(fracture,ivec2(ix,3),0).xy;
+    return centreline(root,span,float(ix/8)/135.,u,lay.x,lay.y,smoothstep(.04,.53,crack.z),
+                      crack.w,0.,0.,0.,0.,false,true);
+}
 void main(){
     int id=int(in_mat.x+.5);
     pos=in_pos;
@@ -83,6 +132,28 @@ void main(){
         pos=(tr*vec4(pos,1.)).xyz;
         n0=mat3(tr)*n0;
         grindAxis=id==11?tr[2].xyz:tr[1].xyz;
+    }else if(id==9 && in_mat.y<0.){
+        int ix=int(in_mat.z-1.5);
+        vec3 link=texelFetch(fracture,ivec2(ix,2),0).xyz;
+        if(link.z<0.){
+            gl_Position=vec4(2.,2.,2.,1.);
+            return;
+        }
+        vec3 a=junction(in_pos,ix,link.x);
+        vec3 b=junction(in_n,ix+8,link.y);
+        float t=in_uv.y;
+        float phase=float(ix)*1.371;
+        float bow=sin(3.141593*t);
+        vec3 dir=normalize(b-a+vec3(0.,.0001,0.));
+        vec3 side=normalize(cross(dir,abs(dir.z)<.94?vec3(0.,0.,1.):vec3(1.,0.,0.)));
+        pos=mix(a,b,t)+bow*(1.-link.z)*vec3(.18*sin(phase+t*4.),.13*cos(phase-t*5.),-.19);
+        pos+=in_uv.x*(.019+.009*sin(phase))*(1.-.5*bow)*side;
+        n0=cross(side,dir);
+        mat.y=.93;
+        mat.z=.46*sin(phase);
+        mat.w*=.72+.34*link.z+.33*(1.-bow);
+        tether=vec3(mix(in_pos.xy,in_n.xy,t),mix(link.x,link.y,t));
+        uv=vec2((float(ix/8)+t)/135.,.61*tether.z);
     }else if((id==8||id==9)&&in_mat.z>=2.){
         int ix=int(in_mat.z-1.5);
         vec4 data=texelFetch(strands,ivec2(ix,0),0);
@@ -132,46 +203,25 @@ void main(){
             span=detached.xyz;
             if(upper)pos=data.xyz-span;
         }
-        float bow=sin(3.14159265*u);
+        vec3 mid=centreline(pos,span,uv.x,u,in_n.y,in_n.x,tension,material,folded,d,kick,singe,upper,id==9);
         float gather=in_n.y;
         float wave=sin(40.*uv.x+1.7*u+1.12*gather);
-        vec3 wiggle=vec3(.20*wave+.064*sin(106.*uv.x-3.*u),.12*wave,.19+.15*cos(47.*uv.x+u));
-        float lateral=sin(19.*uv.x+2.*u+sin(17.*uv.x))+.64*sin(59.*uv.x-2.*u);
-        float slack=(1.-.84*tension)*(1.-folded);
-        // Narrow collagen fans twist into common insertions. The two half
-        // spans stop sharing a path once their attachment fails.
-        float sector=uv.x*12.+.37*sin(26.*uv.x)+.19*material;
-        float fan=sin(6.283*sector+1.2*u+1.74*material);
         float neck=sin(3.141593*u);
-        float split=.67*fan+.46*sin(22.*uv.x+8.*u+2.*material);
-        float curlPhase=18.*uv.x+6.*material;
-        float spanWidth=clamp(length(span)*.067,.31,1.42);
-        vec3 mid=pos+u*span+bow*slack*(wiggle+vec3(.74*lateral,.36*wave,.38*sin(28.*uv.x+u)));
         float curl=2.*d*folded;
-        mid+=d*kick*vec3(.86*fan,.54*wave,upper?1.27:-1.27);
-        mid+=curl*curl*vec3(.48*sin(11.*d+7.*material+rand),.36*cos(7.*d+3.*rand),-.62*rand);
-        float tangle=sin(3.14159265*u);
-        vec3 shear=vec3(.52*sin(4.77*material+6.8*u+in_n.x),
-                        .28*cos(8.8*u+material*5.),.24*sin(8.*u+in_n.x));
-        mid+=tangle*(1.-.88*tension)*shear*(1.-folded);
-        mid+=neck*spanWidth*(.84-.65*tension)*(1.-folded)*
-                vec3(1.62*split,.73*fan+.29*sin(8.*u+curlPhase),.91*cos(curlPhase+5.*u));
-        mid+=curl*vec3(.74*material,.66*sin(9.*d+curlPhase),-.53*rand);
-        mid+=singe*curl*vec3(.68*sin(16.*d+curlPhase),-.41*fan,.42*cos(19.*d+curlPhase));
+        float curlPhase=18.*uv.x+6.*material;
         conditioning.yz=vec2(4.*singe*(1.-singe),singe)*smoothstep(.20,.49,d);
-        mid+=folded*d*vec3(.46*wave,.68*sin(9.*d+uv.x*45.),.51*cos(7.*d+uv.x*46.));
-        // Convergent tracts share both end points with the mechanics.
-        // Tension straightens the centre, free edges retain the local lay.
-        float fork=sin(3.141593*u)*(.78-.44*tension);
-        float sway=sin(6.28*u+6.8*material+1.76*gather);
-        float fascicle=gather*(.92+.33*sway)+.29*material*sway;
-        mid+=fork*vec3(fascicle,.62*gather+.21*sway,.46*abs(gather)*sway);
         if(id==9) {
-            mid+=bow*(.11+.89*slack)*vec3(1.12*in_n.x+.23*sin(7.*u+in_n.x),.78*in_n.x,.81*(rand-.34));
+            // The severed tip turns back as the two cut surfaces separate.
+            float tip=curl*curl*curl*recoil;
+            mid+=tip*(1.-singe)*vec3(.32*cos(curlPhase+22.*d),.21*sin(17.*d+rand),-.28*rand);
             float width=(1.18-.53*abs(gather))*(.68+.44*sin(9.*u+curlPhase)+.69*(1.-neck))*(1.-.82*curl);
             mid+=in_n.z*(1.-.31*tension)*width*vec3(1.,.19*wave,.17);
             n0=normalize(vec3(0.,-span.z,span.y)+vec3(.16*wave,0.,0.));
         }else{
+            float bow=neck;
+            float slack=(1.-.84*tension)*(1.-folded);
+            float fan=sin(6.283*(uv.x*12.+.37*sin(26.*uv.x)+.19*material)+1.2*u+1.74*material);
+            float split=.67*fan+.46*sin(22.*uv.x+8.*u+2.*material);
             mid+=bow*slack*vec3(.14*sin(21.*uv.x),-.11,.28+.35*sin(38.*uv.x+u));
             n0=normalize(vec3(.32*wave,-span.z,span.y)+
                          vec3(3.4*fan,1.6*split,2.8*cos(8.*u+curlPhase)));

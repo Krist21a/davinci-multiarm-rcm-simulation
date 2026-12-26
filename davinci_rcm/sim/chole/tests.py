@@ -143,6 +143,37 @@ class Verification(unittest.TestCase):
         np.testing.assert_array_equal(second[17, :3], first[17, :3])
         self.assertEqual((first[17, 3], second[17, 3]), (1, 2))
 
+    def test_crosslink_cut_and_loss_of_support_are_distinct_and_permanent(self):
+        from .mechanics import shear
+        from .solver import Body
+        from .tissue import ROWS
+
+        body = Body(Dock("hook").codes)
+        i = 17
+        j = i + ROWS
+        a = body.attachment[i] + body.fabric[i, 0] * (body.edge[i] - body.attachment[i])
+        b = body.attachment[j] + body.fabric[i, 1] * (body.edge[j] - body.attachment[j])
+        body.tool[:2] = (a + b) * 0.5
+        body.tool[6, 0] = 1.0
+        body.probe.assign(body.tool)
+
+        def run(active):
+            body._launch(
+                shear, len(body.fabric), body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
+                body.roots, body.status, body.probe, active, body.weave, body.cross,
+            )
+            return body.cross.numpy()
+
+        self.assertEqual(run(0)[i, 3], 0.0)
+        self.assertEqual(run(1)[i, 3], -3.0)
+        state = np.zeros(body.nf, "i4")
+        state[-1] = 2
+        body.status.assign(state)
+        latest = run(0)
+        self.assertEqual(latest[-1, 3], -2.0)
+        self.assertEqual(latest[i, 3], -3.0)
+        np.testing.assert_array_equal(latest[latest[:, 3] < 0, :3], 0)
+
     def test_asymmetric_serosa_stays_attached(self):
         from .serosa import detail, NU, NV
 
@@ -427,7 +458,10 @@ class Verification(unittest.TestCase):
         bursts = np.where(np.diff(counts) < -0.05)[0]
         span = np.array([r["bridge_length_mm"] for r in rows])
         onsets = np.flatnonzero(np.diff(np.sign(np.r_[0.0, span])) > 0)
-        np.testing.assert_array_equal(onsets, bursts + 1)
+        # A new neck may be born before the previous drop detaches.
+        self.assertTrue(np.isin(onsets, bursts + 1).all())
+        self.assertTrue((span[bursts + 1] > 0.0).all())
+        self.assertGreater(max(t["bridge_count"] for t in rows), 1)
         self.assertGreater(span.max(), 2.0)
         self.assertEqual(span[-1], 0.0)
         self.assertTrue(all(span[j + 2] > span[j] for j in onsets))
@@ -442,6 +476,8 @@ class Verification(unittest.TestCase):
         r = CholeScorer(b).score()
         self.assertEqual(r["active_drops"] + r["wall_film_mm3"] + r["meniscus_mm3"], 0.0)
         self.assertEqual(r["bridge_length_mm"] + sum(r["airborne_mm3"]), 0.0)
+        self.assertEqual(r["reservoir_mm3"], rows[0]["reservoir_mm3"])
+        self.assertEqual((r["pressure_ratio"], r["rest_loss_mm3"], r["bridge_count"]), (1, 0, 0))
 
     def open(self, kit="hook", practice=True):
         b = CholeBackend(Settings(kit, 480, 1, practice))
@@ -583,6 +619,40 @@ class Verification(unittest.TestCase):
         self.assertTrue(sweep(0.38, True))
         self.assertTrue(sweep(1.2, False))
 
+    def test_cutting_a_wet_patch_detaches_the_neck_and_conserves_film(self):
+        from .lumen import BILE
+        from .surface import Body
+        from .tissue import NU, NV
+        from .mechanics import runoff
+
+        body = Body(Dock("hook").codes)
+        i = 108 * NV + 31
+        tip = np.array([0.17, 0.26, 0.29])
+        body.wound.cut(body.skin, i - 6, tip)
+        body.update_wound()
+        self.assertGreaterEqual(body.wound.level[i], 0.0)
+        body.coat(i, 7)
+        body.emit(body.skin[i], 2, np.zeros((2, 3)), anchor=i)
+        body.update_sheen()
+        self.assertGreater(body.sheen.ravel()[i], 0.0)
+        self.assertEqual(np.count_nonzero(body.links), 2)
+        body.wound.cut(body.skin, i, tip)
+        body.update_wound()
+        body.update_sheen()
+        self.assertEqual(np.count_nonzero(body.links), 0)
+        self.assertEqual(np.count_nonzero(body.drops[:, 3]), 2)
+        self.assertEqual(body.sheen.ravel()[i], 0.0)
+        self.assertEqual(body.sent[1], 9)
+        missing = body.holes.numpy() != 0
+        self.assertGreater(missing.sum(), 0)
+        body.wet.assign(body.runoff)
+        for _ in range(5):
+            for src, dst in ((body.wet, body.next_wet), (body.next_wet, body.wet)):
+                body._launch(runoff, NU * (NV - 1), src, body.g_area, body.surface, body.holes, dst)
+        wet = body.wet.numpy()
+        np.testing.assert_array_equal(wet[missing], 0)
+        self.assertAlmostEqual(float(wet.sum()), 7 * BILE, places=6)
+
     def test_opening_changes_depth_and_survives_rollback(self):
         from .render import Live
 
@@ -620,8 +690,43 @@ class Verification(unittest.TestCase):
         after = b.observe()
         np.testing.assert_array_equal(before.depth_m, after.depth_m)
         np.testing.assert_array_equal(before.rgb, after.rgb)
-        for key in ("tick", "aperture_mm2", "rim_faces", "gallbladder_perforations"):
+        for key in (
+            "tick", "aperture_mm2", "rim_faces", "gallbladder_perforations", "pressure_ratio",
+            "reservoir_mm3", "rest_loss_mm3", "discharge_mm3_s", "crosslink_failures", "bridge_count",
+        ):
             self.assertEqual(s.score()[key], state[key])
+
+    def test_drain_changes_the_cage_only_after_the_opening(self):
+        from .solver import Body
+
+        original = Body.drain
+
+        def run(coupled):
+            snapshots = {}
+
+            def compare(body):
+                packets = original(body)
+                if not coupled and packets:
+                    # Restore only the original XPBD reference in the control.
+                    body.g_B.assign(body.data["B"])
+                if body.frame in (108, 109, 145, 211):
+                    snapshots[body.frame] = (
+                        body.skin.copy(), body.loss * float(body.data["vol"].sum()), body.lumen.relaxed
+                    )
+                return packets
+
+            with patch.object(Body, "drain", compare), CholeBackend(Settings("hook", 480, 1, True, 18)) as b:
+                for _, decision, _ in trace(b, "spill"):
+                    self.assertTrue(decision)
+            return snapshots
+
+        active, control = run(True), run(False)
+        for j in (108, 109):
+            np.testing.assert_array_equal(active[j][0], control[j][0])
+        for j in (145, 211):
+            skin, volume, drained = active[j]
+            self.assertGreater(np.linalg.norm(skin - control[j][0], axis=1).max(), 0.25)
+            self.assertAlmostEqual(control[j][1] - volume, drained, delta=0.4)
 
     def test_film_budget(self):
         b, s, _ = self.open()
@@ -631,14 +736,25 @@ class Verification(unittest.TestCase):
             rows.append(s.score())
         r = rows[-1]
         self.assertEqual(r["active_drops"], 0)
-        self.assertEqual(r["emitted_packets"], (315, 147))
+        self.assertEqual(r["emitted_packets"], (315, 190))
+        self.assertEqual((r["pressure_ratio"], r["reservoir_mm3"], r["discharge_mm3_s"]), (0, 0, 0))
+        reserve = rows[0]["reservoir_mm3"]
+        from . import DT
+
+        for t in rows:
+            self.assertAlmostEqual(reserve - t["reservoir_mm3"], t["discharge_mm3_s"] * DT)
+            reserve = t["reservoir_mm3"]
         self.assertEqual(rows[0]["aperture_mm2"], 0.0)
         opened = [t for t in rows if t["gallbladder_perforations"]]
+        self.assertGreater(opened[0]["discharge_mm3_s"], opened[37]["discharge_mm3_s"])
         self.assertGreater(np.ptp([t["aperture_mm2"] for t in opened]), 0.01)
         self.assertEqual({t["rim_faces"] for t in opened}, {r["rim_faces"]})
         for t in rows:
             tracked = np.add(t["film_mm3"], t["airborne_mm3"])
             tracked[1] += t["wall_film_mm3"]
+            loss = rows[0]["reservoir_mm3"] - t["reservoir_mm3"]
+            self.assertAlmostEqual(t["rest_loss_mm3"], loss, places=7)
+            self.assertAlmostEqual(tracked[1] + t["meniscus_mm3"], loss, delta=5e-6)
             np.testing.assert_allclose(
                 tracked, np.multiply(t["emitted_packets"], [0.046, 0.0595]), atol=5e-6, rtol=0.0
             )
@@ -858,6 +974,8 @@ class Verification(unittest.TestCase):
         for _ in trace(b, "tear"):
             rows.append(s.score())
         self.assertGreater(max(t["yielded"] for t in rows[:-1]), 5)
+        self.assertGreater(rows[-2]["crosslink_failures"][0], 0)
+        self.assertTrue((np.diff([t["crosslink_failures"] for t in rows], axis=0) >= 0).all())
         self.assertTrue(all(a["max_damage"] <= b["max_damage"] for a, b in zip(rows, rows[1:])))
         self.assertLess(rows[-1]["split_range"][1], 0.31)
         self.assertGreater(s.score()["torn"], 0)
@@ -1018,7 +1136,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M11")
+            self.assertEqual(metadata(ep)["scene_version"], "M12")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
@@ -1028,6 +1146,9 @@ class Verification(unittest.TestCase):
                 self.assertEqual(z["eval_film_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_airborne_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_bridge_length_mm"].shape, (10,))
+                self.assertEqual(z["eval_crosslink_failures"].shape, (10, 3))
+                for key in ("bridge_count", "pressure_ratio", "reservoir_mm3", "discharge_mm3_s", "rest_loss_mm3"):
+                    self.assertEqual(z[f"eval_{key}"].shape, (10,))
                 self.assertEqual(z["eval_jaw_bulge_mm"].shape, (10, 2))
                 for key in ("eval_aperture_mm2", "eval_rim_faces"):
                     self.assertEqual(z[key].shape, (10,))

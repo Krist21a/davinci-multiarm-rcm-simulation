@@ -2,13 +2,26 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M11`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M12`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M12 增加以下步进后评估流，类型为 `float64`。旧回合可缺省，训练白名单保持不变。
+
+| 字段 | 形状 | 含义 |
+| --- | --- | --- |
+| `eval_pressure_ratio` | `(steps,)` | 排液后的相对压力，受压时可高于 1，无物理压力单位 |
+| `eval_reservoir_mm3` | `(steps,)` | 预载支持的剩余可排量，单位 mm³，不代表整个胆囊容积 |
+| `eval_discharge_mm3_s` | `(steps,)` | 本步从可排量扣除的体积除以步长，单位 mm³/s，包含仍在挂珠中的新增液体 |
+| `eval_rest_loss_mm3` | `(steps,)` | 累计减少的四面体无应力参考体积，单位 mm³，实际形变从下一步响应 |
+| `eval_bridge_count` | `(steps,)` | 当前仍与囊壁相连的液滴组数 |
+| `eval_crosslink_failures` | `(steps, 3)` | 斜向纤维按首次失效原因累计，依次为拉断、失去主锚支撑、器械直接离断 |
+
+每步的剩余可排量、待释放挂珠、囊壁液膜、空中胆汁和肝床胆汁之和应等于初始可排量。液桥只连接已计入空中体积的液滴。多处破口共用一份可排量。
 
 M11 扩展了穿孔评估。两项均为步进后的 `float64` 标量，形状为 `(steps,)`。旧回合可缺省，训练读取器不加载这两项。
 
 | 字段 | 含义 |
 | --- | --- |
-| `eval_aperture_mm2` | 当前变形表面上被移除的外壁面积，单位 mm²。按翻边前的裁剪三角形求和，相邻破口的重叠部分只计一次。不能据此计算泄漏流量 |
+| `eval_aperture_mm2` | 当前变形表面上被移除的外壁面积，单位 mm²。按翻边前的裁剪三角形求和，相邻破口的重叠部分只计一次。M12 将该面积与剩余可排量和受压情况共同用于计算流量 |
 | `eval_rim_faces` | 当前五层切缘的三角形总数，排除外壁残片和内衬。完整囊壁为零。该值受网格分辨率影响，独立于结缔膜的 `eval_removed_faces` |
 
 深度图包含切缘和凹入的内衬。首次穿孔所在行的深度仍为动作前的观测，下一行才可看到新几何。

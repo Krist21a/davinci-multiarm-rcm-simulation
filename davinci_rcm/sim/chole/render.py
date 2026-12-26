@@ -104,6 +104,19 @@ def add_bridges(m):
             )
         else:
             m.add(pts, norm, tex, FIBER, 0.91, f, alpha, faces=faces)
+            # Thin oblique ties precede the mutable sheet index range. The
+            # second anchor is carried in the normal attribute of each strip.
+            count = n - ROWS
+            ids = np.arange(count * 14).reshape(count, 2, 7)
+            a, b = ids[:, 0, :-1], ids[:, 1, :-1]
+            faces = np.stack([a, b, b + 1, a, b + 1, a + 1], -1).reshape(-1, 3)
+            tex = xyz(np.array([-1, 1])[None, :, None], np.broadcast_to(np.linspace(0, 1, 7), ids.shape))
+            shape = ids.shape + (3,)
+            opacity = np.random.default_rng(165).uniform(0.045, 0.19, (count, 1, 1))
+            m.add(
+                np.broadcast_to(roots[:-ROWS], shape), np.broadcast_to(roots[ROWS:], shape),
+                tex, FIBER, -1.0, f[:-ROWS], opacity, faces=faces,
+            )
 
 
 @lru_cache(maxsize=1)
@@ -237,8 +250,10 @@ class Live(Optics, base.Scene):
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.wall_channels = np.zeros((NU, NV, 4), "f4")
         self.wall_channels[:, :, 1] = template()["lipid"]
-        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 2), 4, dtype="f4"))
-        self.fibres = np.zeros((2, BUNDLES * ROWS, 4), "f4")
+        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 4), 4, dtype="f4"))
+        self.fibres = np.zeros((4, BUNDLES * ROWS, 4), "f4")
+        self.fibres[3, :, 0] = fascicles()
+        self.fibres[3, :, 1] = np.random.default_rng(87623).uniform(-0.84, 0.84, BUNDLES * ROWS)
         self.coating_state = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
         self.pg["layers"].value = 18
         self.prior_wall = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
@@ -421,6 +436,8 @@ class Live(Optics, base.Scene):
         self.film[0].veil.update(damage.membrane)
         self.fibres[0] = body.cracks
         self.fibres[1] = body.breaks
+        self.fibres[2, :-ROWS, :2] = body.fabric[:, :2]
+        self.fibres[2, :-ROWS, 2] = body.lateral[:, 3]
         self.crack.write(self.fibres)
         self.crack.use(6)
         self.coating_state.write(body.coating)

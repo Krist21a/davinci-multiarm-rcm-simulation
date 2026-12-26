@@ -13,6 +13,7 @@ from .robot import Dock, profile, identify, capsules, clearance
 from .surface import Body
 from .injury import Damage
 from .render import Live
+from .lumen import BILE
 from . import DT
 
 ARMS3 = ARMS[:3]
@@ -160,11 +161,15 @@ class _Engine:
             crown_mark=[float(side[:, 0].max()) for side in sides],
             pole_pallor=[float(side[:, 1].max()) for side in sides],
             respiration_mm=b.excursion,
-            meniscus_mm3=0.0595 * sum(n for _, n in d.buds),
+            meniscus_mm3=BILE * sum(n for _, n in d.buds),
+            pressure_ratio=b.lumen.pressure,
+            reservoir_mm3=BILE * b.lumen.left,
+            discharge_mm3_s=b.lumen.rate,
+            rest_loss_mm3=b.lumen.relaxed,
             bridge_length_mm=max((p[2] for p in d.bridges), default=0.0),
             airborne_mm3=(
                 float(0.046 * np.count_nonzero((b.drops[:, 3] > 0) & (b.speed[:, 3] != 2))),
-                float(0.0595 * np.count_nonzero((b.drops[:, 3] > 0) & (b.speed[:, 3] == 2))),
+                float(BILE * np.count_nonzero((b.drops[:, 3] > 0) & (b.speed[:, 3] == 2))),
             ),
             removed_faces=d.membrane.removed,
             plate_exposure=d.plate.fraction,
@@ -175,6 +180,8 @@ class _Engine:
             residue=d.transfer.sites.max(axis=0).tolist(),
             yielded=int(np.sum((b.cracks[:, 1] > 0.0) & (b.mask == 0))),
             max_damage=float(b.cracks[:, 1].max()),
+            crosslink_failures=[int(np.count_nonzero(b.lateral[:, 3] == kind)) for kind in (-1, -2, -3)],
+            bridge_count=len(d.bridges),
             split_range=[float(f(b.cracks[b.mask != 0, 0])) for f in (np.min, np.max)]
             if b.mask.any()
             else [],

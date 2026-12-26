@@ -22,6 +22,10 @@ DEFORMATION = {
         "bridge_length_mm",
         "aperture_mm2",
         "rim_faces",
+        "pressure_ratio",
+        "reservoir_mm3",
+        "discharge_mm3_s",
+        "rest_loss_mm3",
         "max_damage",
         "yielded",
         "pool_height_mm",
@@ -33,6 +37,7 @@ DEFORMATION.update(
 DEFORMATION.update(pole_depth_mm=(2,), leaf_hits=(4,), film_mm3=(2,), emitted_packets=(2,))
 DEFORMATION.update(crown_mark=(2,), pole_pallor=(2,), respiration_mm=())
 DEFORMATION.update(jaw_bulge_mm=(2,), airborne_mm3=(2,))
+DEFORMATION.update(crosslink_failures=(3,), bridge_count=())
 
 
 class Recorder(BaseRecorder):

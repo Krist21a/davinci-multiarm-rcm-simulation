@@ -242,6 +242,40 @@ def fracture_step(
 
 
 @wp.kernel
+def shear(x: V, rest: V, ids: T, weights: W, top: V, base: V, status: I, tool: V,
+          active: int, weave: W, cross: W):
+    # One owner per chord, gathering from the completed primary-fracture
+    # pass. Both endpoints see the same force in the next projection.
+    i = wp.tid()
+    j = i + 8
+    if cross[i][3] < 0.0:
+        return
+    if status[i] != 0 or status[j] != 0:
+        cross[i] = wp.vec4(0.0, 0.0, 0.0, -2.0)
+        return
+    w = weave[i]
+    a = wp.lerp(base[i], top[i] + follow(x, rest, ids[i], weights[i]), w[0])
+    b = wp.lerp(base[j], top[j] + follow(x, rest, ids[j], weights[j]), w[1])
+    length = wp.max(0.001, wp.length(b - a))
+    stretch = wp.max(0.0, length - w[2])
+    ratio = stretch / (w[2] * w[3])
+    if ratio >= 1.0:
+        cross[i] = wp.vec4(0.0, 0.0, 0.0, -1.0)
+        return
+    if active == 1 and tool[6][0] > 0.5:
+        hit = float(-1.0)
+        if tool[6][0] < 1.5:
+            hit = hook_at(a, b, tool[0], tool[1])
+        else:
+            hit = blade_at(a, b, tool)
+        if hit >= 0.0:
+            cross[i] = wp.vec4(0.0, 0.0, 0.0, -3.0)
+            return
+    force = (0.000032 * (0.64 + w[3]) * stretch / length) * (b - a)
+    cross[i] = wp.vec4(force[0], force[1], force[2], ratio)
+
+
+@wp.kernel
 def links(
     x: V,
     rest: V,
@@ -255,6 +289,8 @@ def links(
     offset: int,
     bonds: W,
     fracture: W,
+    weave: W,
+    cross: W,
 ):
     i = wp.tid()
     force = wp.vec3(0.0)
@@ -263,6 +299,12 @@ def links(
         length = wp.max(wp.length(u), 0.001)
         e = wp.max(length - lengths[i], 0.0)
         force = (0.000092 * bonds[i][1] * (1.0 - 0.62 * fracture[i][1]) * e / length) * u
+        if i < cross.shape[0]:
+            right = cross[i]
+            force += weave[i][0] * wp.vec3(right[0], right[1], right[2])
+        if i >= 8:
+            left = cross[i - 8]
+            force -= weave[i - 8][1] * wp.vec3(left[0], left[1], left[2])
     for j in range(4):
         delta[offset + 4 * i + j] = weights[i][j] * force
 
@@ -334,7 +376,10 @@ def cohere(p: W, velocity: W, impulse: V):
                     vj = velocity[j]
                     dv = wp.vec3(vj[0] - vi[0], vj[1] - vi[1], vj[2] - vi[2])
                     w = 1.0 - r / 1.13
-                    drag = wp.where(vi[3] == 2.0, 0.018, 0.024)
+                    # Matching pair coefficients preserve momentum. A fast
+                    # blood filament stretches more easily than a slow pool.
+                    visc = 0.015 + 0.015 / (1.0 + 42.0 * wp.dot(dv, dv))
+                    drag = wp.where(vi[3] == 2.0, 0.018, visc)
                     # Weak repulsion at the core prevents point collapse.
                     pull = wp.clamp(0.008 * (r - 0.19), -0.0018, 0.0038)
                     total += w * (pull * d / wp.max(0.01, r) + drag * dv)
@@ -440,7 +485,7 @@ def potential(p: wp.vec3):
 
 
 @wp.kernel
-def runoff(src: F, area: F, p: V, dst: F):
+def runoff(src: F, area: F, p: V, holes: I, dst: F):
     i = wp.tid()
     r = i / (NV - 1)
     v = i % (NV - 1)
@@ -456,5 +501,6 @@ def runoff(src: F, area: F, p: V, dst: F):
         s = (potential(p0) - potential(p1) + 0.72 * (a / area[i] - b / area[j])) / wp.max(
             0.21, wp.length(p1 - p0)
         )
-        delta += 0.018 * (b - a) + 0.208 * (wp.clamp(-s, 0.0, 1.0) * b - wp.clamp(s, 0.0, 1.0) * a)
+        if holes[i] == 0 and holes[j] == 0:
+            delta += 0.018 * (b - a) + 0.208 * (wp.clamp(-s, 0.0, 1.0) * b - wp.clamp(s, 0.0, 1.0) * a)
     dst[i] = a + delta
