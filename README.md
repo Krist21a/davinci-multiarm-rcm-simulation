@@ -21,7 +21,15 @@
 
 ![四臂达芬奇式机器人平台全景：三条器械臂和一条内窥镜臂从手术台脚端对接](docs/overview_si_instruments.png)
 
-> **研究定位与诚实边界**：本项目面向**非解剖 PBD 仿真试片**，用于验证多臂远心运动约束（RCM）、双面网格接触、事务级安全护栏、真值隔离、遥操作示范采集与视觉判停边界。**PBD 应变是模型内部量，不代表实测组织受力；M3 解剖定位仍受阻；本项目不作任何临床安全宣称。**
+### 可选 GPU 场景 · 胆囊床剥离
+
+[![合成腹腔镜视野，抓持牵拉与电钩剥离](docs/media/chole.jpg)](docs/CHOLE.md)
+
+[运行与实测](docs/CHOLE.md) · [仿真录像](docs/media/chole.mp4) · [资产与许可](models/chole/README.md)
+
+安装可选依赖 `python -m pip install -e ".[chole]"` 后，用 `davinci teleop --backend chole` 启动 M6。支持电钩与弯剪两套器械、三臂协作、ECM 跟随、RGB-D 采集和独立评分。画面由本地仿真生成，热和应变均为模型内部量，无临床验证。
+
+> 下文的 v1 基准针对**非解剖 PBD 仿真试片**。原有 M3 解剖定位仍受阻，封存基准与上方可选场景独立。
 
 ---
 

@@ -1,5 +1,17 @@
 # 遥操作台与演示数据
 
+## 胆囊床场景的录制扩展
+
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M6`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+
+`eval_removed_faces` 统计移除的三角面，`eval_thermal_peak`、`eval_bed_conversion`、`eval_wall_conversion` 记录无量纲热反应，`eval_bubbles` 是当前微泡数。`eval_residue` 依次记录蛋白、血液、胆汁和焦化残留的最大值。训练端使用 `davinci_rcm.sim.chole.records.training` 逐帧读取白名单，禁止打开 `eval_*`。HDF5 全量导出包含评估流。回放先校验 NPZ 摘要。
+
+```sh
+davinci replay recordings/ep_0000 --mp4 replay.mp4 --export-hdf5 replay.h5
+```
+
+以下为原试片后端的录制说明。
+
 ## 启动和分集
 
 按[快速开始](QUICKSTART.md)安装后，Windows 可用 `StartTeleop.cmd` 启动同一键盘控制台。首次练习推荐离线模式。下列回放命令假定首个回合已关闭并保存。

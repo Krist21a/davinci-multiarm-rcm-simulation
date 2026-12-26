@@ -21,7 +21,15 @@
 
 ![Overview of the four-arm da Vinci-style simulation docked at the foot of the operating table](docs/overview_si_instruments.png)
 
-> **Research scope & boundaries**: This platform targets **non-anatomical PBD simulation coupons** to study software RCM constraints, bilateral mesh contact, fail-closed safety transactions, truth isolation, demonstration capture, and visual stopping boundaries. **Model strain is not measured tissue force. M3 anatomical localization remains blocked. No clinical safety claim is made.**
+### Optional GPU scene · Gallbladder bed dissection
+
+[![Synthetic close-up of traction and hook dissection](docs/media/chole.jpg)](docs/CHOLE.md)
+
+[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Asset credits](models/chole/README.md)
+
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. M6 adds two tool kits, deformable tissue, an ECM camera, RGB-D capture and independent evaluation. All footage is synthetic. The thermal and mechanical variables have no clinical calibration.
+
+> The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 
 ---
 

@@ -1,5 +1,13 @@
 # MultiArmCutEnv 与安全边界
 
+## 可选的胆囊床场景
+
+[CholeBackend](CHOLE.md) 直接实现 `SimBackend` 契约，使用独立的局部虚拟 RCM 和器械配置。下文的 `MultiArmCutEnv` 保留原试片接口。胆囊场景从 `davinci_rcm.sim.chole.backend` 导入 `CholeBackend`、`Settings` 和 `CholeScorer`。
+
+每次 `apply_action` 检查腕部、器械、夹持和碰撞等条件，写后否决恢复暂存的关节、夹持、脉冲及观测缓存。只有 `step()` 推进组织、膜片、热反应、附着物和液体。已经发生的撕裂或关键结构损伤会锁止并要求重置。电钩的 `JawAction("psm2", 0.0)` 仅请求一个仿真步的脉冲。
+
+控制器只读传感器和安全结果。`CholeScorer.score()` 必须在 `control_context()` 之外读取。通过要求全部承载连接解除、安全切断比例至少 95%、无撕裂、出血、穿孔、关键损伤或安全否决，且器械闭合、断能并撤回。由于撕裂导致失败，当前通过案例需要安全切断全部连接。此判据仅评估本局部仿真。
+
 ## 最小外部策略
 
 在已安装 davinci-rcm 的 Python 环境中直接执行。不需要安装 Gymnasium。
