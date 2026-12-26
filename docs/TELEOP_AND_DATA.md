@@ -2,7 +2,17 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M9`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M10`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M10 增加三项步进后评估流，均为 `float64`，旧回合可缺省。
+
+| 字段 | 形状 | 含义 |
+| --- | --- | --- |
+| `eval_jaw_bulge_mm` | `(steps, 2)` | 近 PSM1、PSM3 两半囊壁受邻近挤压后向自由空间突出的最大位移，单位 mm |
+| `eval_bridge_length_mm` | `(steps,)` | 最长胆汁液桥的两端直线距离，单位 mm，无连接时为零 |
+| `eval_airborne_mm3` | `(steps, 2)` | 空中血液和胆汁的体积，含仍由液桥牵住的液滴，单位 mm³ |
+
+核对体积时，对血液和胆汁分别累加肝床液膜和空中液滴，胆汁再加囊壁液膜。与已发射包数分别乘以 0.046 和 0.0595 mm³ 比较。待释放的挂珠尚未计入发射量。液桥绘制、光学波纹和器械沾染不另加体积。
 
 M9 增加两项标量评估流，类型均为 `float64`，形状均为 `(steps,)`。`eval_focus_mm` 为沿光轴的合焦距离，单位毫米。`eval_plate_exposure` 为肝床附着区按局部覆盖密度加权的离断份额，范围为 0 到 1。撕裂也会显露肝床，统计安全离断请使用评分器的 `dissection_ratio`。两项都在步进后写入，和该行的动作前图像相差一个仿真步。旧记录无需补齐。
 

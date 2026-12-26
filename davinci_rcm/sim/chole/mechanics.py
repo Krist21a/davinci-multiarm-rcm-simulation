@@ -89,6 +89,59 @@ def recover(p: V, raw: V, crest: F, memory: V, creep: V, skin: W, blanch: F, out
 
 
 @wp.func
+def free_path(p: wp.vec3, axes: V, profiles: W):
+    # Same material chart as bite(). Holes have no inner or outer face.
+    for k in range(4):
+        q = p - axes[4 * k]
+        x = wp.dot(q, axes[4 * k + 1]) * float(2 * (k % 2) - 1)
+        u = int(wp.floor(25.0 * (wp.dot(q, axes[4 * k + 2]) - 10.0) + 0.5))
+        v = int(wp.floor(25.0 * (wp.dot(q, axes[4 * k + 3]) + 3.2) + 0.5))
+        if u >= 0 and u < 288 and v >= 0 and v < 161 and x > 0.0:
+            a = profiles[(k * 288 + u) * 161 + v]
+            if a[0] > -7.0 and x >= a[0] - 0.035 and x <= a[1] + 0.12:
+                return False
+    return True
+
+
+@wp.kernel
+def extrusion(p: V, normal: V, depth: F, crest: F, teeth: I, axes: V, profiles: W, rise: F, out: V):
+    # Resolve the cuff displaced into unloaded valleys and jaw windows. Read
+    # neighbouring compression from a frozen grid, including the periodic seam.
+    i = wp.tid()
+    u = i / NV
+    v = i % NV
+    q = p[i]
+    out[i] = q
+    prev = rise[i]
+    rise[i] = 0.0
+    if u < 3 or u >= NU - 3 or teeth[i] != 0:
+        return
+    load = float(0.0)
+    # Two longitudinal and four circumferential shoulder samples per side.
+    for k in range(1, 5):
+        for side in range(2):
+            j = (side * 2 - 1) * k
+            a = u * NV + (v + NV - 1 + j) % (NV - 1)
+            load += (1.16 - 0.18 * float(k)) * depth[a] * (1.0 + 0.63 * crest[a])
+            if k <= 2:
+                b = i + j * NV
+                load += (1.61 - 0.42 * float(k)) * depth[b] * (1.0 + 0.51 * crest[b])
+    target = wp.min(0.38, load * 0.118) * (1.0 - wp.min(1.0, 2.4 * depth[i]))
+    h = wp.lerp(prev, target, wp.where(target > prev, 0.48, 0.158))
+    if h < 0.0001:
+        return
+    # Bound the proposed excursion by both rails, including a mid-point test
+    # so even thin crests can block an outward step.
+    offset = normal[i] * h
+    if not free_path(q, axes, profiles) or not free_path(q + 0.5 * offset, axes, profiles):
+        return
+    if not free_path(q + offset, axes, profiles):
+        h *= 0.5
+    rise[i] = h
+    out[i] = q + normal[i] * h
+
+
+@wp.func
 def hook_at(a: wp.vec3, b: wp.vec3, c: wp.vec3, d: wp.vec3):
     u = b - a
     v = d - c
@@ -289,6 +342,28 @@ def cohere(p: W, velocity: W, impulse: V):
 
 
 @wp.kernel
+def neck(p: W, v: W, impulse: V, links: I, surface: V):
+    # A newly shed cluster retains a short viscous neck to its moving
+    # material sample. Broken links never reform, even on a return pass.
+    i = wp.tid()
+    root = links[i] - 1
+    if root < 0:
+        return
+    a = p[i]
+    b = v[i]
+    delta = surface[root] - wp.vec3(a[0], a[1], a[2])
+    span = wp.length(delta)
+    age = 54.0 - a[3]
+    if b[3] != 2.0 or span >= 2.45 - 0.115 * age or age >= 8.0:
+        links[i] = 0
+        return
+    axis = delta / wp.max(span, 0.001)
+    separation = wp.max(0.0, -wp.dot(axis, wp.vec3(b[0], b[1], b[2])))
+    tension = wp.min(0.039, 0.019 * wp.max(0.0, span - 0.31) + 0.053 * separation)
+    impulse[i] += axis * (tension * (1.0 - 0.091 * age))
+
+
+@wp.kernel
 def land(p: W, v: W, h: H, rain: I, impulse: V):
     i = wp.tid()
     a = p[i]
@@ -304,6 +379,25 @@ def land(p: W, v: W, h: H, rain: I, impulse: V):
             life = 0.0
         p[i] = wp.vec4(q[0], q[1], q[2], life)
         v[i] = wp.vec4(u[0], u[1], u[2], b[3])
+
+
+@wp.kernel
+def ripple(rain: I, f: Film, wave: Film, out: Film):
+    # Optical free surface height and velocity. Impact depresses the centre,
+    # a damped wave propagates through wet neighbours, never through dry bed.
+    # These offsets perturb reflection only. Deposit owns the packet volume.
+    i, j = wp.tid()
+    k = 2 * (i * LOCAL + j)
+    hits = float(rain[k] + rain[k + 1])
+    liquid = f[i, j]
+    wet = wp.min(1.0, hits + 21.0 * (liquid[0] + liquid[1]))
+    a = wave[i, j]
+    lap = (
+        wave[wp.max(0, i - 1), j][0] + wave[wp.min(LOCAL - 1, i + 1), j][0]
+        + wave[i, wp.max(0, j - 1)][0] + wave[i, wp.min(LOCAL - 1, j + 1)][0] - 4.0 * a[0]
+    )
+    speed = 0.77 * a[1] + 0.27 * lap - 0.067 * a[0] - 0.038 * wp.sqrt(hits)
+    out[i, j] = wp.vec2(wp.clamp(a[0] + speed, -0.12, 0.12), speed) * wet
 
 
 @wp.kernel

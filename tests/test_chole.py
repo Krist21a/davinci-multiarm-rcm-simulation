@@ -16,6 +16,43 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_opening_tracks_local_tangent_and_wraps_at_wall_seam(self):
+        from davinci_rcm.sim.chole.injury import SIZE, incision
+
+        skin = template()["skin"]
+        index = (NU // 2) * NV
+        wall = np.zeros((SIZE, SIZE, 4), "u1")
+        incision(wall, skin, index, skin[index + NV] - skin[index - NV])
+        y, x = np.nonzero(wall[..., 3])
+        self.assertGreater(np.ptp(x), 2 * np.ptp((y + SIZE // 2) % SIZE))
+        self.assertTrue(wall[0, :, 3].any() and wall[-1, :, 3].any())
+        before = wall.copy()
+        incision(wall, skin, index, skin[index + 1] - skin[index + NV - 2])
+        self.assertTrue(np.all(wall >= before))
+        self.assertGreater(np.count_nonzero(wall > before), 8)
+        self.assertFalse(wall[..., :3].any())
+
+    def test_mobile_stains_follow_tool_gravity_with_separate_material_maps(self):
+        from davinci_rcm.sim.chole.reaction import Transfer
+
+        slots = np.tile(np.eye(4), (16, 1, 1))
+        slots[4, :3, :3] = np.diag([-1, 1, -1])
+        film = Transfer()
+        film.stamp(3, np.array([[0.1, 15, 0.2]]), (0.9, 0.6, 0.7, 0.8))
+        film.atlas[4] = film.atlas[3]
+        film.sites[4] = film.sites[3]
+        initial = film.atlas.copy()
+        for _ in range(12):
+            film.drain(slots)
+        np.testing.assert_array_equal(film.atlas[..., [0, 3]], initial[..., [0, 3]])
+        np.testing.assert_allclose(film.atlas.sum((1, 2)), initial.sum((1, 2)), rtol=3e-6)
+        np.testing.assert_allclose(film.atlas.max((1, 2)), film.sites)
+        moment = (film.atlas - initial).sum(2) * np.arange(48)[None, :, None]
+        drift = moment.sum(1)
+        self.assertLess(drift[3, 2], drift[3, 1])
+        self.assertLess(drift[3, 1], 0.0)
+        np.testing.assert_allclose(drift[3], -drift[4], atol=0.0001)
+
     def test_focus_tracks_first_visible_tissue_and_holds_when_empty(self):
         def target(z):
             return np.array([(x * z, y * z, z) for x in (-0.12, 0, 0.12) for y in (-0.08, 0, 0.08)])

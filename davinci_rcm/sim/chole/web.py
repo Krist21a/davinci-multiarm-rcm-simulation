@@ -103,6 +103,8 @@ def workstation(cfg, stop, port=0):
         + "　对焦 " + (ch.focus_mm || 0).toFixed(1) + " mm"
         + "　肝床下陷 " + (ch.bed_indent_mm || 0).toFixed(2) + " mm"
         + "　两端压痕 " + (ch.pole_depth_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
+        + "　钳侧隆起 " + (ch.jaw_bulge_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
+        + (ch.bridge_length_mm > 0 ? "　液桥 " + ch.bridge_length_mm.toFixed(2) + " mm" : "")
         + "　软化纤维 " + (ch.yielded || 0)
         + "　肝床液膜 " + (ch.film_mm3 || [0,0]).reduce((x,y)=>x+y).toFixed(2) + " mm³"
         + "　膜片移除 " + (ch.removed_faces || 0) + "　热响应 " + (ch.thermal_peak || 0).toFixed(2)

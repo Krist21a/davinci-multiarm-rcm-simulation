@@ -39,9 +39,16 @@ class Optics:
         self.glass = self.keep(ctx.texture(film.shape[1::-1], 4, film, dtype="f2"))
         self.glass.repeat_x = self.glass.repeat_y = False
         self.lens["glass"].value = 6
+        self.lens["travel"].value = 7
         self.mix["field"].value = 0
 
     def resize_optics(self):
+        # Only opaque surfaces write the motion attachment. The transparent
+        # passes share their depth buffer and leave the motion field intact.
+        self.travel = self.ctx.texture(self.hdr.size, 2, dtype="f2")
+        self.travel.repeat_x = self.travel.repeat_y = False
+        self.moving = self.ctx.framebuffer([self.hdr, self.travel], self.z)
+        self.targets[0:0] = [self.moving, self.travel]
         size = tuple(max(1, a // 4) for a in self.size)
         self.reflection = self.ctx.texture(size, 4, dtype="f2")
         self.reflection.repeat_x = self.reflection.repeat_y = False
@@ -63,7 +70,7 @@ class Optics:
         self.hdr.use(0)
         self.reduce_quad.render(vertices=3)
         self.reflection.build_mipmaps()
-        self.raw.use()
+        self.moving.use()
         self.maps[0].use(0)
         self.ctx.enable_only(gl.DEPTH_TEST)
         self.reflection.use(12)
@@ -83,8 +90,8 @@ class Optics:
         self.shadow.clear(depth=1.0)
         for obj in (self.solid, self.clips, self.arms):
             obj[1].render()
-        self.raw.use()
-        self.raw.clear(0.016, 0.002, 0.003, 1.0, depth=1.0)
+        self.moving.use()
+        self.moving.clear(0., 0., 0., 1.0, depth=1.0)
         for i, tex in enumerate(self.maps):
             tex.use(i)
         self.sun.use(3)
@@ -106,11 +113,11 @@ class Optics:
             self.hdr.use(0)
             self.z.use(1)
             self.copy_quad.render(vertices=3)
-            self.raw.use()
             self.maps[0].use(0)
             self.maps[1].use(1)
             self.backing.use(21)
             ctx.enable_only(gl.DEPTH_TEST)
+        self.raw.use()
         ctx.enable(gl.BLEND)
         ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA
         self.raw.depth_mask = False
@@ -124,6 +131,7 @@ class Optics:
         self.z.use(5)
         self.reflection.use(12)
         self.glass.use(6)
+        self.travel.use(7)
         self.lens["focal"].value = 0.5 * w / np.tan(np.deg2rad(0.5 * cam.fov))
         self.lens["exposure"].value = cam.exposure
         self.lens["distortion"].value = cam.distortion

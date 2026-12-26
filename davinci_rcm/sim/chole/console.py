@@ -294,6 +294,8 @@ class Console:
                     "surface_indent_mm",
                     "leaf_hits",
                     "pole_depth_mm",
+                    "jaw_bulge_mm",
+                    "bridge_length_mm",
                     "yielded",
                     "film_mm3",
                     "wall_film_mm3",

@@ -18,14 +18,17 @@ void main(){
         beauty=vec4(wall+glint*2.28,min(1.,a)*(1.-smoothstep(.85,1.,d)));
     }else if(species>3.5){
         float tag=(species-4.)/.44;
-        vec2 q=local*vec2(.24,.16)+vec2(.31*tag+.18*life,.34*tag-.29*life);
+        vec2 wisp=local;
+        wisp.x+=.22*sin(4.5*wisp.y-5.4*life+3.6*tag)*(.44+life);
+        vec2 q=wisp*vec2(.29,.135)+vec2(.31*tag+.18*life,.34*tag-.29*life);
         vec2 flow=texture(grain,q*.79).rg-.5;
         q+=vec2(flow.y,-flow.x)*(.059+.123*life);
         vec3 eddy=texture(grain,q).rgb;
         vec3 wisps=texture(grain,q*1.87+.039*eddy.gr).rgb;
         float w=eddy.r+.53*wisps.g+.19*eddy.b;
-        float density=smoothstep(.42,1.26,w)*pow(1.-d,1.61);
-        float opticalDepth=.132*density*smoothstep(.01,.18,life)*pow(1.-life,1.64);
+        float fold=exp(-6.*abs(wisp.x+.4*(eddy.g-.5)));
+        float density=smoothstep(.48,1.22,w)*pow(1.-d,1.55)*(.69+1.38*fold);
+        float opticalDepth=.156*density*smoothstep(.01,.16,life)*pow(1.-life,1.89);
         vec3 scatter=mix(vec3(.275,.222,.181),vec3(.46,.447,.427),.26+.68*wisps.g);
         beauty=vec4(scatter,1.-exp(-opticalDepth));
     }else discard;

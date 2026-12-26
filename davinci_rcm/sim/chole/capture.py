@@ -19,6 +19,7 @@ DEFORMATION = {
         "haze",
         "wall_film_mm3",
         "meniscus_mm3",
+        "bridge_length_mm",
         "max_damage",
         "yielded",
         "pool_height_mm",
@@ -29,6 +30,7 @@ DEFORMATION.update(
 )
 DEFORMATION.update(pole_depth_mm=(2,), leaf_hits=(4,), film_mm3=(2,), emitted_packets=(2,))
 DEFORMATION.update(crown_mark=(2,), pole_pallor=(2,), respiration_mm=())
+DEFORMATION.update(jaw_bulge_mm=(2,), airborne_mm3=(2,))
 
 
 class Recorder(BaseRecorder):
@@ -59,7 +61,7 @@ class Recorder(BaseRecorder):
             geometry_sha256=atlas["sha256"],
             attribution=atlas["credit"],
             jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
-            optics="Centre-weighted focus, wet coat, lens history and sleeve refraction. Blur affects RGB only.",
+            optics="Tissue focus, sleeve refraction and a finite shutter from adjacent ticks. RGB only.",
             simulation="XPBD bulk, viscoelastic tooth contact, fibre release and two-species capillary flow",
             depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
         )

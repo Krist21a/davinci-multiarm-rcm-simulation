@@ -9,6 +9,11 @@ uniform sampler2D bed_state,wall_state,fracture;
 uniform sampler2D layers;
 uniform sampler2D insertion;
 uniform vec4 bounds;
+#ifndef SHADOW
+uniform mat4 previous_vp,prior_parts[16];
+uniform sampler2D prior_wall,prior_bed;
+noperspective out vec2 travelUV;
+#endif
 out vec4 wallLayer;
 uniform float lift;
 out float compressed;
@@ -179,6 +184,19 @@ void main(){
     gl_Position=shadow;
 #else
     gl_Position=viewproj*vec4(pos,1.);
+    vec3 old=pos;
+    if(id==1){
+        ivec2 q=ivec2(in_uv.yx*vec2(158.,224.)+.5);
+        vec4 history=texelFetch(prior_wall,q,0);
+        old=history.xyz;
+        tether.x=history.w;
+    }else if(id==0){
+        old.z=in_pos.z+textureLod(prior_bed,.5+pos.yx*(2./161.),0.).r;
+    }else if(id>=10&&id!=13&&id!=16){
+        old=(prior_parts[int(in_mat.z+.5)]*vec4(in_pos,1.)).xyz;
+    }
+    vec4 prev=previous_vp*vec4(old,1.);
+    travelUV=.5*(prev.xy/max(5.,prev.w)-gl_Position.xy/max(5.,gl_Position.w));
 #endif
     gl_Position.z+=lift*.00000001;
 }

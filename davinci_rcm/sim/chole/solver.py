@@ -55,6 +55,7 @@ class Body:
         self.warnings = 0
         self.tool = np.zeros((7, 3), "f4")
         self.drops = np.zeros((DROPS, 4), "f4")
+        self.links = np.zeros(DROPS, "i4")
         self.speed = self.drops.copy()
         self.ptr = 0
         for name, dtype in (
@@ -106,6 +107,7 @@ class Body:
         self.fluids = zero(DROPS, wp.vec4)
         self.vel = zero(DROPS, wp.vec4)
         self.impulse = zero(DROPS, wp.vec3)
+        self.ties = zero(DROPS, int)
         self.frame = 0
         self.leaves = zero(16, wp.vec3)
         self.profiles = wp.array(bite.profiles(codes), dtype=wp.vec4, device=self.device)
@@ -116,6 +118,8 @@ class Body:
         self.layers = zero(NU * NV, wp.vec4)
         self.teeth = zero(NU * NV, int)
         self.depth = zero(NU * NV, float)
+        self.extruded = zero(NU * NV, float)
+        self.rise = np.zeros(NU * NV, "f4")
         self.hit_counts = [0] * 4
         self.missing = [0, 0]
         self.crush_site = [None, None]
@@ -132,6 +136,9 @@ class Body:
         self.temp = wp.empty_like(self.film)
         self.rain = zero(LOCAL * LOCAL * 2, int)
         self.pools = np.zeros((LOCAL, LOCAL, 2), "f4")
+        self.wave = zero((LOCAL, LOCAL), wp.vec2)
+        self.next_wave = wp.empty_like(self.wave)
+        self.ripples = np.zeros_like(self.pools)
         self.sent = np.zeros(2, "i4")
         ref = self.skin.reshape(NU, NV, 3)[:, :-1]
         self.area = np.clip(
@@ -217,6 +224,12 @@ class Body:
                 m.recover, NU * NV, self.under, self.raw, self.crest, self.memory, self.creep, self.layers,
                 self.blanch, self.surface, self.depth
             )
+            self._launch(k.normals, NU * NV, self.surface, self.normal)
+            self._launch(
+                m.extrusion, NU * NV, self.surface, self.normal, self.depth, self.crest,
+                self.teeth, self.leaves, self.profiles, self.extruded, self.under
+            )
+            wp.copy(self.surface, self.under)
             self._launch(k.normals, NU * NV, self.surface, self.normal)
         self._launch(k.volume, self.nt, self.X, self.g_t, self.g_vol, self.det)
 
@@ -355,7 +368,10 @@ class Body:
         self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.next_wet)
         self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.wet)
         self._launch(m.cohere, DROPS, self.fluids, self.vel, self.impulse)
+        self._launch(m.neck, DROPS, self.fluids, self.vel, self.impulse, self.ties, self.surface)
         self._launch(m.land, DROPS, self.fluids, self.vel, self.g_height, self.rain, self.impulse)
+        self._launch(m.ripple, (LOCAL, LOCAL), self.rain, self.film, self.wave, self.next_wave)
+        wp.copy(self.wave, self.next_wave)
         self._launch(m.deposit, (LOCAL, LOCAL), self.rain, self.film)
         self._bed_flow()
 
@@ -432,6 +448,7 @@ class Body:
         if self.drops[:, 3].max() > 0:
             self.fluids.assign(self.drops)
             self.vel.assign(self.speed)
+            self.ties.assign(self.links)
         if self.changed:
             self.wet.assign(self.runoff)
             self.changed = False
@@ -442,6 +459,7 @@ class Body:
         self.p = self.X.numpy()
         self.edge = self.end.numpy()
         self.skin = self.surface.numpy()
+        self.rise = self.extruded.numpy()
         self.normals = self.normal.numpy()
         self.mask = self.status.numpy()
         self.ratio = self.det.numpy()
@@ -451,12 +469,15 @@ class Body:
         if flowing:
             self.drops = self.fluids.numpy()
             self.speed = self.vel.numpy()
+            self.links = self.ties.numpy()
+            self.links[self.drops[:, 3] <= 0] = 0
         self.attachment = self.roots.numpy()
         self.cracks = self.fracture.numpy()
         if self.mask.any():
             self.breaks = self.severed.numpy()
         if flowing:
             self.pools = self.film.numpy()
+            self.ripples = self.wave.numpy()
         if self.sent[1]:
             self.runoff = self.wet.numpy()
             self.sheen[:, :-1] = (self.runoff / self.area).reshape(NU, NV - 1)
@@ -534,10 +555,11 @@ class Body:
         self.sent[1] += 1
         self.changed = True
 
-    def emit(self, point, kind, vel):
+    def emit(self, point, kind, vel, anchor=None):
         n = len(vel)
         self.sent[int(kind == 2)] += n
         ix = (self.ptr + np.arange(n)) % DROPS
+        self.links[ix] = int(anchor) + 1 if anchor is not None and kind == 2 else 0
         self.drops[ix, :3] = point
         self.drops[ix, 3] = 54
         self.speed[ix, :3] = vel

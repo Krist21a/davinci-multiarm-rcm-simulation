@@ -115,8 +115,9 @@ class Transfer:
         self.atlas = np.zeros((16, 48, 96, 4), "f4")
         self.rng = np.random.default_rng(77102)
         self.sites = np.zeros((16, 4), "f4")
-        self.foot = np.stack(np.mgrid[-4:5, -6:7], axis=-1).reshape(-1, 2)
+        self.foot = np.stack(np.mgrid[-6:7, -7:8], axis=-1).reshape(-1, 2)
         self.weight = np.exp(-np.sum((self.foot / [2.64, 3.6]) ** 2, 1)).astype("f4")
+        self.hook = np.exp(-np.sum((self.foot / [4.2, 4.8]) ** 2, 1)).astype("f4")
         self.decay = np.array([0.998, 0.994, 0.979, 0.999], "f4")
 
     def stamp(self, slot, local, dye):
@@ -128,15 +129,35 @@ class Transfer:
         inside = (y >= 1) & (y < 47) & (x >= 1) & (x < 95)
         if not inside.any():
             return
-        stain = np.asarray(dye, "f4")[None, None, :] * self.weight[None, :, None]
+        footprint = self.hook if slot == 7 else self.weight
+        stain = np.asarray(dye, "f4")[None, None, :] * footprint[None, :, None]
         stain = stain * self.rng.uniform(0.45, 1.0, (*x.shape, 1)).astype("f4")
         np.maximum.at(self.atlas[slot], (y[inside], x[inside]), stain[inside])
         self.sites[slot] = np.maximum(self.sites[slot], stain[inside].max(0))
+
+    def drain(self, slots):
+        """Move the wet stain down the current tool, leaving dry residue fixed."""
+        for slot in np.flatnonzero(self.sites[:, 1:3].max(1) > 0.003):
+            # Project the same down vector as wall runoff onto the two atlas
+            # axes. Transport only a mobile fraction, with an open boundary.
+            x, y, z = -slots[slot, 2, :3] - 0.316 * slots[slot, 1, :3]
+            film = self.atlas[slot, :, :, 1:3]
+            for axis, speed in enumerate((z + 0.39 * x, y)):
+                plane = film.swapaxes(0, axis)
+                if speed < 0.0:
+                    plane = plane[::-1]
+                moved = plane * (np.array([0.069, 0.162], "f4") * abs(speed))
+                plane -= moved
+                plane[1:] += moved[:-1]
+                plane[[0, -1]] = 0.0
+            self.sites[slot, 1:3] = film.max(axis=(0, 1))
 
     def advance(self, b, d, poses, jaws, mode, new):
         self.atlas *= self.decay
         self.sites *= self.decay
         slots = transforms(poses, b.codes, jaws).transpose(0, 2, 1)
+        if d.bile or d.blood or d.injury:
+            self.drain(slots)
 
         def local(slot, points):
             return (points - slots[slot, :3, 3]) @ slots[slot, :3, :3]

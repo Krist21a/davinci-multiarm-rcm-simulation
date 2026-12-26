@@ -1,5 +1,5 @@
 #version 330
-uniform sampler2D hdr, zbuf, surround, glass;
+uniform sampler2D hdr, zbuf, surround, glass, travel;
 // Exposure response, airborne vapour, wet fraction and downward travel.
 uniform vec4 history;
 uniform float last_level;
@@ -12,7 +12,11 @@ layout(location=1) out float z_m;
 
 float mm(vec2 uv){return 1900./(380.-375.*texture(zbuf,uv).r);}
 float lum(vec3 x){return dot(x,vec3(.27,.59,.14));}
-float rnd(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+float rnd(vec2 p){
+    vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+    q+=dot(q,q.yzx+19.19);
+    return fract((q.x+q.y)*q.z);
+}
 vec3 filmic(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
 void main(){
     vec2 p=(st-.5)*vec2(2.,1.125);
@@ -49,6 +53,12 @@ void main(){
     float blur=min(5.6*size_px.x/1280.,1.32*focal*abs(1./z-1./focus_mm));
     blur*=.55+.45*transmittance;
     float width=(.16+.71*r2)*size_px.x/1280.+blur;
+    // Short shutter, integrated in the existing aperture samples. Use only
+    // motion between consecutive simulation steps and reject depth jumps.
+    vec2 sweep=texture(travel,at).rg*size_px*.29;
+    float distancePx=length(sweep);
+    sweep*=min(1.,.0055*size_px.x/max(.0001,distancePx));
+    float moving=smoothstep(.49,3.6,distancePx)*(.38+.62*transmittance);
     float accepted=0.;
     vec3 defocus=vec3(0.);
     for(int i=0;i<samples;i++){
@@ -63,16 +73,17 @@ void main(){
         vec3 sampleRGB=texture(hdr,samp).rgb;
         diffuse+=min(vec3(.89),sampleRGB)*weight;
         mass+=weight;
-        halo+=max(light-.52,vec3(0.));
+        halo+=min(vec3(4.2),max(light-.43,vec3(0.)))*(1.39-.84*q);
         vec2 aperture=dir-.22*p*dot(p,dir);
-        vec2 ray=at+px*aperture*sqrt(q)*width;
+        float shutter=fract(float(i)*.4166667+.035*seed);
+        vec2 ray=at+px*(aperture*sqrt(q)*width+sweep*(shutter-.25));
         float gap=mm(ray)-z;
         float keep=1.-.94*smoothstep(1.1,6.,abs(gap));
         defocus+=texture(hdr,ray).rgb*keep;
         accepted+=keep;
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
     }
-    col=mix(col,defocus/accepted,clamp(.11+.38*r2+.29*blur*1280./size_px.x,0.,.97));
+    col=mix(col,defocus/accepted,clamp(.11+.38*r2+.29*blur*1280./size_px.x+.76*moving,0.,.97));
     // Lateral scattering is longer in red and stops at the depth boundary.
     float isTissue=smoothstep(.004,.07,col.r-col.b*.86);
     vec3 spread=(diffuse+col)/(mass+1.);
@@ -83,7 +94,7 @@ void main(){
     // Log average of the actual illuminated field, excluding tools and smoke.
     float gain=clamp(exp2(.22*(-3.90-meter))*history.x,.74,1.28);
     vec3 stray=textureLod(surround,at,3.6).rgb;
-    col+=.070*halo*inv+vec3(.0014,.00055,.00095);
+    col+=(.100+.068*history.y)*halo*inv+vec3(.0014,.00055,.00095);
     col+=.015*stray;
     col=mix(col,soft,.14+.06*r2);
     col+=vec3(.029,.008,.003)*lum(col)*min(1.,occ*.17);

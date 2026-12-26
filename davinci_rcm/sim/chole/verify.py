@@ -23,7 +23,7 @@ CASES = (
     ("hook", "release", "hook", 44, (1, 138, 353)),
     ("follow", "follow", "hook", 26, (66, 105, 150, 201, 278, 353)),
     ("bite", "bite", "hook", 18, (53, 80, 96, 152)),
-    ("spill", "spill", "hook", 26, (66, 110, 135, 163, 211)),
+    ("spill", "spill", "hook", 26, (66, 110, 135, 145, 163, 211)),
     ("tear", "tear", "hook", 26, (104, 105)),
     ("scissors", "release", "scissors", 44, (74, 138, 303)),
 )
@@ -33,6 +33,7 @@ FIELDS = (
     "total",
     "torn",
     "pole_depth_mm",
+    "jaw_bulge_mm",
     "crown_mark",
     "pole_pallor",
     "respiration_mm",
@@ -40,6 +41,8 @@ FIELDS = (
     "wall_film_mm3",
     "emitted_packets",
     "meniscus_mm3",
+    "bridge_length_mm",
+    "airborne_mm3",
     "removed_faces",
     "verified_done",
     "released",
@@ -138,16 +141,25 @@ def capture(case, out, width, encode, prefix=""):
     cfg = Settings(kit, width, 2, True, angle)
     path = out / f"{prefix}{name}.mp4" if encode else None
     images = {}
+    balance = np.zeros(2)
+    lengths = []
     with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
         scorer = CholeScorer(backend)
         for number, (_, decision, _) in enumerate(trace(backend, scenario), 1):
+            # Independent audit after control, including unsaved frames. The
+            # attached bud is pending until its packets actually enter flight.
+            state = scorer.score()
+            lengths.append(state["bridge_length_mm"])
+            fluid = np.add(state["film_mm3"], state["airborne_mm3"])
+            fluid[1] += state["wall_film_mm3"]
+            emitted = np.multiply(state["emitted_packets"], (0.046, 0.0595))
+            balance = np.maximum(balance, np.abs(fluid - emitted))
             if stream is not None or number in shots or not decision.allowed:
                 obs = backend.observe()
                 if stream is not None:
                     stream.send(obs.rgb)
                 if number in shots or not decision.allowed:
                     label = f"{name}-{number}"
-                    state = scorer.score()
                     images[label] = dict(
                         check_image((obs.rgb, obs.depth_m)), **{k: state[k] for k in FIELDS}
                     )
@@ -171,6 +183,10 @@ def capture(case, out, width, encode, prefix=""):
             frames=number,
             decision=decision.code,
             reset_required=backend.reset_required,
+            max_balance_error_mm3=balance.tolist(),
+            bridge_intervals=int(np.count_nonzero(np.diff(np.sign([0.0] + lengths)) > 0.0)),
+            peak_bridge_mm=max(lengths),
+            peak_bridge_frame=int(np.argmax(lengths)) + 1 if max(lengths) > 0.0 else None,
             final={k: final[k] for k in FIELDS},
             images=images,
         )

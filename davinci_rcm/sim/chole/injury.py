@@ -35,6 +35,59 @@ def path_on_wall(body, start):
     return path
 
 
+def incision(atlas, skin, index, travel):
+    """Store a tapered opening in wall UVs, aligned with the tangential strike."""
+    i, j = divmod(int(index), NV)
+    strip = skin.reshape(NU, NV, 3)
+    du = strip[min(NU - 1, i + 1), j] - strip[max(0, i - 1), j]
+    dv = strip[i, (j + 1) % (NV - 1)] - strip[i, (j - 1) % (NV - 1)]
+    du = du * ((NU - 1) / (SIZE * (1 if i in (0, NU - 1) else 2)))
+    dv = dv * ((NV - 1) / (2 * SIZE))
+    # Least squares also handles a foreshortened or collapsed tangent.
+    axis = np.linalg.lstsq(np.stack((du, dv), axis=1), travel, rcond=0.05)[0]
+    if np.linalg.norm(axis) < 0.3:
+        axis = np.array([1.0, 0.23])
+    axis /= np.linalg.norm(axis)
+    cx, cy = i * SIZE / (NU - 1) - 0.5, j * SIZE / (NV - 1) - 0.5
+    y, x = np.mgrid[-13:14, -13:14] + np.rint([cy, cx]).astype(int)[:, None, None]
+    u, v = x - cx, y - cy
+    a, b = u * axis[0] + v * axis[1], v * axis[0] - u * axis[1]
+    b += 0.52 * np.sin(0.71 * a) + 0.19 * np.sin(1.64 * a + 0.36 * b)
+    distance = np.abs(b) / 3.3 + (a / 10.7) ** 2
+    mark = np.clip(1.18 - distance, 0.0, 1.0)
+    valid = (x >= 0) & (x < SIZE)
+    dst = (y[valid] % SIZE, x[valid], 3)
+    atlas[dst] = np.maximum(atlas[dst], (255 * mark[valid]).astype("u1"))
+
+
+def bridges(body):
+    """Material anchor, leading drop and neck width for each connected cohort.
+
+    These are optical samples of particles already in flight. The packet
+    volumes stay on the original particles until impact.
+    """
+    indices = np.flatnonzero(body.links)
+    if not len(indices):
+        return []
+    groups = {}
+    for i in indices:
+        key = (int(body.links[i] - 1), int(54 - body.drops[i, 3]))
+        groups.setdefault(key, []).append(i)
+    result = []
+    for (root, age), ids in groups.items():
+        base = body.skin[root] + 0.08 * body.normals[root]
+        head = body.drops[ids, :3].mean(0)
+        length = float(np.linalg.norm(head - base))
+        if length < 0.01:
+            continue
+        # Shorter, younger ligaments have larger cross sections. During pinch
+        # off the neck drains into the leading drop.
+        radius = (len(ids) * 0.0595 * 0.23873) ** (1.0 / 3.0)
+        neck = radius * (0.93 - 0.069 * age) / np.sqrt(1.0 + 0.86 * length)
+        result.append((base, head, length, float(neck)))
+    return result
+
+
 class Damage:
     def __init__(self):
         self.atlas = np.zeros((SIZE, SIZE, 4), "u1")
@@ -43,6 +96,7 @@ class Damage:
         self.injury = set()
         self.sources = []
         self.buds = []
+        self.bridges = []
         self.paths = {}
         self.membrane = Membrane()
         self.plate = Plate()
@@ -97,6 +151,7 @@ class Damage:
         if hit and not self.touching[1] and self.wall_quiet == 0:
             j = crush if crush is not None else body.impact
             self.add(2, body.skin[j], j)
+            incision(self.wall, body.skin, j, tip - previous if crush is None else np.zeros(3))
         self.wall_quiet = 14 if hit else max(0, self.wall_quiet - 1)
         self.touching = [deep, hit]
         self.tip_wall = body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)
@@ -105,8 +160,10 @@ class Damage:
         if mode == 1 and (deep or self.tip_wall or len(new)):
             self.heat += 1
             self.active = True
-            # Give each parcel its own dispersion, fixed at emission time.
-            self.smoke.append((tip.copy(), 0, (self.heat * 0.618034) % 1.0))
+            # Inherit a small component of the instrument wake. Evolve only
+            # on accepted ticks, including when the camera is not sampled.
+            wake = 0.46 * (tip - previous)
+            self.smoke.append((tip.copy(), 0, (self.heat * 0.618034) % 1.0, wake))
             if deep:
                 paint(self.atlas, 0.5 + tip[0] / 96.0, 0.5 + tip[1] / 96.0, 2, 9)
             if self.tip_wall:
@@ -117,7 +174,18 @@ class Damage:
                 self.scorched[new] = True
         if len(new) or len(tears):
             self.plate.advance(body.mask, self.scorched)
-        self.smoke = [(p, age + 1, tag) for p, age, tag in self.smoke if age < 39][-39:]
+        plume = []
+        for p, age, tag, wake in self.smoke:
+            if age >= 39:
+                continue
+            theta = 0.21 * age + 0.29 * p[0] - 0.16 * p[1] + 1.8 * tag
+            drift = np.array([
+                0.19 * np.sin(theta) + 0.12 * (tag - 0.5),
+                0.21 + 0.115 * np.cos(theta) + 0.05 * tag,
+                0.29 + 0.104 * tag,
+            ])
+            plume.append((p + drift + wake, age + 1, tag, 0.81 * wake))
+        self.smoke = plume
         nxt = []
         self.buds = []
         for kind, point, index, age, pending in self.sources:
@@ -160,7 +228,7 @@ class Damage:
                         vel[:, 1] -= 0.123 + 0.079 * np.cos(0.42 * age) + 0.075 * neck
                         vel[:, 2] += 0.051 - (0.27 + 0.21 * np.sin(age * 0.877)) * neck
                         start = point + 0.34 * direction + np.outer(neck, [0.04, -0.25, -0.88])
-                        body.emit(start, kind, vel)
+                        body.emit(start, kind, vel, anchor=tip_id)
                         pending = 0
                     if pending:
                         self.buds.append((point + 0.23 * direction, pending))
@@ -182,6 +250,7 @@ class Damage:
             if age < 112:
                 nxt.append((kind, point, index, age + 1, pending))
         self.sources = nxt
+        self.bridges = bridges(body)
         ids = np.flatnonzero(body.drops[:, 3] > 0)
         if not len(ids):
             return

@@ -1,6 +1,6 @@
 #version 330
 in vec3 center,velocity;
-in float radius,kind;
+in float radius,kind,bridge;
 uniform mat4 vp;
 uniform vec3 horiz,vert;
 out vec2 local;
@@ -18,5 +18,9 @@ void main(){
     // The shutter integrates only part of the travel between 30 Hz steps.
     float reach=min(speed*.31,.88*radius);
     vec2 p=radius*(u*local.y+side*local.x*(1.-.10*stretch))+reach*u*(local.y-.72);
+    if(bridge>.5){
+        stretch=0.;
+        p=side*local.x*radius+u*local.y*max(radius,1.31*speed);
+    }
     gl_Position=vp*vec4(center+horiz*p.x+vert*p.y,1.);
 }

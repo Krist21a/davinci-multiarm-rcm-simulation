@@ -239,7 +239,14 @@ class Live(Optics, base.Scene):
         self.fibres = np.zeros((2, BUNDLES * ROWS, 4), "f4")
         self.coating_state = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
         self.pg["layers"].value = 18
-        self.flow_bed = self.keep(ctx.texture((LOCAL, LOCAL), 2, dtype="f4"))
+        self.prior_wall = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
+        self.prior_bed = self.keep(ctx.texture((LOCAL, LOCAL), 1, dtype="f4"))
+        self.prior_bed.repeat_x = self.prior_bed.repeat_y = False
+        self.wall_motion = np.empty((NU * NV, 4), dtype="f4")
+        self.pg["prior_wall"].value = 22
+        self.pg["prior_bed"].value = 23
+        self.flow_bed = self.keep(ctx.texture((LOCAL, LOCAL), 4, dtype="f4"))
+        self.free_surface = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.flow_sac = self.keep(ctx.texture((NV, NU), 1, dtype="f4"))
         for tex in (self.flow_sac, self.flow_bed):
             tex.repeat_x = tex.repeat_y = False
@@ -258,7 +265,8 @@ class Live(Optics, base.Scene):
         self.dynamic = []
         for i, name in enumerate(("wall_pos", "wall_n", "strands", "bed_wet", "wall_wet")):
             tex = self.keep(ctx.texture(shapes[i], 3 if i < 2 else 4, dtype="f4" if i < 3 else "f1"))
-            tex.repeat_x = tex.repeat_y = False
+            tex.repeat_x = False
+            tex.repeat_y = name == "wall_wet"
             self.dynamic.append(tex)
             for pg in (self.pg, self.depthpg):
                 if name in pg:
@@ -296,7 +304,7 @@ class Live(Optics, base.Scene):
                 fragment_shader=(HERE / "effects.frag").read_text(),
             )
         )
-        self.mbuf = self.keep(ctx.buffer(reserve=(DROPS + MAX_BUBBLES + 64) * 36, dynamic=True))
+        self.mbuf = self.keep(ctx.buffer(reserve=(2 * DROPS + MAX_BUBBLES + 64) * 36, dynamic=True))
         self.mist = self.keep(
             ctx.vertex_array(
                 self.mpg, [(self.mbuf, "3f 1f 1f 1f 12x /i", "center", "radius", "kind", "age")]
@@ -312,7 +320,8 @@ class Live(Optics, base.Scene):
         self.deposit["scene_z"].value = 5
         self.cloud = self.keep(
             ctx.vertex_array(
-                self.deposit, [(self.mbuf, "3f 1f 1f 4x 3f /i", "center", "radius", "kind", "velocity")]
+                self.deposit,
+                [(self.mbuf, "3f 1f 1f 1f 3f /i", "center", "radius", "kind", "bridge", "velocity")],
             )
         )
         self.mix = self.keep(
@@ -350,7 +359,19 @@ class Live(Optics, base.Scene):
         self.maps[0].use(0)
         ctx.enable(gl.DEPTH_TEST)
 
-    def render(self, body, poses, jaw, damage, cam):
+    def render(self, body, poses, jaw, damage, cam, shutter):
+        prior, opening, camera, wall, floor = shutter
+        self.wall_motion[:, :3] = wall
+        self.wall_motion[:, 3] = body.rise
+        self.prior_wall.write(self.wall_motion)
+        self.prior_wall.use(22)
+        self.prior_bed.write(floor)
+        self.prior_bed.use(23)
+        self.pg["prior_parts"].write(transforms(prior, self.codes, opening))
+        base.write_uniform(
+            self.pg, "previous_vp",
+            base.project(camera.eye, camera.look, cam.fov, self.size[0] / self.size[1], camera.roll_deg),
+        )
         self.capsule.use(19)
         revision = (damage.plate, damage.plate.revision)
         if self.last_plate != revision:
@@ -367,7 +388,9 @@ class Live(Optics, base.Scene):
         spilled = bool(damage.bile or damage.blood or damage.injury)
         self.pg["spilled"].value = spilled
         if spilled:
-            self.flow_bed.write(body.pools)
+            self.free_surface[:, :, :2] = body.pools
+            self.free_surface[:, :, 2:] = body.ripples
+            self.flow_bed.write(self.free_surface)
             self.flow_sac.write(body.sheen)
         self.flow_bed.use(5)
         self.flow_sac.use(4)
@@ -403,7 +426,8 @@ class Live(Optics, base.Scene):
         for pg in (self.pg, self.depthpg):
             pg["parts"].write(matrices)
         ids = np.flatnonzero(body.drops[:, 3] > 0)
-        self.liquid_count = len(ids) + len(damage.buds)
+        necks = damage.bridges[: DROPS // 12]
+        self.liquid_count = len(ids) + len(damage.buds) + 11 * len(necks)
         self.instances = self.liquid_count + len(damage.smoke) + len(reaction.bubbles)
         if self.instances:
             a = np.zeros((self.instances, 9), "f4")
@@ -412,19 +436,24 @@ class Live(Optics, base.Scene):
             a[: len(ids), 3] = 0.232 + 0.17 * (0.5 + 0.5 * np.sin(ids * 41.1))
             a[: len(ids), 3] *= np.where(body.speed[ids, 3] == 2.0, 1.09, 1.2)
             a[: len(ids), 4] = body.speed[ids, 3]
-            a[: len(ids), 5] = 0.5
             for i, (point, n) in enumerate(damage.buds, len(ids)):
                 a[i, :3] = point
-                a[i, 3:6] = [0.25 + 0.26 * n ** (1.0 / 3.0), 2.0, 0.5]
-            for i, (point, t, tag) in enumerate(damage.smoke, self.liquid_count):
+                a[i, 3:5] = [0.25 + 0.26 * n ** (1.0 / 3.0), 2.0]
+            if necks:
+                t = np.linspace(0.0, 1.0, 11)[:, None]
+                for j, (base_point, tip, length, radius) in enumerate(necks):
+                    start = len(ids) + len(damage.buds) + 11 * j
+                    neck = a[start : start + 11]
+                    neck[:, :3] = base_point + t * (tip - base_point)
+                    neck[:, 1:3] -= t * (1.0 - t) * length * [0.061, 0.098]
+                    neck[:, 3] = radius * (1.0 + 2.1 * (t[:, 0] - 0.52) ** 2)
+                    neck[:, 4:6] = [2.0, 1.0]
+                    # Tangent is one sample interval. Project it in the
+                    # vertex shader to keep even a thinning neck continuous.
+                    neck[:, 6:] = np.gradient(neck[:, :3], axis=0)
+            for i, (point, t, tag, _) in enumerate(damage.smoke, self.liquid_count):
                 u = t / 40.0
-                # Start at the moving contact site. Buoyant drift and shear
-                # separate neighbouring parcels as the plume loses opacity.
-                a[i, :3] = point + [
-                    u * (3.6 * np.sin(5.3 * u + 0.16 * point[0]) + 3.7 * (tag - 0.5)),
-                    u * (8.4 + 2.2 * tag + 0.94 * np.sin(7.0 * u + 3.0 * tag)),
-                    u * (12.7 + 3.0 * tag),
-                ]
+                a[i, :3] = point
                 a[i, 3:6] = [0.65 + (7.4 + 2.7 * tag) * u**0.84, 4.0 + 0.44 * tag, u]
             for i, (point, t, r) in enumerate(reaction.bubbles, self.liquid_count + len(damage.smoke)):
                 u = t / 10.0

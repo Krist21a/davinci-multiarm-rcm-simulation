@@ -50,6 +50,7 @@ class _Engine:
         self.ticks = self.mode = self.old_open = 0
         self.energized = False
         self.crush = None
+        self.current_exposure = None
         self.elapsed = {}
 
     def open(self):
@@ -82,6 +83,14 @@ class _Engine:
 
     def _advance_scope(self):
         self.damage.scope.advance(self.body, self.poses[3], self.cfg.fov_deg, self.damage.active)
+        # Keep two accepted poses. Rendering or rejecting an action must not
+        # consume shutter history. Skin readbacks are replaced each tick.
+        frame = (
+            tuple(self.poses), self.jaws.copy(), self.q[3].copy(),
+            self.body.skin, self.body.floor_map[:, :, 0].copy(),
+        )
+        self.last_exposure = self.current_exposure or frame
+        self.current_exposure = frame
 
     def _readback(self):
         self.parts = capsules(self.poses, self.jaws, self.dock.codes)
@@ -100,7 +109,9 @@ class _Engine:
         if self.cached is None:
             start = perf_counter()
             camera = replace(self.dock.camera(self.q[3]), fov=self.cfg.fov_deg)
-            rgb, z = self.scene.render(self.body, self.poses, self.jaws, self.damage, camera)
+            prior, opening, ecm, wall, bed = self.last_exposure
+            shutter = (prior, opening, self.dock.camera(ecm), wall, bed)
+            rgb, z = self.scene.render(self.body, self.poses, self.jaws, self.damage, camera, shutter)
             if self.scene.ctx.error != "GL_NO_ERROR":
                 raise RuntimeError("Invalid render pass")
             self.cached = SensorObservation(rgb, z, self.dock.encoders(self.q, self.jaws))
@@ -145,10 +156,16 @@ class _Engine:
             tooth_depth_mm=b.mark,
             engagement=b.jaw_load,
             pole_depth_mm=b.marks,
+            jaw_bulge_mm=(float(b.rise[:mid].max()), float(b.rise[mid:].max())),
             crown_mark=[float(side[:, 0].max()) for side in sides],
             pole_pallor=[float(side[:, 1].max()) for side in sides],
             respiration_mm=b.excursion,
             meniscus_mm3=0.0595 * sum(n for _, n in d.buds),
+            bridge_length_mm=max((p[2] for p in d.bridges), default=0.0),
+            airborne_mm3=(
+                float(0.046 * np.count_nonzero((b.drops[:, 3] > 0) & (b.speed[:, 3] != 2))),
+                float(0.0595 * np.count_nonzero((b.drops[:, 3] > 0) & (b.speed[:, 3] == 2))),
+            ),
             removed_faces=d.membrane.removed,
             plate_exposure=d.plate.fraction,
             thermal_peak=float(max(d.reaction.wall.temperature.max(), d.reaction.bed.temperature.max())),

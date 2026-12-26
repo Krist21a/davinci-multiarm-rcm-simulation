@@ -67,6 +67,56 @@ class Verification(unittest.TestCase):
         np.testing.assert_array_equal(delta[1:-1], 0.0)
         np.testing.assert_allclose(delta[0], -delta[-1], atol=1.0e-8)
 
+    def test_bridge_pulls_only_attached_bile_and_never_rejoins(self):
+        from .surface import wp, init
+        from .mechanics import neck
+
+        device = init()
+        state = np.array([[1, 0, 0, 51], [1, 0, 0, 51], [3, 0, 0, 54], [1, 0, 0, 46]], "f4")
+        velocity = wp.array([[0.1, 0, 0, k] for k in (2, 1, 2, 2)], dtype=wp.vec4, device=device)
+        links = wp.full(4, 1, dtype=int, device=device)
+        wall = wp.zeros(1, dtype=wp.vec3, device=device)
+
+        def update():
+            drops = wp.array(state, dtype=wp.vec4, device=device)
+            impulse = wp.zeros(4, dtype=wp.vec3, device=device)
+            wp.launch(neck, 4, inputs=[drops, velocity, impulse, links, wall], device=device)
+            return impulse.numpy()
+
+        pull = update()
+        self.assertLess(pull[0, 0], 0.0)
+        np.testing.assert_array_equal(pull[1:], 0.0)
+        np.testing.assert_array_equal(links.numpy(), [1, 0, 0, 0])
+        state[:, 0] = 0.8
+        np.testing.assert_array_equal(update()[1:], 0.0)
+
+    def test_impact_wave_damps_and_stops_at_dry_boundary(self):
+        from .surface import wp, init, LOCAL
+        from .mechanics import ripple
+
+        device = init()
+        hit = np.zeros((LOCAL, LOCAL, 2), "i4")
+        hit[80, 80, 1] = 4
+        layer = np.zeros_like(hit, "f4")
+        layer[75:86, 75:86, 1] = 0.08
+        count = wp.array(hit.ravel(), dtype=int, device=device)
+        bed = wp.array(layer, dtype=wp.vec2, device=device)
+        wave = wp.zeros((LOCAL, LOCAL), dtype=wp.vec2, device=device)
+        nxt = wp.empty_like(wave)
+        for i in range(60):
+            wp.launch(ripple, (LOCAL, LOCAL), inputs=[count, bed, wave, nxt], device=device)
+            wave, nxt = nxt, wave
+            if i == 0:
+                self.assertLess(wave.numpy()[80, 80, 0], -0.05)
+                np.testing.assert_array_equal(count.numpy(), hit.ravel())
+                count.zero_()
+            if i == 2:
+                self.assertNotEqual(wave.numpy()[81, 80, 0], 0.0)
+            if i == 13:
+                np.testing.assert_array_equal(wave.numpy()[layer[:, :, 1] == 0], 0.0)
+        self.assertLess(abs(wave.numpy()).max(), 0.0001)
+        np.testing.assert_array_equal(bed.numpy(), layer)
+
     def test_break_span_frozen_at_crossing_and_clock_advances_once(self):
         from .solver import Body
         from .mechanics import fracture_step
@@ -175,6 +225,9 @@ class Verification(unittest.TestCase):
         np.testing.assert_array_equal(before.rgb, b.observe().rgb)
         for k in (
             "tick",
+            "jaw_bulge_mm",
+            "airborne_mm3",
+            "bridge_length_mm",
             "crown_mark",
             "pole_pallor",
             "respiration_mm",
@@ -213,7 +266,10 @@ class Verification(unittest.TestCase):
                 if j == 105:
                     break
             state = s.score()
-            metrics = ("lens_film", "haze", "scope_gain", "smoke", "focus_mm", "plate_exposure")
+            metrics = (
+                "lens_film", "haze", "scope_gain", "smoke", "focus_mm", "plate_exposure",
+                "bridge_length_mm",
+            )
             return b.observe(), [state[k] for k in metrics]
 
         dense, left = run(True)
@@ -222,6 +278,38 @@ class Verification(unittest.TestCase):
         np.testing.assert_allclose(left, right, atol=5.0e-6)
         np.testing.assert_allclose(dense.depth_m, sparse.depth_m, atol=1.0e-5)
         self.assertLess(np.abs(dense.rgb.astype(float) - sparse.rgb).mean(), 0.4)
+
+    def test_shutter_sweeps_rgb_but_depth_samples_the_current_pose(self):
+        from .render import Live
+
+        # Use the same 18 degree optical angle as the bite regression clip.
+        b = CholeBackend(Settings("hook", 640, 1, True, 18))
+        self.addCleanup(b.close)
+        b.reset()
+        s = CholeScorer(b)
+        original = Live.render
+        reference = []
+
+        def compare(scene, body, poses, jaw, damage, cam, shutter):
+            frozen = (poses, jaw, cam, body.skin, body.floor_map[:, :, 0].copy())
+            reference.append(original(scene, body, poses, jaw, damage, cam, frozen))
+            return original(scene, body, poses, jaw, damage, cam, shutter)
+
+        changed = {}
+        for j, _ in enumerate(trace(b, "bite"), 1):
+            if j not in (15, 80, 96):
+                continue
+            with patch.object(Live, "render", compare):
+                moving = b.observe()
+            rgb, z = reference.pop()
+            np.testing.assert_array_equal(z, moving.depth_m)
+            changed[j] = np.count_nonzero(abs(moving.rgb.astype(int) - rgb) > 2)
+            self.assertEqual(s.score()["tick"], j)
+            if j == 96:
+                break
+        # Whole-frame pan, stationary grasp with respiration, local release.
+        self.assertGreater(changed[15], 3 * changed[96])
+        self.assertGreater(changed[96], max(12, 10 * changed[80]))
 
     def test_optical_focus_changes_rgb_without_biasing_axial_depth(self):
         from .lens import ScopeResponse
@@ -256,6 +344,42 @@ class Verification(unittest.TestCase):
         self.assertTrue(np.isfinite(out).all())
         self.assertGreater(np.abs(src - out).mean(), 0.001)
         np.testing.assert_allclose(out.sum(axis=(0, 1), dtype=np.float64), ref, rtol=2.0e-6)
+
+    def test_window_rise_wraps_the_seam_and_stops_at_metal(self):
+        from .surface import wp, init, NU, NV
+        from .mechanics import extrusion
+
+        device = init()
+        count = NU * NV
+        # A free strip bordered by loaded crests, including the duplicated seam.
+        axes = np.zeros((16, 3), "f4")
+        axes[5:8] = np.eye(3)
+        profile = np.full((4, 288, 161, 4), -8.0, "f4")
+        # One solid rail in front of x=0.2. The rest of this chart is open.
+        profile[1, 25, 80] = (0.21, 0.86, 1.0, 1.0)
+        p = np.tile([0.2, 12.0, 0.0], (count, 1)).astype("f4")
+        p[11 * NV + 3, 1] = 11.0
+        depth = np.ones((NU, NV), "f4")
+        depth[:, [0, 3, 4, -1]] = 0.0
+        actor = np.zeros(count, "i4")
+        actor[11 * NV + 4] = 2
+        rise = wp.zeros(count, dtype=float, device=device)
+        pos = wp.array(p, dtype=wp.vec3, device=device)
+        args = [
+            pos, wp.full(count, wp.vec3(1.0, 0.0, 0.0), dtype=wp.vec3, device=device),
+            wp.array(depth.ravel(), dtype=float, device=device),
+            wp.ones(count, dtype=float, device=device),
+            wp.array(actor, dtype=int, device=device),
+            wp.array(axes, dtype=wp.vec3, device=device),
+            wp.array(profile.reshape(-1, 4), dtype=wp.vec4, device=device),
+            rise, wp.empty_like(pos),
+        ]
+        wp.launch(extrusion, count, inputs=args, device=device)
+        h = rise.numpy().reshape(NU, NV)
+        np.testing.assert_array_equal(h[:, 0], h[:, -1])
+        np.testing.assert_array_equal(h[[0, -1]], 0.0)
+        self.assertGreater(min(h[11, 0], h[10, 3], h[10, 4]), 0.1)
+        np.testing.assert_array_equal(h[11, 3:5], 0.0)
 
     def test_folds_respect_teeth_caps_and_seam(self):
         from .surface import wp, init, buckle, NU, NV
@@ -301,6 +425,12 @@ class Verification(unittest.TestCase):
         rows = [s.score() for _ in trace(b, "spill")]
         counts = [r["meniscus_mm3"] for r in rows]
         bursts = np.where(np.diff(counts) < -0.05)[0]
+        span = np.array([r["bridge_length_mm"] for r in rows])
+        onsets = np.flatnonzero(np.diff(np.sign(np.r_[0.0, span])) > 0)
+        np.testing.assert_array_equal(onsets, bursts + 1)
+        self.assertGreater(span.max(), 2.0)
+        self.assertEqual(span[-1], 0.0)
+        self.assertTrue(all(span[j + 2] > span[j] for j in onsets))
         self.assertGreater(len(bursts), 4)
         self.assertGreater(len(set(np.diff(bursts))), 1)
         for r in rows:
@@ -311,6 +441,7 @@ class Verification(unittest.TestCase):
         b.reset()
         r = CholeScorer(b).score()
         self.assertEqual(r["active_drops"] + r["wall_film_mm3"] + r["meniscus_mm3"], 0.0)
+        self.assertEqual(r["bridge_length_mm"] + sum(r["airborne_mm3"]), 0.0)
 
     def open(self, kit="hook", practice=True):
         b = CholeBackend(Settings(kit, 480, 1, practice))
@@ -376,6 +507,11 @@ class Verification(unittest.TestCase):
             self.assertTrue(d)
             r.append(s.score())
         self.assertGreater(min(r[79]["leaf_hits"]), 3)
+        self.assertGreater(r[79]["jaw_bulge_mm"][0], 0.18)
+        self.assertLess(r[95]["jaw_bulge_mm"][0], 0.1)
+        self.assertLess(r[-1]["jaw_bulge_mm"][0], 0.01)
+        self.assertGreater(r[-1]["jaw_bulge_mm"][1], 0.18)
+        self.assertLessEqual(max(max(t["jaw_bulge_mm"]) for t in r), 0.380001)
         self.assertGreater(r[79]["pole_depth_mm"][0], r[52]["pole_depth_mm"][0] + 0.04)
         self.assertLess(r[95]["pole_depth_mm"][0], 0.1)
         # After release the wall recovers its shape first. Optical marks
@@ -389,6 +525,7 @@ class Verification(unittest.TestCase):
         b.reset()
         fresh = CholeScorer(b).score()
         self.assertEqual(fresh["crown_mark"], (0.0, 0.0))
+        self.assertEqual(fresh["jaw_bulge_mm"], (0.0, 0.0))
         self.assertEqual(fresh["pole_pallor"], (0.0, 0.0))
         self.assertEqual(fresh["respiration_mm"], 0.0)
         self.assertEqual(r[-1]["leaf_hits"][:2], (0, 0))
@@ -419,6 +556,12 @@ class Verification(unittest.TestCase):
         r = rows[-1]
         self.assertEqual(r["active_drops"], 0)
         self.assertEqual(r["emitted_packets"], (315, 147))
+        for t in rows:
+            tracked = np.add(t["film_mm3"], t["airborne_mm3"])
+            tracked[1] += t["wall_film_mm3"]
+            np.testing.assert_allclose(
+                tracked, np.multiply(t["emitted_packets"], [0.046, 0.0595]), atol=5e-6, rtol=0.0
+            )
         self.assertGreater(max(t["meniscus_mm3"] for t in rows), 0.2)
         self.assertGreater(r["wall_film_mm3"], 0.5)
         self.assertGreater(min(r["film_mm3"]), 0.5)
@@ -791,7 +934,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M9")
+            self.assertEqual(metadata(ep)["scene_version"], "M10")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
@@ -799,6 +942,9 @@ class Verification(unittest.TestCase):
                 self.assertEqual(z["eval_pole_pallor"].shape, (10, 2))
                 self.assertEqual(z["eval_respiration_mm"].shape, (10,))
                 self.assertEqual(z["eval_film_mm3"].shape, (10, 2))
+                self.assertEqual(z["eval_airborne_mm3"].shape, (10, 2))
+                self.assertEqual(z["eval_bridge_length_mm"].shape, (10,))
+                self.assertEqual(z["eval_jaw_bulge_mm"].shape, (10, 2))
                 self.assertEqual(z["eval_residue"].shape, (10, 4))
                 self.assertEqual(z["eval_thermal_peak"].shape, (10,))
                 for key in ("eval_scope_gain", "eval_lens_film", "eval_haze", "eval_focus_mm", "eval_plate_exposure"):
