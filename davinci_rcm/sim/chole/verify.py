@@ -1,4 +1,5 @@
 """Reproduce the synthetic regression clips and end-to-end RGB-D timings."""
+
 import argparse
 from contextlib import contextmanager
 import json
@@ -26,10 +27,26 @@ CASES = (
     ("scissors", "release", "scissors", 44, (74, 138, 303)),
 )
 FIELDS = (
-    "tick", "cut", "total", "torn", "removed_faces", "verified_done", "released",
-    "liver_bleed_events", "gallbladder_perforations", "critical_structure_injury",
-    "thermal_peak", "bed_conversion", "wall_conversion", "bubbles", "residue",
-    "volume_error", "limited_substeps", "withdrawn", "closed", "energy_off",
+    "tick",
+    "cut",
+    "total",
+    "torn",
+    "removed_faces",
+    "verified_done",
+    "released",
+    "liver_bleed_events",
+    "gallbladder_perforations",
+    "critical_structure_injury",
+    "thermal_peak",
+    "bed_conversion",
+    "wall_conversion",
+    "bubbles",
+    "residue",
+    "volume_error",
+    "limited_substeps",
+    "withdrawn",
+    "closed",
+    "energy_off",
 )
 
 
@@ -58,12 +75,22 @@ def measure(cfg, frames, out):
                 raise RuntimeError(decision.code)
         check_image((obs.rgb, obs.depth_m))
         a = np.array(elapsed)
-        np.savetxt(out / f"{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv", a,
-                   header="frame_ms", comments="", fmt="%.6f")
-        return dict(kit=cfg.kit, size=cfg.size, ss=cfg.ss, frames=len(a),
-                    gpu=result["cuda"], gl=result["gl"], fps=round(1000 / a.mean(), 2),
-                    mean_ms=round(a.mean(), 3), p95_ms=round(np.percentile(a, 95), 3),
-                    over_33ms=int((a > 1000/30).sum()), cut=result["cut"])
+        np.savetxt(
+            out / f"{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv", a, header="frame_ms", comments="", fmt="%.6f"
+        )
+        return dict(
+            kit=cfg.kit,
+            size=cfg.size,
+            ss=cfg.ss,
+            frames=len(a),
+            gpu=result["cuda"],
+            gl=result["gl"],
+            fps=round(1000 / a.mean(), 2),
+            mean_ms=round(a.mean(), 3),
+            p95_ms=round(np.percentile(a, 95), 3),
+            over_33ms=int((a > 1000 / 30).sum()),
+            cut=result["cut"],
+        )
 
 
 @contextmanager
@@ -72,7 +99,12 @@ def movie(path, size):
         yield None
         return
     stream = ffmpeg.write_frames(
-        str(path), size, fps=30, macro_block_size=1, codec="libx264", quality=None,
+        str(path),
+        size,
+        fps=30,
+        macro_block_size=1,
+        codec="libx264",
+        quality=None,
         output_params=["-crf", "16", "-preset", "fast", "-movflags", "+faststart", "-threads", "5"],
     )
     stream.send(None)
@@ -97,8 +129,9 @@ def capture(case, out, width, encode):
                 if number in shots or not decision.allowed:
                     label = f"{name}-{number}"
                     state = scorer.score()
-                    images[label] = dict(check_image((obs.rgb, obs.depth_m)),
-                                         **{k: state[k] for k in FIELDS})
+                    images[label] = dict(
+                        check_image((obs.rgb, obs.depth_m)), **{k: state[k] for k in FIELDS}
+                    )
                     Image.fromarray(obs.rgb).save(out / f"{label}.png")
                     np.save(out / f"{label}_depth_m.npy", obs.depth_m, allow_pickle=False)
         final = scorer.score()
@@ -111,17 +144,27 @@ def capture(case, out, width, encode):
         else:
             valid = decision.allowed and final["verified_done"]
         if not valid or number < max(shots):
-            raise RuntimeError(f"Unexpected regression outcome in {name} at frame {number}, {decision.code}")
+            raise RuntimeError(
+                f"Unexpected regression outcome in {name} at frame {number}, {decision.code}"
+            )
         if encode and ffmpeg.count_frames_and_secs(str(path))[0] != number:
             raise RuntimeError(f"Incomplete recording of {name}")
-        return dict(name=name, frames=number, decision=decision.code, reset_required=backend.reset_required,
-                    final={k: final[k] for k in FIELDS}, images=images)
+        return dict(
+            name=name,
+            frames=number,
+            decision=decision.code,
+            reset_required=backend.reset_required,
+            final={k: final[k] for k in FIELDS},
+            images=images,
+        )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("chole-results"))
-    parser.add_argument("--frames", type=int, default=300, help="Timed ticks per configuration, 0 skips timings.")
+    parser.add_argument(
+        "--frames", type=int, default=300, help="Timed ticks per configuration, 0 skips timings."
+    )
     parser.add_argument("--movie", action="store_true", help="Also encode the six silent 30 Hz clips.")
     parser.add_argument("--width", type=int, choices=(960, 1280, 1920), default=1280, help="Capture width.")
     args = parser.parse_args()

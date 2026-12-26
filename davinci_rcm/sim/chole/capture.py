@@ -1,40 +1,61 @@
 """Same train/eval split as M2, with optical settings and deformation telemetry."""
+
 import json
 import numpy as np
 from davinci_rcm.teleop.schema import camera_info
 from .records import Recorder as BaseRecorder
 from . import resource
 
-DEFORMATION={k:() for k in ('bed_indent_mm','surface_indent_mm','bed_lift_mm',
-             'wall_film_mm3','meniscus_mm3','max_damage','yielded','pool_height_mm')}
-DEFORMATION.update(removed_faces=(),thermal_peak=(),bed_conversion=(),wall_conversion=(),
-                   bubbles=(),residue=(4,))
-DEFORMATION.update(pole_depth_mm=(2,),leaf_hits=(4,),film_mm3=(2,),emitted_packets=(2,))
+DEFORMATION = {
+    k: ()
+    for k in (
+        "bed_indent_mm",
+        "surface_indent_mm",
+        "bed_lift_mm",
+        "wall_film_mm3",
+        "meniscus_mm3",
+        "max_damage",
+        "yielded",
+        "pool_height_mm",
+    )
+}
+DEFORMATION.update(
+    removed_faces=(), thermal_peak=(), bed_conversion=(), wall_conversion=(), bubbles=(), residue=(4,)
+)
+DEFORMATION.update(pole_depth_mm=(2,), leaf_hits=(4,), film_mm3=(2,), emitted_packets=(2,))
+
 
 class Recorder(BaseRecorder):
-    def __init__(self,root,backend,*,depth=True):
-        super().__init__(root,backend,depth=depth)
-        self.camera=camera_info(*self.cfg.size,fov_deg=self.cfg.fov_deg)
-        self.extra.update({f'eval_{name}':(np.dtype('<f8'),shape) for name,shape in DEFORMATION.items()})
+    def __init__(self, root, backend, *, depth=True):
+        super().__init__(root, backend, depth=depth)
+        self.camera = camera_info(*self.cfg.size, fov_deg=self.cfg.fov_deg)
+        self.extra.update({f"eval_{name}": (np.dtype("<f8"), shape) for name, shape in DEFORMATION.items()})
 
-    def append(self,obs,vector,decision,score,applied,timestamp):
-        before=self.steps
-        super().append(obs,vector,decision,score,applied,timestamp)
-        if self.steps==before:return
+    def append(self, obs, vector, decision, score, applied, timestamp):
+        before = self.steps
+        super().append(obs, vector, decision, score, applied, timestamp)
+        if self.steps == before:
+            return
         try:
             for name in DEFORMATION:
-                self._streams['eval_'+name].write(np.asarray(score[name],dtype='<f8').tobytes())
+                self._streams["eval_" + name].write(np.asarray(score[name], dtype="<f8").tobytes())
         except BaseException:
             self.abort()
             raise
 
     def _pack(self):
         super()._pack()
-        path=self._stage/'meta.json'
-        meta=json.loads(path.read_text(encoding='utf8'))
-        atlas=json.loads(resource('manifest.json').read_text(encoding='utf8'))
-        meta.update(scene_version='M6',geometry_sha256=atlas['sha256'],attribution=atlas['credit'],
-                    jaw_atlas_sha256=json.loads(resource('contact.json').read_text())['sha256'],
-                    simulation='XPBD bulk, mesh-resolved jaw contact, cohesive fibres and transported films',
-                    depth_convention='Axial metres to opaque surface. Translucent film, fluid and plume excluded.')
-        path.write_text(json.dumps(meta,indent=2,ensure_ascii=False,allow_nan=False)+'\n',encoding='utf8')
+        path = self._stage / "meta.json"
+        meta = json.loads(path.read_text(encoding="utf8"))
+        atlas = json.loads(resource("manifest.json").read_text(encoding="utf8"))
+        meta.update(
+            scene_version="M6",
+            geometry_sha256=atlas["sha256"],
+            attribution=atlas["credit"],
+            jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
+            simulation="XPBD bulk, mesh-resolved jaw contact, cohesive fibres and transported films",
+            depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
+        )
+        path.write_text(
+            json.dumps(meta, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf8"
+        )

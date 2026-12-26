@@ -1,4 +1,5 @@
 """Geometry and command-line checks that do not need the GPU extra."""
+
 import contextlib
 import io
 import unittest
