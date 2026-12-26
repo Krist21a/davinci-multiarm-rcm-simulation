@@ -74,18 +74,22 @@ def moves(dock, which="release"):
         yield [JawAction("psm1", 0.42)]
         yield from line(55, {0: [-32.0, -16.0, -10.0]})
         return
-    if which in ("tear", "slip", "prior_pull"):
+    if which in ("tear", "slip", "prior_pull", "spread_pull"):
         direction = np.array(
             {
                 "tear": [0.067, 0.103, 0.04],
                 "slip": [-0.01, 0.018, 0.114],
                 "prior_pull": [0.0, 0.107, 0.061],
+                "spread_pull": [0.0, 0.107, 0.061],
             }[which]
         )
         for _ in range(170):
             commands = []
             for i in (0, 2):
-                q[i] = dock.solve(i, q[i], point(i) + direction, 3)
+                target = point(i) + direction
+                if which == "spread_pull":
+                    target[0] += (i - 1) * 0.022
+                q[i] = dock.solve(i, q[i], target, 3)
                 commands.append(Action(ARMS[i], tuple(map(float, q[i]))))
             yield commands
         return

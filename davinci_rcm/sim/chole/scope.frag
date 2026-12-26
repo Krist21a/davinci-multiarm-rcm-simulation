@@ -3,7 +3,7 @@ uniform vec3 eye, lamp;
 uniform sampler2D micro, sac_layer, liver_layer;
 uniform bool spilled;
 uniform sampler2D surround,collagen,residue;
-uniform sampler2D capsule,insertion,backing;
+uniform sampler2D capsule,insertion,backing,stroma;
 uniform vec4 bounds;
 in vec3 conditioning;
 in vec4 wallLayer;
@@ -321,6 +321,23 @@ void main(){
         relief+=plate*(.084+.109*opened+.065*torn);
         rough+=plate*(.017+.014*fringe+.029*sealed);
         wet+=plate*(.37*opened+.11*fibre-.29*sealed);
+        // The new plane exposes small lobules, the branching vascular
+        // bed underneath, and patches of disrupted connective tissue.
+        vec4 detail=texture(stroma,bedUV);
+        float island=smoothstep(.058,.553,detail.g+.044*mottling);
+        float partition=smoothstep(.28,.79,tract.r+.21*mottling+.18*large);
+        float surface=plate*opened;
+        float perfused=detail.r*plate*(.37+.63*opened)*(1.-.81*sealed);
+        vec3 pad=mix(vec3(.455,.197,.081),vec3(.815,.536,.248),sat(.32+.64*lobule.g+.32*pores));
+        vec3 wound=mix(vec3(.148,.021,.019),vec3(.531,.205,.136),sat(.37+.52*partition+.47*mottling));
+        wound=mix(wound,vec3(.645,.405,.326),fringe*.58*(1.-torn));
+        wound=mix(wound,pad,island*(1.-.63*sealed));
+        color=mix(color,wound,surface*(.58+.23*partition));
+        color*=exp(-perfused*vec3(.61,2.4,1.89));
+        vein+=.76*perfused;
+        lobules+=(detail.ba-.5)*plate*(.59+2.26*opened);
+        wet+=surface*(.35+.33*partition-.49*sealed);
+        rough+=.014*surface*island;
     } else if(id==1){
         float olive=sat(.31+.42*tone+.23*large+.16*mottling+.066*pores);
         color=mix(vec3(.128,.161,.132),vec3(.409,.311,.171),olive);
@@ -489,12 +506,19 @@ void main(){
         wet=.76+.43*weave; rough=.042;
     } else if(id==7){
         vec4 root=texture(insertion,(pos.xy-bounds.xy)/bounds.zw);
+        vec4 anatomy=texture(stroma,(pos.xy-bounds.xy)/bounds.zw);
         float exposed=root.r*root.g;
         color=mix(vec3(.293,.081,.054),vec3(.653,.443,.284),sat(.44+large+.7*mottling+tone+.39*pores));
         color=mix(color,vec3(.74,.547,.48),exposed*(.27+.58*coat.g));
         color*=1.-vec3(.13,.41,.38)*root.b;
         alpha*=.56+.73*coat.g+.39*exposed;
         relief=.21+.12*exposed; wet=.54+.52*exposed;
+        float lipid=smoothstep(.055,.47,anatomy.g+.049*pores);
+        float vessel=anatomy.r*root.r*(1.-.84*root.a);
+        color=mix(color,vec3(.75,.439,.166),.67*lipid*root.r);
+        color*=exp(-vessel*vec3(.53,1.94,1.6));
+        lobules+=1.87*root.r*(anatomy.ba-.5);
+        alpha*=1.-.37*exposed*(1.-lipid);
         if(tone>=2.){
             float fibre=smoothstep(.16,.85,coat.g+.37*mottling+.29*large);
             color=mix(vec3(.24,.066,.033),vec3(.663,.362,.15),.43*layer.r+.36*fibre+.32*(tone-2.));
@@ -502,6 +526,8 @@ void main(){
             wet=.61+.51*layer.g; relief=.136; rough=.041;
             vein=.89*vein+.32*fine.r;
             alpha*=.66+.52*fibre;
+            color*=exp(-vessel*vec3(.5,1.73,1.42));
+            vein+=vessel*.74;
         }
     } else if(id==8){
         float ridges=texture(pattern,uv*vec2(2.6,.29)).g;

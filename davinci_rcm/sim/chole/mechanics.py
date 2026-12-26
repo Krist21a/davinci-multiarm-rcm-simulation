@@ -5,6 +5,44 @@ from .tissue import NU, NV
 from .contact import LOCAL
 
 
+@wp.kernel
+def cavity_gradient(x: V, nodes: I, offset: I, edges: wp.array(dtype=wp.vec2i),
+                    gradient: V, terms: wp.array(dtype=wp.vec2)):
+    # Only interior boundary vertices participate. Gather each one-ring
+    # from a frozen position field, with a consistent outward winding.
+    j = wp.tid()
+    i = nodes[j]
+    p = x[i]
+    g = wp.vec3(0.0)
+    for k in range(offset[i], offset[i + 1]):
+        pair = edges[k]
+        g += wp.cross(x[pair[0]] - p, x[pair[1]] - p)
+    g *= 1.0 / 6.0
+    gradient[j] = g
+    terms[j] = wp.vec2(wp.dot(g, p) / 3.0, wp.dot(g, g))
+
+
+@wp.kernel
+def partial_sum(terms: wp.array(dtype=wp.vec2), sums: wp.array(dtype=wp.vec2)):
+    j = wp.tid()
+    s = wp.vec2(0.0)
+    for k in range(j, terms.shape[0], sums.shape[0]):
+        s += terms[k]
+    sums[j] = s
+
+
+@wp.kernel
+def enclose(x: V, nodes: I, gradient: V, sums: wp.array(dtype=wp.vec2), target: F):
+    # One compliant volume projection after contact, before the existing
+    # element barrier. Fixed reduction order avoids floating-point atomics.
+    j = wp.tid()
+    s = wp.vec2(0.0)
+    for k in range(sums.shape[0]):
+        s += sums[k]
+    step = gradient[j] * ((target[0] - s[0]) / (s[1] + 60.0))
+    x[nodes[j]] += step * wp.min(1.0, 0.04 / wp.max(wp.length(step), 1.0e-7))
+
+
 # One leaf identifier per sample. No force on missing cells of a fenestrated jaw.
 @wp.kernel
 def bite(p: V, axes: V, profiles: W, raw: V, leaf: I, crest: F):
@@ -46,6 +84,68 @@ def bite(p: V, axes: V, profiles: W, raw: V, leaf: I, crest: F):
     raw[i] = shift
     leaf[i] = ident
     crest[i] = peak
+
+
+@wp.kernel
+def tooth_drag(p: V, axes: V, raw: V, leaf: I, crest: F, holes: I, film: F,
+               anchor: W, traction: V, offset: F):
+    # A material point stores its last sticking coordinates in the *leaf*
+    # frame. This removes rigid jaw motion, including wrist rotation. A
+    # saturated contact slides by moving the anchor along the metal.
+    i = wp.tid()
+    site = (i / NV) * (NV - 1) + (i % NV) % (NV - 1)
+    k = leaf[i] - 1
+    if holes[site] != 0:
+        raw[i] = wp.vec3(0.0)
+        leaf[i] = 0
+        crest[i] = 0.0
+        anchor[i] = wp.vec4(0.0)
+        traction[i] = wp.vec3(0.0)
+        offset[i] = 0.0
+        return
+    if k < 0:
+        anchor[i] = wp.vec4(0.0)
+        traction[i] *= 0.61
+        offset[i] = 0.0
+        return
+    last = anchor[i]
+    rel = p[i] - axes[4 * k]
+    along = axes[4 * k + 2]
+    across = axes[4 * k + 3]
+    uv = wp.vec2(wp.dot(rel, along), wp.dot(rel, across))
+    drag = wp.vec2(0.0)
+    if int(last[2]) == k + 1:
+        drag = wp.vec2(last[0], last[1]) - uv
+    # The rounded ridges resist longitudinal motion. Local bile film
+    # reduces the friction cap, even before a drop leaves the surface.
+    wet = film[site] / (film[site] + 0.006)
+    cap = wp.min(0.29, wp.length(raw[i]) * (0.19 + 0.22 * crest[i])) * (1.0 - 0.48 * wet)
+    scaled = wp.vec2(drag[0], 1.36 * drag[1])
+    slip = wp.max(0.0, wp.length(scaled) - cap)
+    drag *= wp.min(1.0, cap / wp.max(1.0e-7, wp.length(scaled)))
+    hold = uv + 0.945 * drag
+    anchor[i] = wp.vec4(hold[0], hold[1], float(k + 1), slip)
+    traction[i] = along * drag[0] + across * drag[1]
+    offset[i] = wp.length(drag)
+
+
+@wp.kernel
+def drape(p: V, shear: V, leaf: I, holes: I, out: V):
+    # Carry the local tangential displacement into the unloaded shoulders.
+    # Use a frozen displacement field and wrap only the circumferential seam.
+    i = wp.tid()
+    u = i / NV
+    v = i % NV
+    out[i] = p[i]
+    if u == 0 or u == NU - 1 or holes[u * (NV - 1) + v % (NV - 1)] != 0:
+        return
+    a = u * NV + (v + NV - 2) % (NV - 1)
+    b = u * NV + (v + 1) % (NV - 1)
+    t = shear[a] + shear[b] + shear[i - NV] + shear[i + NV]
+    if leaf[i] != 0:
+        out[i] = p[i] + 0.81 * shear[i] + 0.0475 * t
+    else:
+        out[i] = p[i] + 0.49 * shear[i] + 0.1275 * t
 
 
 @wp.kernel

@@ -8,6 +8,7 @@ from .atlas_shape import liver_relief, wall
 
 NX, NA = 27, 20
 NS = 1 + NA * 2
+CAP = 4  # solid terminal slabs support the two instrument cuffs
 NU, NV = 225, 159
 BUNDLES, ROWS = 136, 8
 LIFT = 0.62
@@ -56,6 +57,13 @@ def shape(u, a):
     return k * p + (1 - k) * end
 
 
+def boundary(cells):
+    """Oriented boundary of positively wound tetrahedra, without internal faces."""
+    f = cells[:, [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]]].reshape(-1, 3)
+    _, first, count = np.unique(np.sort(f, axis=1), axis=0, return_index=True, return_counts=True)
+    return f[first[count == 1]]
+
+
 def lattice():
     # A conforming split of triangular prisms. Sorting the base triangle forces
     # adjacent cells to choose the same diagonal on every shared quad.
@@ -66,7 +74,11 @@ def lattice():
     # Cross sections are planar to prevent inverted wedges at the two poles.
     p[:, :, 0] = center[:, :, 0]
     p = 0.6 * p + 0.2 * np.roll(p, 1, 1) + 0.2 * np.roll(p, -1, 1)
-    inside = np.concatenate([center, center + 0.49 * (p - center), p], axis=1)
+    # Thicker transition into the solid ends. The middle has two independent
+    # moving surfaces, with no solid constraints passing through the fluid.
+    phase = np.clip((np.minimum(np.arange(NX), np.arange(NX)[::-1]) - 2) / 5.0, 0, 1)
+    radius = 0.49 + 0.275 * phase**2 * (3.0 - 2.0 * phase)
+    inside = np.concatenate([center, center + radius[:, None, None] * (p - center), p], axis=1)
     # Add the longitudinal shear of the surface as a global affine shear per slice.
     inside[:, :, 0] += -0.118 * (inside[:, :, 1] - center[:, :, 1])
     x = inside.reshape(-1, 3)
@@ -87,7 +99,17 @@ def lattice():
     vol = np.linalg.det(dm) / 6
     if vol.min() < 0.002:
         raise ValueError("Degenerate tetrahedron")
-    return x.astype("f4"), t.astype("i4"), np.linalg.inv(dm).astype("f4"), vol
+    slab = t.min(1) // NS
+    empty = (t % NS == 0).any(1) & (slab >= CAP) & (slab < NX - 1 - CAP)
+    inner, outer = boundary(t[empty]), boundary(t)
+    kept = np.unique(t[~empty])
+    remap = np.full(len(x), -1, "i4")
+    remap[kept] = np.arange(len(kept))
+    return dict(
+        x=x[kept].astype("f4"), t=remap[t[~empty]], B=np.linalg.inv(dm[~empty]).astype("f4"),
+        vol=vol[~empty], inner=remap[inner], outer=remap[outer],
+        exterior=kept % NS > NA, remap=remap,
+    )
 
 
 def bind(u, v):
@@ -131,7 +153,8 @@ def relaxed(skin):
 
 @lru_cache(maxsize=1)
 def template():
-    x, t, B, vol = lattice()
+    mesh = lattice()
+    x, t, remap = mesh["x"], mesh["t"], mesh.pop("remap")
     u, v = grid(NU, NV)
     from .serosa import detail
 
@@ -149,6 +172,7 @@ def template():
     fa = -1.64 + 0.085 * np.sin(13 * col) + 0.205 * (row - 0.5) + 0.029 * np.cos(27 * col + row)
     top = shape(fu, fa)
     gi, gw = bind(fu, fa / (2 * np.pi) + 0.5)
+    ids, gi = remap[ids], remap[gi]
     bx = -12.6 + 31.0 * col + 0.77 * np.sin(19 * col) + 1.23 * (row - 0.5) + rng.normal(0, 0.21, len(col))
     by = liver_edge(bx) + 1.57 + 1.43 * np.sin(10 * col) + 1.52 * (row - 0.5) + 0.36 * np.sin(32 * col)
     bottom = xyz(bx, by, field(bx, by) + 0.1)
@@ -161,10 +185,7 @@ def template():
     axis = np.arange(-EXTENT, EXTENT + STEP, STEP)
     height = field(axis[:, None], axis[None, :])
     return dict(
-        x=x,
-        t=t,
-        B=B,
-        vol=vol,
+        **mesh,
         lipid=lipid,
         offsets=offsets,
         gather=gather,

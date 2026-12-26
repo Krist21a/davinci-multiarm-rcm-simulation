@@ -104,8 +104,11 @@ def workstation(cfg, stop, port=0):
         + "　肝床下陷 " + (ch.bed_indent_mm || 0).toFixed(2) + " mm"
         + "　两端压痕 " + (ch.pole_depth_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
         + "　钳侧隆起 " + (ch.jaw_bulge_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
+        + "　齿面切向位移 " + (ch.tooth_shear_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
+        + (ch.cavity_volume_mm3 ? "　内腔 " + ch.cavity_volume_mm3.toFixed(1) + " mm³" : "")
         + (ch.bridge_length_mm > 0 ? "　液桥 " + ch.bridge_count + " 股，最长 " + ch.bridge_length_mm.toFixed(2) + " mm" : "")
         + (ch.aperture_mm2 > 0 ? "　开口 " + ch.aperture_mm2.toFixed(2) + " mm²" : "")
+        + (ch.rim_depth_mm > 0 ? "　切缘深度 " + ch.rim_depth_mm.toFixed(2) + " mm" : "")
         + (ch.aperture_mm2 > 0 ? "　相对压力 " + ch.pressure_ratio.toFixed(2)
            + "　流量 " + ch.discharge_mm3_s.toFixed(2) + " mm³/s　可排液 " + ch.reservoir_mm3.toFixed(2) + " mm³" : "")
         + "　软化纤维 " + (ch.yielded || 0)

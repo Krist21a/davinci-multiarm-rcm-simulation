@@ -16,24 +16,53 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_shell_has_two_closed_oriented_boundaries(self):
+        from davinci_rcm.sim.chole.lumen import fan, volume
+
+        data = template()
+        x = data["x"].astype(float)
+        inner, outer = data["inner"], data["outer"]
+        np.testing.assert_array_equal(np.unique(data["t"]), np.arange(len(x)))
+        self.assertEqual(np.intersect1d(inner, outer).size, 0)
+        self.assertFalse(data["exterior"][inner].any())
+        for faces in (inner, outer):
+            self.assertGreater(volume(x, faces), 0)
+            edges = np.vstack([faces[:, [i, (i + 1) % 3]] for i in range(3)])
+            forward = edges[:, 0] * len(x) + edges[:, 1]
+            reverse = edges[:, 1] * len(x) + edges[:, 0]
+            np.testing.assert_array_equal(np.sort(forward), np.unique(reverse))
+            moved = x[:, [1, 2, 0]] + [21.5, -9.2, 8.3]
+            self.assertAlmostEqual(volume(moved, faces), volume(x, faces), places=7)
+        self.assertAlmostEqual(volume(x, outer) - volume(x, inner), data["vol"].sum(), delta=1e-4)
+
+        offset, edges = fan(inner, len(x))
+        for i in np.unique(inner)[::29]:
+            a, b = (x[edges[offset[i]:offset[i + 1]]] - x[i]).transpose(1, 0, 2)
+            gradient = np.cross(a, b).sum(0) / 6
+            dx = np.array([0.12, -0.13, 0.21])
+            y = x.copy()
+            y[i] += dx
+            self.assertAlmostEqual(volume(y, inner) - volume(x, inner), gradient @ dx, places=7)
+
     def test_finite_reserve_responds_to_aperture_compression_and_pressure(self):
         from davinci_rcm.sim.chole.lumen import Lumen
 
         site = 82 * NV + 40
 
-        def emitted(area, load=0.0):
+        def emitted(area, load=0.0, deficit=0.0):
             chamber = Lumen(template())
             for _ in range(7):
-                chamber.advance({site: area}, 0.0, [0.0, load], 0.0)
+                chamber.advance({site: area}, deficit, [0.0, load], 0.0)
             return chamber.capacity - chamber.left
 
         self.assertEqual(emitted(0, 1.5), 0)
         self.assertLess(emitted(0.9), emitted(3.0))
         self.assertLess(emitted(3.0), emitted(3.0, 1.4))
+        self.assertLess(emitted(3.0), emitted(3.0, deficit=5.0))
         self.assertGreater(emitted(0.045), 0)
 
     def test_multi_outlet_budget_and_rest_determinants(self):
-        from davinci_rcm.sim.chole.lumen import Lumen, BILE
+        from davinci_rcm.sim.chole.lumen import Lumen, BILE, volume
 
         data = template()
         start = data["B"].copy()
@@ -55,7 +84,10 @@ class CholeTests(unittest.TestCase):
         initial = 1.0 / (6.0 * np.linalg.det(start.astype(float)))
         self.assertGreater((volumes / initial).min(), 0.59)
         self.assertLess(np.count_nonzero(volumes != initial), len(initial) // 2)
-        self.assertAlmostEqual(float(np.sum(initial - volumes)), chamber.capacity * BILE, delta=1e-4)
+        self.assertAlmostEqual(float(np.sum(initial - volumes)), 0.0, delta=1e-4)
+        for faces in (data["inner"], data["outer"]):
+            swept = volume(data["x"], faces) - volume(chamber.rest, faces)
+            self.assertAlmostEqual(swept, chamber.capacity * BILE, delta=1e-5)
 
     def test_oblique_links_open_local_slits_before_anchor_failure(self):
         from davinci_rcm.sim.chole.membrane import crosslinks
@@ -216,9 +248,12 @@ class CholeTests(unittest.TestCase):
         np.testing.assert_allclose(d["height"][160 + 2 * x, 160 + 2 * y], field(x, y), atol=1e-5)
 
     def test_insertions_are_local_normalized_and_distinguish_failure_modes(self):
-        from davinci_rcm.sim.chole.plate import ORIGIN, RESOLUTION, Plate
+        from davinci_rcm.sim.chole.plate import ORIGIN, RESOLUTION, Plate, stroma
 
         plate = Plate()
+        self.assertEqual(stroma().shape, (576, 1056, 4))
+        self.assertTrue(np.all(stroma().std(axis=(0, 1)) > 2))
+        self.assertFalse(plate.sink.any())
         self.assertEqual(plate.fraction, 0.0)
         self.assertTrue((plate.weights.getnnz(axis=0) > 0).all())
         m = np.zeros(BUNDLES * ROWS, "i4")
@@ -236,10 +271,13 @@ class CholeTests(unittest.TestCase):
         plate.advance(m, m == 1)
         self.assertTrue(np.all(plate.atlas >= old))
         self.assertAlmostEqual(plate.fraction, 1.0, places=6)
+        self.assertGreater(plate.sink.max(), 0.1)
+        self.assertLess(plate.sink.max(), 0.351)
         other = Plate()
         self.assertFalse(other.atlas[..., 1:].any())
         other.advance(m, m == 1)
         np.testing.assert_array_equal(other.atlas, plate.atlas)
+        np.testing.assert_array_equal(other.sink, plate.sink)
 
     def test_bevel_finish_keeps_tooth_mesh_and_rigid_slots(self):
         from davinci_rcm.sim.chole.hardware import hardware
@@ -358,7 +396,7 @@ class CholeTests(unittest.TestCase):
 
     def test_embedded_surface_and_asset_loading(self):
         mesh = template()
-        self.assertEqual(mesh["t"].shape, (4680, 4))
+        self.assertEqual(mesh["t"].shape, (3600, 4))
         self.assertGreater(mesh["vol"].min(), 0)
         self.assertEqual(len(mesh["rest"]), ROWS * BUNDLES)
         offset, fat = detail()

@@ -200,7 +200,6 @@ class Damage:
         self.touching = [deep, hit]
         self.tip_wall = body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)
         self.reaction.advance(body, tip, new, mode == 1, deep, body.impact if self.tip_wall else None)
-        body.thermal_response(self.reaction)
         if mode == 1 and (deep or self.tip_wall or len(new)):
             self.heat += 1
             self.active = True
@@ -218,6 +217,7 @@ class Damage:
                 self.scorched[new] = True
         if len(new) or len(tears):
             self.plate.advance(body.mask, self.scorched)
+        body.bed_response(self.reaction, self.plate)
         plume = []
         for p, age, tag, wake in self.smoke:
             if age >= 39:

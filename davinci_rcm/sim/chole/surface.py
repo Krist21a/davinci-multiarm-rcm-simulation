@@ -159,11 +159,12 @@ class Body(Core):
         self._launch(k.normals, NU * NV, self.surface, self.normal)
         self._launch(laminate, NU * NV, self.surface, self.seated, self.blanch, self.layers)
 
-    def thermal_response(self, reaction):
+    def bed_response(self, reaction, plate):
         # Advance the contact field on the next committed tick. Do not
         # integrate a second time when a sensor frame is requested.
-        if reaction.bed.ever:
-            self.bed_offset = 0.38 * reaction.bed.converted
+        if reaction.bed.ever or self.plate_revision != plate.revision:
+            self.plate_revision = plate.revision
+            self.bed_offset = 0.38 * reaction.bed.converted + plate.sink
             self.shrink.assign(self.bed_offset)
         if reaction.wall.ever:
             self.wall_set.assign(reaction.wall_image("converted").ravel())

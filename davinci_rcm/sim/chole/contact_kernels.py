@@ -40,8 +40,17 @@ def contact(
     correction: V,
     load: F,
     tool_id: I,
+    holes: I,
+    tooth: I,
+    traction: V,
 ):
     i = wp.tid()
+    site = lookup[i]
+    if holes[(site / NV) * (NV - 1) + (site % NV) % (NV - 1)] != 0:
+        correction[i] = wp.vec3(0.0)
+        load[i] = 0.0
+        tool_id[i] = -1
+        return
     t = indices[i]
     w = weight[i]
     p = point[lookup[i]] + follow(x, rest, t, w)
@@ -86,6 +95,12 @@ def contact(
                     correction[i] = dn * n - friction * vt
                     best = gap
                     actor = arm
+    # Feed the previous tick's tooth shear back into the corresponding
+    # held quadrature patch. Never apply it after release or to another arm.
+    if actor < 0 and fixed != 0 and tooth[site] != 0:
+        owner = wp.where(tooth[site] <= 2, 1, 3)
+        if fixed == owner:
+            correction[i] = 0.006 * traction[site]
     load[i] = best
     tool_id[i] = actor
 

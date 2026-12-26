@@ -9,11 +9,11 @@ from . import kernels as k
 from .kernels import wp
 from . import contact_kernels as c
 from . import mechanics as m, bite
-from .tissue import template, respiration, NS, NA, NU, NV
+from .tissue import template, respiration, NS, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
 from .robot import HINGE
 from .wound import Wound
-from .lumen import BILE, Lumen
+from .lumen import BILE, Lumen, fan, volume
 from .membrane import crosslinks
 from functools import lru_cache
 
@@ -124,6 +124,17 @@ class Body:
         self.hit = zero(1, int)
         self.wound = Wound()
         self.lumen = Lumen(d)
+        offset, edges = fan(d["inner"], self.n)
+        inner = np.unique(d["inner"])
+        self.ninner = len(inner)
+        self.inside = wp.array(inner, dtype=int, device=self.device)
+        self.fan_offset = wp.array(offset, dtype=int, device=self.device)
+        self.fan_edges = wp.array(edges, dtype=wp.vec2i, device=self.device)
+        self.grad = zero(self.ninner, wp.vec3)
+        self.terms = zero(self.ninner, wp.vec2)
+        self.sums = zero(32, wp.vec2)
+        self.goal = zero(1, float)
+        self.goal.fill_(self.lumen.initial)
         self.holes = zero(NU * (NV - 1), int)
         self.removed = zero(2 * (NU - 1) * (NV - 1), int)
         self.rim_revision = 0
@@ -138,6 +149,10 @@ class Body:
         self.memory = zero(NU * NV, wp.vec3)
         self.creep = zero(NU * NV, wp.vec3)
         self.crest = zero(NU * NV, float)
+        self.tangent = zero(NU * NV, wp.vec3)
+        self.anchor = zero(NU * NV, wp.vec4)
+        self.shear_depth = zero(NU * NV, float)
+        self.tooth_shear = [0.0, 0.0]
         self.layers = zero(NU * NV, wp.vec4)
         self.teeth = zero(NU * NV, int)
         self.depth = zero(NU * NV, float)
@@ -206,6 +221,7 @@ class Body:
         self.shrink = zero((LOCAL, LOCAL), float)
         self.wall_set = zero(NU * NV, float)
         self.bed_offset = np.zeros((LOCAL, LOCAL), "f4")
+        self.plate_revision = 0
         self.floor_map = np.zeros((LOCAL, LOCAL, 2), "f4")
         self.pale = np.zeros(NU * NV, "f4")
         self.counts = [0] * 3
@@ -217,7 +233,8 @@ class Body:
         self.solid_host = Readback(
             self.X, self.end, self.surface, self.extruded, self.normal, self.status, self.det,
             self.hit, self.blocked, self.guard, self.roots, self.fracture, self.severed, self.teeth,
-            self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor, self.cross,
+            self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor,
+            self.cross, self.shear_depth,
         )
         self.fluid_host = Readback(self.fluids, self.vel, self.ties, self.film, self.wave, self.wet)
         with wp.ScopedCapture(device=self.device) as capture:
@@ -258,9 +275,15 @@ class Body:
                 m.bite, NU * NV, self.under, self.leaves, self.profiles, self.raw, self.teeth, self.crest
             )
             self._launch(
+                m.tooth_drag, NU * NV, self.under, self.leaves, self.raw, self.teeth, self.crest,
+                self.holes, self.wet, self.anchor, self.tangent, self.shear_depth,
+            )
+            self._launch(
                 m.recover, NU * NV, self.under, self.raw, self.crest, self.memory, self.creep, self.layers,
                 self.blanch, self.surface, self.depth
             )
+            self._launch(m.drape, NU * NV, self.surface, self.tangent, self.teeth, self.holes, self.under)
+            wp.copy(self.surface, self.under)
             self._launch(k.normals, NU * NV, self.surface, self.normal)
             self._launch(
                 m.extrusion, NU * NV, self.surface, self.normal, self.depth, self.crest,
@@ -377,6 +400,9 @@ class Body:
                 self.correction,
                 self.load,
                 self.actor,
+                self.holes,
+                self.teeth,
+                self.tangent,
             )
             self._launch(
                 c.transfer,
@@ -391,6 +417,12 @@ class Body:
                 self.g_height,
                 self.held,
             )
+            self._launch(
+                m.cavity_gradient, self.ninner, self.X, self.inside, self.fan_offset,
+                self.fan_edges, self.grad, self.terms,
+            )
+            self._launch(m.partial_sum, len(self.sums), self.terms, self.sums)
+            self._launch(m.enclose, self.ninner, self.X, self.inside, self.grad, self.sums, self.goal)
             self._launch(m.protect, self.nt, self.X, self.g_t, self.g_vol, self.delta, self.guard, step)
             self._launch(
                 m.heal,
@@ -409,7 +441,7 @@ class Body:
 
     def update_wound(self):
         w = self.wound
-        w.update(self.skin, self.normals, self.coating)
+        w.update(self.skin, self.normals, self.coating, self.p, self.data)
         if self.rim_revision != w.revision:
             self.removed.assign(w.removed.astype("i4"))
             missing = (w.level.reshape(NU, NV)[:, :-1] < 0).ravel()
@@ -464,7 +496,7 @@ class Body:
             if np.count_nonzero(depth > 0.0) < 3:
                 return
         rel = pose.to_local(self.p)
-        pick = (self.hold == 0) & (np.arange(self.n) % NS > NA) & (rel[:, 1] > -6.5) & (rel[:, 1] < 0.78)
+        pick = (self.hold == 0) & self.data["exterior"] & (rel[:, 1] > -6.5) & (rel[:, 1] < 0.78)
         pick &= (np.abs(rel[:, 2]) < 2.46) & (np.abs(rel[:, 0]) < 2.26)
         if np.sum(rel[pick, 0] < -0.03) < 2 or np.sum(rel[pick, 0] > 0.03) < 2:
             return
@@ -473,6 +505,9 @@ class Body:
         self.offsets[pick] = rel[pick]
 
     def _metrics(self):
+        self.lumen.actual = volume(self.p, self.data["inner"])
+        if not np.isfinite(self.lumen.actual) or self.lumen.actual <= 0:
+            raise RuntimeError("Invalid enclosed volume")
         active = self.mask == 0
         self.elastic = np.linalg.norm(self.edge - self.attachment, axis=1) / self.data["rest"] - 1.0
         self.strain = float(np.median(self.elastic[active])) if active.any() else 0.0
@@ -566,6 +601,7 @@ class Body:
         for side in (0, 1):
             arm = 2 * side
             patch = np.flatnonzero((actor > arm) & (actor <= arm + 2))
+            self.tooth_shear[side] = float(solid[self.shear_depth][patch].max(initial=0.0))
             index = int(patch[np.argmax(marks[patch])]) if patch.size else None
             self.crush_site[side] = index
             self.jaw_load.append(float(marks[index] / 1.48) if index is not None else 0.0)
@@ -627,10 +663,12 @@ class Body:
         self._metrics()
 
     def drain(self):
-        packets = self.lumen.advance(self.wound.areas, self.loss, self.jaw_load, max(self.overlap))
+        deficit = self.lumen.target - self.lumen.actual
+        packets = self.lumen.advance(self.wound.areas, deficit, self.jaw_load, max(self.overlap))
         if packets:
             # The captured XPBD graph reads the new rest shapes next tick.
             self.g_B.assign(self.lumen.inverse.astype("f4"))
+            self.goal.fill_(self.lumen.target)
         return packets
 
     def coat(self, index, count):

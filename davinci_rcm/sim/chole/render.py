@@ -239,6 +239,12 @@ class Live(Optics, base.Scene):
         self.pg["capsule"].value = 19
         self.plate = self.keep(ctx.texture(plate.SIZE, 4, dtype="f4"))
         self.plate.repeat_x = self.plate.repeat_y = False
+        details = plate.stroma()
+        self.stroma = self.keep(ctx.texture(details.shape[1::-1], 4, details))
+        self.stroma.repeat_x = self.stroma.repeat_y = False
+        self.stroma.build_mipmaps()
+        self.stroma.filter = (gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
+        self.pg["stroma"].value = 24
         self.last_plate = None
         for pg in (self.pg, self.depthpg):
             if "insertion" in pg:
@@ -433,6 +439,7 @@ class Live(Optics, base.Scene):
             self.plate.write(damage.plate.atlas)
             self.last_plate = revision
         self.plate.use(20)
+        self.stroma.use(24)
         self.film[0].veil.update(damage.membrane)
         self.fibres[0] = body.cracks
         self.fibres[1] = body.breaks

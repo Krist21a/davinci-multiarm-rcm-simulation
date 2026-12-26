@@ -35,6 +35,7 @@ FIELDS = (
     "torn",
     "pole_depth_mm",
     "jaw_bulge_mm",
+    "tooth_shear_mm",
     "crown_mark",
     "pole_pallor",
     "respiration_mm",
@@ -53,10 +54,14 @@ FIELDS = (
     "gallbladder_perforations",
     "aperture_mm2",
     "rim_faces",
+    "rim_depth_mm",
     "pressure_ratio",
     "reservoir_mm3",
     "discharge_mm3_s",
     "rest_loss_mm3",
+    "cavity_volume_mm3",
+    "cavity_target_mm3",
+    "wall_volume_mm3",
     "critical_structure_injury",
     "thermal_peak",
     "bed_conversion",
@@ -190,15 +195,26 @@ def capture(case, out, width, encode, prefix=""):
     balance = np.zeros(2)
     reservoir_error = rest_error = 0.0
     flow, cohorts = [], []
-    profile = {key: [] for key in ("aperture_mm2", "pressure_ratio", "reservoir_mm3")}
+    profile = {key: [] for key in (
+        "aperture_mm2", "pressure_ratio", "reservoir_mm3", "cavity_volume_mm3",
+        "cavity_target_mm3", "wall_volume_mm3", "rim_depth_mm",
+    )}
+    cavity_error = 0.0
+    shear = np.zeros(2)
     lengths = []
     with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
         scorer = CholeScorer(backend)
-        reserve = scorer.score()["reservoir_mm3"]
+        initial = scorer.score()
+        reserve = initial["reservoir_mm3"]
+        prior_target = initial["cavity_target_mm3"]
         for number, (_, decision, _) in enumerate(trace(backend, scenario), 1):
             # Independent audit after control, including unsaved frames. The
             # attached bud is pending until its packets actually enter flight.
             state = scorer.score()
+            # Discharge assigns the target for the next solver step.
+            cavity_error = max(cavity_error, abs(state["cavity_volume_mm3"] - prior_target))
+            prior_target = state["cavity_target_mm3"]
+            shear = np.maximum(shear, state["tooth_shear_mm"])
             lengths.append(state["bridge_length_mm"])
             fluid = np.add(state["film_mm3"], state["airborne_mm3"])
             fluid[1] += state["wall_film_mm3"]
@@ -244,6 +260,8 @@ def capture(case, out, width, encode, prefix=""):
             max_balance_error_mm3=balance.tolist(),
             max_reservoir_error_mm3=reservoir_error,
             max_rest_error_mm3=rest_error,
+            max_cavity_error_mm3=cavity_error,
+            peak_tooth_shear_mm=shear.tolist(),
             peak_discharge_mm3_s=max(flow),
             first_discharge_frame=next((i for i, v in enumerate(flow, 1) if v), None),
             last_discharge_frame=max((i for i, v in enumerate(flow, 1) if v), default=None),

@@ -4,7 +4,7 @@ from functools import lru_cache
 import numpy as np
 
 from .mesh import unit
-from .tissue import NU, NV
+from .tissue import NU, NV, NA, NX, CAP
 
 
 @lru_cache(maxsize=1)
@@ -29,6 +29,7 @@ class Wound:
         self.revision = 0
         self.area = 0.0
         self.rim_faces = 0
+        self.depth = 0.0
 
     def cut(self, skin, index, travel, crush=False):
         i, j = divmod(int(index), NV)
@@ -145,7 +146,7 @@ class Wound:
     def mix(self, values):
         return values[self.a] + self.t * (values[self.b] - values[self.a])
 
-    def update(self, skin, normals, coating):
+    def update(self, skin, normals, coating, cage=None, data=None):
         base = self.mix(skin)
         p, q, r = base[self.floor].transpose(1, 0, 2)
         areas = 0.5 * np.linalg.norm(np.cross(q - p, r - p), axis=1)
@@ -161,6 +162,25 @@ class Wound:
         thickness = np.clip(self.mix(coating)[:, 2], 0.54, 1.37)
         src, band = self.source, self.band
         height = np.array([0, 0.107, 0.166, 0.014, -0.47, -1.32])[band] * thickness[src]
+        if cage is not None:
+            # The paired inner/outer rings are contiguous even after removing
+            # unused centre nodes. Interpolate only the cut material patch.
+            # Solid terminal cuffs retain their short recessed lining.
+            ids, weight = data["ids"], data["w"]
+
+            def span(index):
+                ring = ids[index]
+                return np.einsum("ij,ijk->ik", weight[index], cage[ring] - cage[ring - NA])
+
+            chord = (1.0 - self.t) * span(self.a) + self.t * span(self.b)
+            slab = (self.uv[:, 0] - 0.023) / 0.970 * (NX - 1)
+            central = (slab >= CAP) & (slab <= NX - 1 - CAP)
+            distance = np.where(central, np.linalg.norm(chord, axis=1), 1.32 * thickness)
+            # The lip flares locally. The bottom of the five-band cut
+            # follows the inner layer, closed optically by a fluid meniscus.
+            height = np.where(band == 4, -0.42 * distance[src], height)
+            height = np.where(band == 5, -distance[src] / self.fray[src], height)
+            self.depth = float(np.mean(distance[self.edges]))
         roll = np.array([0, 0.046, 0.128, 0.154, 0.091, 0.0])[band] * np.sqrt(thickness[src])
         offset = height[:, None] * n[src] + roll[:, None] * inward[src]
         self.xyz = (base[src] + self.fray[src, None] * offset).astype("f4")

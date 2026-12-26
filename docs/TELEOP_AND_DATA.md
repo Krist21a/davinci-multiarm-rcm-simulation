@@ -2,7 +2,17 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M12`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M13`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M13 新增五项步进后的 `float64` 评估流。旧回合可以缺省，训练读取器不打开这些字段。
+
+| 字段 | 形状 | 含义 |
+| --- | --- | --- |
+| `eval_cavity_volume_mm3` | `(steps,)` | 当前内壁闭合曲面的有向体积，单位 mm³ |
+| `eval_cavity_target_mm3` | `(steps,)` | 初始内腔体积减累计排液量，供下一步求解。检查容积误差时用上一步的目标 |
+| `eval_wall_volume_mm3` | `(steps,)` | 当前囊壁及实心抓持端的四面体体积之和，单位 mm³ |
+| `eval_rim_depth_mm` | `(steps,)` | 沿破口边界采样的平均切缘深度，单位 mm。未穿孔时为零 |
+| `eval_tooth_shear_mm` | `(steps, 2)` | PSM1、PSM3 各自接触区的最大切向弹性位移，单位 mm。无接触时为零，不能据此换算夹持力 |
 
 M12 增加以下步进后评估流，类型为 `float64`。旧回合可缺省，训练白名单保持不变。
 
@@ -11,7 +21,7 @@ M12 增加以下步进后评估流，类型为 `float64`。旧回合可缺省，
 | `eval_pressure_ratio` | `(steps,)` | 排液后的相对压力，受压时可高于 1，无物理压力单位 |
 | `eval_reservoir_mm3` | `(steps,)` | 预载支持的剩余可排量，单位 mm³，不代表整个胆囊容积 |
 | `eval_discharge_mm3_s` | `(steps,)` | 本步从可排量扣除的体积除以步长，单位 mm³/s，包含仍在挂珠中的新增液体 |
-| `eval_rest_loss_mm3` | `(steps,)` | 累计减少的四面体无应力参考体积，单位 mm³，实际形变从下一步响应 |
+| `eval_rest_loss_mm3` | `(steps,)` | 累计缩小的外包络参考体积，单位 mm³。M12 为实心体体积变化，M13 的内外壁同步扫过等体积，囊壁材料参考总体积保持不变 |
 | `eval_bridge_count` | `(steps,)` | 当前仍与囊壁相连的液滴组数 |
 | `eval_crosslink_failures` | `(steps, 3)` | 斜向纤维按首次失效原因累计，依次为拉断、失去主锚支撑、器械直接离断 |
 

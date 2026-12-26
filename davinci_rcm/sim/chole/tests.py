@@ -485,9 +485,74 @@ class Verification(unittest.TestCase):
         obs = b.reset()
         return b, CholeScorer(b), obs
 
+    def test_compliant_projection_moves_only_the_cavity(self):
+        from .surface import wp, init
+        from .lumen import fan, volume
+        from .mechanics import cavity_gradient, partial_sum, enclose
+
+        device = init()
+        data = template()
+        inner = data["inner"]
+        nodes = np.unique(inner)
+        n = len(nodes)
+        offset, edges = fan(inner, len(data["x"]))
+        initial = volume(data["x"], inner)
+        start = data["x"].copy()
+        start[nodes] *= 1.001
+        x = wp.array(start, dtype=wp.vec3, device=device)
+        ids = wp.array(nodes, dtype=int, device=device)
+        offsets = wp.array(offset, dtype=int, device=device)
+        neighbours = wp.array(edges, dtype=wp.vec2i, device=device)
+        grad = wp.zeros(n, dtype=wp.vec3, device=device)
+        terms = wp.zeros(n, dtype=wp.vec2, device=device)
+        sums = wp.zeros(32, dtype=wp.vec2, device=device)
+        target = wp.array([initial], dtype=float, device=device)
+        wp.launch(cavity_gradient, n, inputs=[x, ids, offsets, neighbours, grad, terms], device=device)
+        wp.launch(partial_sum, len(sums), inputs=[terms, sums], device=device)
+        wp.launch(enclose, n, inputs=[x, ids, grad, sums, target], device=device)
+        end = x.numpy()
+        np.testing.assert_array_equal(end[data["outer"]], start[data["outer"]])
+        self.assertLess(abs(volume(end, inner) - initial), 0.1 * abs(volume(start, inner) - initial))
+        self.assertLessEqual(np.linalg.norm(end - start, axis=1).max(), 0.04001)
+
+    def test_tooth_stick_slip_wetting_and_excised_wall(self):
+        from .surface import wp, init
+        from .mechanics import tooth_drag
+
+        device = init()
+        p = wp.zeros(1, dtype=wp.vec3, device=device)
+        axes = wp.array(np.vstack([np.zeros(3), np.eye(3)]), dtype=wp.vec3, device=device)
+        raw = wp.array([[-0.9, 0.0, 0.0]], dtype=wp.vec3, device=device)
+        leaf = wp.array([1], dtype=int, device=device)
+        crest = wp.array([1.0], dtype=float, device=device)
+        holes = wp.zeros(1, dtype=int, device=device)
+        film = wp.zeros(1, dtype=float, device=device)
+        anchor = wp.zeros(1, dtype=wp.vec4, device=device)
+        traction = wp.zeros(1, dtype=wp.vec3, device=device)
+        offset = wp.zeros(1, dtype=float, device=device)
+
+        def slide(y):
+            p.assign(np.array([[0, y, 0]], "f4"))
+            inputs = [p, axes, raw, leaf, crest, holes, film, anchor, traction, offset]
+            wp.launch(tooth_drag, 1, inputs=inputs, device=device)
+            return float(offset.numpy()[0])
+
+        self.assertEqual(slide(0), 0)
+        self.assertAlmostEqual(slide(0.1), 0.1, places=6)
+        dry = slide(1)
+        self.assertAlmostEqual(dry, 0.29, places=6)
+        self.assertGreater(anchor.numpy()[0, 3], 0)
+        self.assertLess(traction.numpy()[0, 1], 0)
+        film.fill_(0.06)
+        self.assertTrue(0 < slide(2) < dry)
+        holes.fill_(1)
+        self.assertEqual(slide(3), 0)
+        for item in (raw, leaf, crest, anchor, traction):
+            np.testing.assert_array_equal(item.numpy(), 0)
+
     def test_template(self):
         t = template()
-        self.assertEqual(t["t"].shape, (4680, 4))
+        self.assertEqual(t["t"].shape, (3600, 4))
         self.assertEqual(len(t["rest"]), 1088)
         self.assertGreater(t["vol"].min(), 0)
         x, y, z = t["skin"].T
@@ -496,7 +561,8 @@ class Verification(unittest.TestCase):
         faces = np.vstack([np.delete(cell, i, axis=1) for i in range(4)])
         incidence = np.unique(np.sort(faces, axis=1), axis=0, return_counts=True)[1]
         self.assertEqual(incidence.max(), 2)
-        self.assertEqual(np.sum(incidence == 1), 1160)
+        self.assertEqual((len(t["outer"]), len(t["inner"])), (1160, 760))
+        self.assertEqual(np.sum(incidence == 1), len(t["outer"]) + len(t["inner"]))
 
     def test_blender_leaves(self):
         from .bite import atlas, surfaces, sample, frames
@@ -543,6 +609,9 @@ class Verification(unittest.TestCase):
             self.assertTrue(d)
             r.append(s.score())
         self.assertGreater(min(r[79]["leaf_hits"]), 3)
+        self.assertGreater(r[52]["tooth_shear_mm"][0], 0.1)
+        self.assertEqual(r[95]["tooth_shear_mm"][0], 0)
+        self.assertLessEqual(max(max(t["tooth_shear_mm"]) for t in r), 0.290001)
         self.assertGreater(r[79]["jaw_bulge_mm"][0], 0.18)
         self.assertLess(r[95]["jaw_bulge_mm"][0], 0.1)
         self.assertLess(r[-1]["jaw_bulge_mm"][0], 0.01)
@@ -568,18 +637,38 @@ class Verification(unittest.TestCase):
         self.assertGreater(r[-1]["pole_depth_mm"][1], 0.4)
         self.assertEqual(r[-1]["gallbladder_perforations"], 0)
 
+    def test_parallel_pull_retains_bilateral_support_until_tear(self):
+        # With the cavity, parallel traction still engages both left leaves
+        # at the time of the first tear. Slip alone need not release a grip.
+        b, s, _ = self.open()
+        for _, d, _ in trace(b, "prior_pull"):
+            r = s.score()
+            self.assertGreaterEqual(min(r["leaf_hits"][:2]), 3)
+            self.assertGreater(r["contacts"][0], 0)
+        self.assertGreater(r["slip_events"], 0)
+        self.assertGreater(r["projected_substeps"], 0)
+        self.assertEqual(r["limited_substeps"], 0)
+        self.assertTrue(b.reset_required and r["torn"] > 0 and not d.allowed)
+
     def test_unsupported_patch_releases(self):
         b, s, _ = self.open()
         rows = []
-        for _, d, _ in trace(b, "prior_pull"):
+        for _, d, _ in trace(b, "spread_pull"):
             r = s.score()
             rows.append(r)
             for k in range(2):
                 if len(rows) >= 3 and all(min(z["leaf_hits"][2 * k : 2 * k + 2]) < 3 for z in rows[-3:]):
                     self.assertEqual(r["contacts"][k], 0)
-        self.assertEqual(r["contacts"][0], 0)
+        # Require a real transition through both grace ticks. An already
+        # open jaw, or a trajectory with no loss of support, cannot pass.
+        lost = next(i for i, row in enumerate(rows) if min(row["leaf_hits"][:2]) < 3)
+        self.assertGreater(lost, 0)
+        self.assertTrue(all(min(t["leaf_hits"][:2]) < 3 for t in rows[lost:lost + 3]))
+        self.assertGreater(min(t["contacts"][0] for t in rows[lost:lost + 2]), 0)
+        self.assertEqual(rows[lost + 2]["contacts"][0], 0)
+        self.assertTrue(all(t["contacts"][0] == 0 for t in rows[lost + 2:]))
+        self.assertGreater(r["contacts"][1], 0)
         self.assertGreater(r["slip_events"], 0)
-        self.assertGreater(r["projected_substeps"], 0)
         self.assertEqual(r["limited_substeps"], 0)
         self.assertTrue(b.reset_required and r["torn"] > 0 and not d.allowed)
 
@@ -680,6 +769,7 @@ class Verification(unittest.TestCase):
         state = s.score()
         self.assertEqual(state["gallbladder_perforations"], 1)
         self.assertGreater(state["rim_faces"], 0)
+        self.assertGreater(state["rim_depth_mm"], 1.0)
         self.assertGreater(state["aperture_mm2"], 0)
         dz = before.depth_m - intact[0][1]
         self.assertGreater(np.count_nonzero(dz > 1e-5), 50)
@@ -693,6 +783,7 @@ class Verification(unittest.TestCase):
         for key in (
             "tick", "aperture_mm2", "rim_faces", "gallbladder_perforations", "pressure_ratio",
             "reservoir_mm3", "rest_loss_mm3", "discharge_mm3_s", "crosslink_failures", "bridge_count",
+            "cavity_volume_mm3", "cavity_target_mm3", "wall_volume_mm3", "rim_depth_mm", "tooth_shear_mm",
         ):
             self.assertEqual(s.score()[key], state[key])
 
@@ -707,11 +798,13 @@ class Verification(unittest.TestCase):
             def compare(body):
                 packets = original(body)
                 if not coupled and packets:
-                    # Restore only the original XPBD reference in the control.
+                    # Disable both feedback paths without suppressing emission.
                     body.g_B.assign(body.data["B"])
+                    body.goal.fill_(body.lumen.initial)
                 if body.frame in (108, 109, 145, 211):
                     snapshots[body.frame] = (
-                        body.skin.copy(), body.loss * float(body.data["vol"].sum()), body.lumen.relaxed
+                        body.skin.copy(), body.lumen.actual, body.lumen.relaxed,
+                        body.loss * float(body.data["vol"].sum()),
                     )
                 return packets
 
@@ -724,9 +817,10 @@ class Verification(unittest.TestCase):
         for j in (108, 109):
             np.testing.assert_array_equal(active[j][0], control[j][0])
         for j in (145, 211):
-            skin, volume, drained = active[j]
+            skin, volume, drained, wall_delta = active[j]
             self.assertGreater(np.linalg.norm(skin - control[j][0], axis=1).max(), 0.25)
             self.assertAlmostEqual(control[j][1] - volume, drained, delta=0.4)
+            self.assertAlmostEqual(wall_delta, control[j][3], delta=0.15)
 
     def test_film_budget(self):
         b, s, _ = self.open()
@@ -741,11 +835,17 @@ class Verification(unittest.TestCase):
         reserve = rows[0]["reservoir_mm3"]
         from . import DT
 
+        initial = prior = rows[0]["cavity_target_mm3"]
         for t in rows:
             self.assertAlmostEqual(reserve - t["reservoir_mm3"], t["discharge_mm3_s"] * DT)
             reserve = t["reservoir_mm3"]
+            self.assertAlmostEqual(t["cavity_volume_mm3"], prior, delta=0.05)
+            prior = t["cavity_target_mm3"]
+            self.assertAlmostEqual(initial - prior, rows[0]["reservoir_mm3"] - reserve, places=7)
+        self.assertAlmostEqual(r["cavity_volume_mm3"], initial - 11.305, delta=0.01)
         self.assertEqual(rows[0]["aperture_mm2"], 0.0)
         opened = [t for t in rows if t["gallbladder_perforations"]]
+        self.assertGreater(np.ptp([t["rim_depth_mm"] for t in opened]), 0.01)
         self.assertGreater(opened[0]["discharge_mm3_s"], opened[37]["discharge_mm3_s"])
         self.assertGreater(np.ptp([t["aperture_mm2"] for t in opened]), 0.01)
         self.assertEqual({t["rim_faces"] for t in opened}, {r["rim_faces"]})
@@ -1136,7 +1236,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M12")
+            self.assertEqual(metadata(ep)["scene_version"], "M13")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
@@ -1150,6 +1250,9 @@ class Verification(unittest.TestCase):
                 for key in ("bridge_count", "pressure_ratio", "reservoir_mm3", "discharge_mm3_s", "rest_loss_mm3"):
                     self.assertEqual(z[f"eval_{key}"].shape, (10,))
                 self.assertEqual(z["eval_jaw_bulge_mm"].shape, (10, 2))
+                self.assertEqual(z["eval_tooth_shear_mm"].shape, (10, 2))
+                for key in ("cavity_volume_mm3", "cavity_target_mm3", "wall_volume_mm3", "rim_depth_mm"):
+                    self.assertEqual(z[f"eval_{key}"].shape, (10,))
                 for key in ("eval_aperture_mm2", "eval_rim_faces"):
                     self.assertEqual(z[key].shape, (10,))
                     np.testing.assert_array_equal(z[key], 0)
