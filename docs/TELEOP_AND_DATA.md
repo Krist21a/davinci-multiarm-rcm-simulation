@@ -2,7 +2,9 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M6`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M7`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+
+M7 增加三个无量纲评估量。`eval_scope_gain` 是镜头随时间调整的增益分量，`eval_haze` 表示烟雾的累积与消散，`eval_lens_film` 表示前镜片的结露强度。水膜折射只作用于 RGB。回放读取保存的画面，仍可加载不含上述字段的 M6 记录。
 
 `eval_removed_faces` 统计移除的三角面，`eval_thermal_peak`、`eval_bed_conversion`、`eval_wall_conversion` 记录无量纲热反应，`eval_bubbles` 是当前微泡数。`eval_residue` 依次记录蛋白、血液、胆汁和焦化残留的最大值。训练端使用 `davinci_rcm.sim.chole.records.training` 逐帧读取白名单，禁止打开 `eval_*`。HDF5 全量导出包含评估流。回放先校验 NPZ 摘要。
 
