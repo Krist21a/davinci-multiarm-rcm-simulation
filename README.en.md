@@ -25,9 +25,9 @@
 
 [![Synthetic close-up of traction and hook dissection](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download M9 and M10 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
+[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download M10 and M11 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
 
-Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M10 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. Tissue bulges into the grasper windows and recovers after release. A simulated perforation produces short liquid bridges that thin and break, followed by ripples where drops strike the wet bed. All footage is synthetic. The thermal and mechanical variables have no clinical calibration.
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M11 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. A perforation cuts the embedded surface mesh. Its rolled rim moves with the wall, appears in depth and participates in subsequent tool sweeps. Bile collects along the lower lip and forms short liquid bridges as drops break away. The tetrahedral mesh remains continuous. All footage is synthetic. The thermal and mechanical variables have no clinical calibration.
 
 > The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 
