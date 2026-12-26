@@ -15,6 +15,7 @@ from .injury import Damage
 from .render import Live
 from .lumen import BILE
 from . import DT
+from . import shears
 
 ARMS3 = ARMS[:3]
 
@@ -59,9 +60,12 @@ class _Engine:
         self.damage = Damage()
         self.q = [p.copy() for p in self.dock.initial]
         self.jaws = self.dock.default_jaws.copy()
+        self.old_open = self.jaws[1]
         if not self.cfg.practice:
             self.jaws[0] = self.jaws[2] = 0.52
         self.poses = [self.dock.fk(i, q) for i, q in enumerate(self.q)]
+        if self.cfg.kit == "scissors":
+            self.body.last_tips = shears.tips(self.poses[1], self.jaws[1])
         self._advance_scope()
         self.previous = self.poses[1].tip.copy()
         self.past = [p.tip.copy() for p in self.poses]
@@ -267,9 +271,13 @@ class _Engine:
                     if a != 0.0:
                         return False
                     self.mode = 1
-                elif old >= 0.125 and a <= 0.075:
-                    self.mode = 2
-                    self.old_open = old
+                else:
+                    # Enforce a finite *per tick* stroke even if several
+                    # absolute jaw commands arrive before the next step.
+                    if abs(a - self.old_open) > shears.MAX_STEP + 1e-8:
+                        return False
+                    if a < self.old_open - 1e-8:
+                        self.mode = 2
             else:
                 if a > 0.105 or old > 0.105:
                     self.body.grasp(i, self.poses[i], a)
@@ -283,6 +291,16 @@ class _Engine:
         # Limit per-tick travel to keep successive accepted contacts contiguous.
         if self.gap > 0 and np.linalg.norm(self.poses[i].tip - self.past[i]) > (1.65 if i == 3 else 1.25):
             return False
+        if self.gap > 0 and i == 1 and self.cfg.kit == "scissors":
+            # TCP compensation can mask a sweep of the wrist or open blades.
+            # Bound those separately against the last *stepped* pose.
+            p = self.poses[1]
+            old = self.current_exposure[0][1]
+            if max(np.linalg.norm(p.pitch - old.pitch), np.linalg.norm(p.yaw - old.yaw)) > 1.25:
+                return False
+            change = shears.tips(p, self.jaws[1]) - self.body.last_tips
+            if np.max(np.linalg.norm(change, axis=1)) > 1.25:
+                return False
         return True
 
     def commit(self):
@@ -310,6 +328,7 @@ class _Engine:
         b = self.body
         prev = b.mask.copy()
         b.advance(self.poses, self.previous, self.mode, self.old_open, self.jaws)
+        self.old_open = self.jaws[1]
         gpu_done = perf_counter()
         new = np.flatnonzero((prev == 0) & (b.mask == 1))
         tears = np.flatnonzero((prev == 0) & (b.mask == 2))

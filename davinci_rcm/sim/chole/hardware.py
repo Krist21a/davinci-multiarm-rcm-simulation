@@ -4,7 +4,8 @@ from functools import lru_cache
 import numpy as np
 from .mesh import Mesh, xyz, JAW, STEEL, SHAFT, CUTTER, INSULATION
 from .distal import models, rotation, split_cover, _body, AMBER, GRAPHITE
-from .robot import WRIST, HINGE
+from .robot import WRIST
+from . import shears
 
 
 @lru_cache(maxsize=2)
@@ -50,19 +51,30 @@ def hardware(codes):
             j,
         )
         if code == "179":
+            # The imported leaves have a through bore. The yaw axle at Y=0
+            # is a different part, 2.45 mm behind this shared blade pin.
+            _body(
+                m, shears.PIN, np.eye(3)[[2, 1, 0]],
+                [
+                    (-1.80, 0.001), (-1.80, 0.62), (-1.77, 0.78), (-1.69, 0.96),
+                    (1.86, 0.96), (1.93, 0.82), (1.96, 0.64), (1.96, 0.001),
+                ],
+                STEEL, j + 2,
+            )
+            # Longitudinal coordinate runs along the articulated shaft,
+            # pitch link and yaw socket. live.vert joins their mitre planes.
             _body(
                 m,
                 np.zeros(3),
-                np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
+                np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
                 [
-                    (0.2, 2.1),
-                    (0.55, 3.1),
-                    (1.4, 3.6),
-                    (3.0, 4.0),
-                    (5.0, 4.35),
-                    (7.0, 4.25),
-                    (9.0, 4.11),
-                    (11.0, 4.06),
+                    (-6.8, 3.94), (-6.65, 4.04), (-6.42, 4.12), (-6.16, 4.12),
+                    (-6.0, 4.06), (-5.91, 4.10), (-5.47, 4.13), (-4.0, 4.14),
+                    (-2.0, 4.22), (0.0, 4.31), (2.0, 4.38), (3.5, 4.42),
+                    (4.5, 4.36), (6.0, 4.19), (7.5, 4.03), (9.1, 3.91), (9.82, 3.75),
+                    (10.38, 3.49), (10.8, 3.22), (10.94, 3.17), (11.04, 3.18),
+                    (11.24, 3.06), (11.32, 2.94), (11.32, 2.62), (11.15, 2.38),
+                    (10.91, 2.10), (10.81, 1.60),
                 ],
                 INSULATION,
                 j + 2,
@@ -83,9 +95,15 @@ def transforms(poses, codes, jaw):
     output = np.tile(np.eye(4, dtype="f4"), (16, 1, 1))
     for i, c in enumerate(codes):
         p = poses[i]
+        # The roll rotates the shaft material as well as the pitch clevis.
+        x, axis = p.pitch_axes[:, 0], p.shaft[:, 2]
+        rolled = np.column_stack([x, np.cross(axis, x), axis])
+        if c == "179":
+            output[15, :3, :3] = rolled[:, [0, 2, 1]] * [1, 1, -1]
+            output[15, :3, 3] = p.pitch
         pitch_from_yaw = models()["pitch_from_yaw_" + WRIST[c]][:3, :3]
         for k, mat, origin in [
-            (0, p.shaft, p.pitch),
+            (0, rolled, p.pitch),
             (1, p.pitch_axes @ pitch_from_yaw.T, p.pitch),
             (2, p.basis, p.yaw),
         ]:
@@ -95,10 +113,12 @@ def transforms(poses, codes, jaw):
             continue
         for leaf in (1, 2):
             dst = output[5 * i + 2 + leaf]
+            if c == "179":
+                origin, axes = shears.leaf_frame(p, jaw[i], leaf)
+                dst[:3, :3], dst[:3, 3] = axes, origin
+                continue
             dst[:3, :3] = p.basis @ rotation(sign(c, leaf) * jaw[i] * 0.5)
             dst[:3, 3] = p.yaw
-            if c == "179":
-                dst[:3, 3] += HINGE * (p.basis[:, 1] - dst[:3, 1])
             if c == "093":
                 dst[:3, 3] += (7.7 - 2.100845 * jaw[i]) * p.basis[:, 1]
     return np.ascontiguousarray(output.transpose(0, 2, 1))

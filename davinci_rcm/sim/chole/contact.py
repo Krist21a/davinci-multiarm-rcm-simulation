@@ -2,7 +2,7 @@
 
 import numpy as np
 from .distal import rotation
-from .robot import HINGE
+from . import shears
 from .tissue import NU, NV, STEP
 
 # Rounded lines fitted to the JHU visual meshes in their local yaw frames.
@@ -22,7 +22,11 @@ def probes(poses, jaws, codes):
 
     for i, code in enumerate(codes):
         p = poses[i]
-        add(p.pitch, p.yaw, 3.55, i)
+        add(p.pitch, p.yaw, 4.42 if code == "179" else 3.55, i)
+        if code == "179":
+            for start, end, r in shears.segments(p, jaws[i]):
+                add(start, end, r, i)
+            continue
         if code == "183":
             a = (
                 np.array(
@@ -45,23 +49,7 @@ def probes(poses, jaws, codes):
         for s in (-1, 1):
             axis = p.basis @ rotation(-s * 0.5 * jaws[i])
             hinge = p.yaw
-            if code == "179":
-                hinge = hinge + HINGE * (p.basis[:, 1] - axis[:, 1])
-                a = (
-                    np.array(
-                        [
-                            [1.19 * s, 2.85, -0.61],
-                            [0.91 * s, 6.4, -0.73],
-                            [0.54 * s, 9.89, -0.03],
-                            [0.22 * s, 12.74, 1.19],
-                        ]
-                    )
-                    @ axis.T
-                    + hinge
-                )
-                for j, r in enumerate((0.91, 0.71, 0.47)):
-                    add(a[j], a[j + 1], r, i)
-            elif code == "172":
+            if code == "172":
                 a = (
                     np.array([[1.45 * s, 3.8, -0.97], [0.98 * s, 13.0, 0.69], [0.47 * s, 20.68, -1.39]])
                     @ axis.T

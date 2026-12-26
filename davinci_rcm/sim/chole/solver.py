@@ -11,7 +11,7 @@ from . import contact_kernels as c
 from . import mechanics as m, bite
 from .tissue import template, respiration, NS, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
-from .robot import HINGE
+from . import shears
 from .wound import Wound
 from .lumen import BILE, Lumen, fan, volume
 from .membrane import crosslinks
@@ -71,7 +71,10 @@ class Body:
         self.offsets = self.p.copy()
         self.slip = [False, False, False]
         self.warnings = 0
-        self.tool = np.zeros((7, 3), "f4")
+        self.tool = np.zeros((shears.PROBE_SIZE, 3), "f4")
+        self.last_tips = None
+        if codes[1] == "179":
+            self.tool[8:shears.TIPS] = shears.profile()
         self.drops = np.zeros((DROPS, 4), "f4")
         self.links = np.zeros(DROPS, "i4")
         self.speed = self.drops.copy()
@@ -107,7 +110,7 @@ class Body:
         self.delta = zero(4 * (self.nt + self.nf), wp.vec3)
         self.a, self.b = wp.clone(self.X), wp.clone(self.X)
         self.held = zero(self.n, int)
-        self.probe = zero(7, wp.vec3)
+        self.probe = zero(len(self.tool), wp.vec3)
         self.status = zero(self.nf, int)
         self.surface = wp.clone(self.g_skin)
         self.normal = wp.empty_like(self.surface)
@@ -172,6 +175,10 @@ class Body:
         self.cross = zero(len(self.fabric), wp.vec4)
         self.lateral = np.zeros_like(self.fabric)
         self.severed = zero(self.nf, wp.vec4)
+        self.captured = zero(self.nf, wp.vec4)
+        self.caught_cross = zero(len(self.fabric), wp.vec4)
+        self.bend = zero(self.nf, wp.vec4)
+        self.pinched = np.zeros((self.nf, 4), "f4")
         self.breaks = np.zeros((self.nf, 4), "f4")
         self.cracks = np.zeros((self.nf, 4), "f4")
         self.film = zero((LOCAL, LOCAL), wp.vec2)
@@ -234,7 +241,7 @@ class Body:
             self.X, self.end, self.surface, self.extruded, self.normal, self.status, self.det,
             self.hit, self.blocked, self.guard, self.roots, self.fracture, self.severed, self.teeth,
             self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor,
-            self.cross, self.shear_depth,
+            self.cross, self.shear_depth, self.bend,
         )
         self.fluid_host = Readback(self.fluids, self.vel, self.ties, self.film, self.wave, self.wet)
         with wp.ScopedCapture(device=self.device) as capture:
@@ -332,10 +339,13 @@ class Body:
                 self.front,
                 self.fracture,
                 self.severed,
+                self.captured,
+                self.bend,
             )
             self._launch(
                 m.shear, len(self.fabric), self.X, self.g_x, self.g_gi, self.g_gw,
                 self.g_top, self.roots, self.status, self.probe, int(step == 0), self.weave, self.cross,
+                self.bend, self.caught_cross,
             )
             self._launch(k.predict, self.n, self.X, self.old, self.v)
             for it in range(ITER):
@@ -367,6 +377,7 @@ class Body:
                     self.fracture,
                     self.weave,
                     self.cross,
+                    self.bend,
                 )
                 self._launch(
                     k.combine,
@@ -542,9 +553,14 @@ class Body:
                 local[:, 0] *= 1.0 - squeeze * (0.032 + 0.094 * self.jaw_load[i // 2])
                 targets[idx] = local @ poses[i].basis.T + poses[i].tip
         t = poses[1]
-        self.tool[:3] = previous, t.tip, t.yaw + t.basis[:, 1] * HINGE
+        self.tool[:3] = previous, t.tip, t.yaw + t.basis @ shears.PIN
         self.tool[3:6] = t.basis.T
-        self.tool[6] = mode, np.tan(0.5 * opening), 0.0
+        self.tool[6] = mode, opening, jaws[1]
+        if self.codes[1] == "179":
+            tips = shears.tips(t, jaws[1])
+            self.tool[shears.TIPS:] = np.vstack((self.last_tips if self.last_tips is not None else tips, tips))
+            self.last_tips = tips
+            self.tool[7] = shears.front(opening), shears.front(jaws[1]), 1.0
         self.probe.assign(self.tool)
         self.held.assign(self.hold)
         self.a.assign(self.prev)
@@ -588,6 +604,7 @@ class Body:
         self.attachment = solid[self.roots]
         self.cracks = solid[self.fracture]
         self.lateral = solid[self.cross]
+        self.pinched = solid[self.bend]
         self.breaks = solid[self.severed]
         if self.sent[1]:
             self.runoff = fluid[self.wet]

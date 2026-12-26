@@ -4,6 +4,7 @@ import numpy as np
 from davinci_rcm.safety import Action, JawAction, control_context
 from davinci_rcm.kinematics import ARMS
 from .robot import HOME, Dock
+from . import shears
 
 
 def moves(dock, which="release"):
@@ -12,12 +13,15 @@ def moves(dock, which="release"):
     def point(i):
         return dock.fk(i, q[i]).tip
 
-    def line(frames, targets, fire=False):
+    def line(frames, targets, fire=False, eased=False):
         start = {i: (q[i] if i == 3 else point(i)) for i in targets}
         for t in range(1, frames + 1):
             commands = []
+            u = t / frames
+            if eased:
+                u = u * u * (3.0 - 2.0 * u)
             for i, target in targets.items():
-                goal = start[i] + (np.array(target) - start[i]) * (t / frames)
+                goal = start[i] + (np.array(target) - start[i]) * u
                 q[i] = goal if i == 3 else dock.solve(i, q[i], goal)
                 if i < 3 and np.linalg.norm(goal - point(i)) > 0.051:
                     raise ValueError(f"Cannot reach simulated mark {goal}, actual {point(i)}")
@@ -106,13 +110,28 @@ def moves(dock, which="release"):
         yield from line(40, {})
         return
     if dock.kit == "scissors":
-        for x in [-11.9, -9.0, -6.0, -3.5, -1.0, 3.0, 7.0, 11.0, 15.0, 18.0]:
-            yield from line(14, {1: [x, -3.87, (-1.36 if x < -11.0 else 0.77 + 0.064 * x)]})
-            yield [JawAction("psm2", 0.0)]
-            yield from line(5, {})
-            if x < 18.0:
-                yield [JawAction("psm2", 0.56)]
-        yield from line(34, {1: [11.0, -13.0, 10.0]})
+        # Fixed operator inputs. Back out along the tool before traversing
+        # to the next bite. Every sample is a separate guarded command.
+        targets = [
+            (-11.9, -3.87, -1.36), (-9.0, -3.71, 0.13), (-6.0, -3.67, 0.33),
+            (-3.5, -3.59, 0.45), (-1.0, -3.46, 0.51), (3.0, -3.67, 0.84),
+            (7.0, -3.49, 1.08), (11.0, -3.05, 1.16), (15.0, -3.11, 1.48),
+            (18.0, -3.59, 1.82),
+        ]
+        for index, target in enumerate(targets):
+            if index:
+                pull = point(1) - 3.2 * dock.fk(1, q[1]).basis[:, 1]
+                yield from line(9, {1: pull}, eased=True)
+                ready = target - 3.2 * dock.fk(1, q[1]).basis[:, 1]
+                opening = shears.stroke(0.0, shears.OPEN)
+                jog = line(len(opening), {1: ready}, eased=True)
+                for commands, a in zip(jog, opening, strict=True):
+                    yield commands + [JawAction("psm2", float(a))]
+            yield from line(11 if index else 21, {1: target}, eased=True)
+            for a in shears.stroke(shears.OPEN, 0.0):
+                yield [JawAction("psm2", float(a))]
+            yield from line(2, {})
+        yield from line(40, {1: [11.0, -13.0, 10.0]}, eased=True)
         return
     yield from line(12, {1: [-13.5, -5.0, 0.0]})
     yield from line(128, {1: [20.0, -5.0, 3.0], 3: [1.0, 0.48, 0.08]}, True)

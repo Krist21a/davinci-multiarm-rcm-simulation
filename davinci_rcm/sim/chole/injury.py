@@ -9,6 +9,7 @@ from .lens import ScopeResponse
 from .reaction import Reaction, Transfer
 from .atlas_shape import sample
 from .lumen import BILE
+from . import shears
 
 
 # Eight-direction downhill travel on the deformed wall. Stop at a hanging
@@ -175,10 +176,13 @@ class Damage:
         # starts a new source. Contact comes from the moving wall triangle test.
         # Reference the breathing bed before local instrument indentation.
         # Near its boundary the same taper as in contact_kernels.recoil applies.
-        x, y = tip[:2]
+        probes = shears.swept_points(body.tool) if body.last_tips is not None else tip[None, :]
+        x, y, z = probes.T
         motion = body.excursion
         rise = motion * (0.79 + 0.18 * np.sin(0.063 * x + 0.035 * y + 0.96 * motion))
-        gap = tip[2] - field(x, y) - rise * np.clip((40.0 - max(abs(x), abs(y))) / 4.0, 0.0, 1.0)
+        gaps = z - field(x, y) - rise * np.clip((40.0 - np.maximum(abs(x), abs(y))) / 4.0, 0.0, 1.0)
+        closest = int(np.argmin(gaps))
+        gap = gaps[closest]
         deep = bool(gap < (-1.95 if mode == 0 else 0.12))
         hit = (body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)) or crush is not None
         if mode == 0 and body.wall_depth > 0.92 and body.counts[1]:
@@ -186,7 +190,7 @@ class Damage:
             if body.impact >= NU * NV:
                 body.impact = int(np.argmin(np.linalg.norm(body.skin - tip, axis=1)))
         if deep and not self.touching[0]:
-            point = tip.copy()
+            point = probes[closest].copy()
             point[2] -= gap
             self.add(1, point)
         if hit and not self.touching[1] and self.wall_quiet == 0:

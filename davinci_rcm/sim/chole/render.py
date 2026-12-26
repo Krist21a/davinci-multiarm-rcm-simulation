@@ -256,8 +256,8 @@ class Live(Optics, base.Scene):
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.wall_channels = np.zeros((NU, NV, 4), "f4")
         self.wall_channels[:, :, 1] = template()["lipid"]
-        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 4), 4, dtype="f4"))
-        self.fibres = np.zeros((4, BUNDLES * ROWS, 4), "f4")
+        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 5), 4, dtype="f4"))
+        self.fibres = np.zeros((5, BUNDLES * ROWS, 4), "f4")
         self.fibres[3, :, 0] = fascicles()
         self.fibres[3, :, 1] = np.random.default_rng(87623).uniform(-0.84, 0.84, BUNDLES * ROWS)
         self.coating_state = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
@@ -443,6 +443,7 @@ class Live(Optics, base.Scene):
         self.film[0].veil.update(damage.membrane)
         self.fibres[0] = body.cracks
         self.fibres[1] = body.breaks
+        self.fibres[4] = body.pinched
         self.fibres[2, :-ROWS, :2] = body.fabric[:, :2]
         self.fibres[2, :-ROWS, 2] = body.lateral[:, 3]
         self.crack.write(self.fibres)

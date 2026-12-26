@@ -2,7 +2,9 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M13`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M14`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M14 弯剪默认总开度为 0.68 rad。按 H 后，工作台逐步生成绝对开度指令，录制的 PSM2 开合分量为每步相对观测开度的增量，单位为 rad。再次按 H 从当前开度反向。Tab 转腕时，腕部角增量仍占原来的三个通道，杆部的补偿由局部逆解计算，实际构型从编码器读取。暂停、失焦、拒绝动作及重置均清除后续自动动作。M13 的单步整幅闭剪指令超过新执行器的行程上限。旧回合仍可读取和导出，按旧指令重新仿真时应检出对应的版本。
 
 M13 新增五项步进后的 `float64` 评估流。旧回合可以缺省，训练读取器不打开这些字段。
 

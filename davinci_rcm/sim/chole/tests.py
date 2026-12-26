@@ -130,7 +130,7 @@ class Verification(unittest.TestCase):
             body._launch(
                 fracture_step, body.nf, body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
                 body.roots, body.g_rest, body.status, body.probe, active, body.bonds,
-                body.front, body.fracture, body.severed,
+                body.front, body.fracture, body.severed, body.captured, body.bend,
             )
             return body.severed.numpy()
 
@@ -160,7 +160,7 @@ class Verification(unittest.TestCase):
         def run(active):
             body._launch(
                 shear, len(body.fabric), body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
-                body.roots, body.status, body.probe, active, body.weave, body.cross,
+                body.roots, body.status, body.probe, active, body.weave, body.cross, body.bend, body.caught_cross,
             )
             return body.cross.numpy()
 
@@ -1103,23 +1103,157 @@ class Verification(unittest.TestCase):
         lo, hi = s.score()["split_range"]
         self.assertGreater(hi - lo, 0.1)
 
+    def test_sleeve_joint_sweep_in_gl(self):
+        import moderngl
+        from . import HERE
+        from .camera import window
+        from .hardware import hardware, transforms
+        from .mesh import INSULATION
+
+        # Capture actual vertex shader output, including the tight inside
+        # corner where an interpolated tube can invert or leave a gap.
+        src = (HERE / "live.vert").read_text(encoding="utf8")
+        sleeve = src[src.index("vec3 sleeve("):src.index("void main()")]
+        code = (
+            "#version 330\nuniform mat4 m[3];in vec3 p;out vec3 v;\n"
+            + sleeve
+            + "void main(){mat3 f;v=sleeve(m[0],m[1],m[2],p,f);gl_Position=vec4(v,1.);}"
+        )
+        dock = Dock("scissors")
+        poses = [dock.fk(i, q) for i, q in enumerate(dock.initial)]
+        (data, _), _ = hardware(dock.codes)
+        rings = data[data[:, 8] == INSULATION, :3].reshape(-1, 49, 3)
+        end = np.argmax(rings[:, 0, 1]) + 1
+        with window((64, 64), False) as (_, ctx):
+            program = ctx.program(vertex_shader=code, varyings=["v"])
+            vbo = ctx.buffer(rings.tobytes())
+            dst = ctx.buffer(reserve=rings.nbytes)
+            vao = ctx.simple_vertex_array(program, vbo, "p")
+            for pitch in range(-80, 81, 10):
+                for yaw in range(-80, 81, 10):
+                    q = dock.initial[1].copy()
+                    q[3:] = np.deg2rad([0.8 * pitch - 0.2 * yaw, pitch, yaw])
+                    p = poses[1] = dock.fk(1, q)
+                    tr = transforms(poses, dock.codes, dock.default_jaws)
+                    program["m"].write(tr[[15, 6, 7]].tobytes())
+                    vao.transform(dst, mode=moderngl.POINTS)
+                    v = np.frombuffer(dst.read(), dtype="f4").reshape(rings.shape)[:end]
+                    a, b, c, d = v[:-1, :-1], v[1:, :-1], v[1:, 1:], v[:-1, 1:]
+                    u, w = np.cross(b - a, c - a), np.cross(c - a, d - a)
+                    self.assertGreater(np.min((u * w).sum(-1)), 0)
+                    self.assertLess(np.max(np.linalg.norm(v[:, 0] - v[:, -1], axis=1)), 1e-5)
+                    ring = v[0] - p.pitch
+                    radial = ring - np.outer(ring @ p.shaft[:, 2], p.shaft[:, 2])
+                    self.assertLess(np.max(abs(np.linalg.norm(radial, axis=1) - 3.94)), 1e-5)
+            self.assertEqual(ctx.error, "GL_NO_ERROR")
+            for obj in (vao, vbo, dst, program):
+                obj.release()
+
+    def test_curved_blades_retain_then_slice_one_strand(self):
+        from . import shears
+        from .solver import Body
+        from .mechanics import fracture_step
+        from .mesh import unit
+
+        body = Body(Dock("scissors").codes)
+        i = 17
+        a, b = body.attachment[i], body.edge[i]
+        z = unit(b - a)
+        x = unit(np.cross([0.0, 1.0, 0.0], z))
+        y = np.cross(z, x)
+        body.tool[3:6] = x, y, z
+        r, depth, angle = shears.profile()[12]
+
+        def contact(prior, opening, offset):
+            body.tool[2] = 0.5 * (a + b) - x * offset - y * r - z * depth
+            body.tool[6] = 2 if opening < prior else 0, prior, opening
+            body.tool[7] = shears.front(prior), shears.front(opening), 1.0
+            body.probe.assign(body.tool)
+            body._launch(
+                fracture_step, body.nf, body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
+                body.roots, body.g_rest, body.status, body.probe, 1, body.bonds,
+                body.front, body.fracture, body.severed, body.captured, body.bend,
+            )
+            return body.status.numpy()[i]
+
+        # Opening past the strand, closing outside, holding steady, capturing
+        # a strand and sliding clear must all leave the connection intact.
+        self.assertEqual(contact(angle - 0.03, angle + 0.03, 0), 0)
+        self.assertEqual(contact(angle + 0.03, angle - 0.03, 1.2), 0)
+        self.assertEqual(contact(0.39, 0.39, 0.41), 0)
+        self.assertEqual(contact(0.39, 0.32, 0.41), 0)
+        self.assertGreater(np.linalg.norm(body.bend.numpy()[i, :3]), 0.015)
+        self.assertEqual(contact(0.32, 0.26, 1.7), 0)
+        self.assertEqual(body.captured.numpy()[i, 0], 0)
+        self.assertEqual(contact(0.26, 0.20, 1.7), 0)
+        self.assertEqual(contact(0.20, 0.26, 0), 0)
+        self.assertEqual(contact(0.26, 0.20, 0), 1)
+        self.assertAlmostEqual(body.fracture.numpy()[i, 0], 0.5, places=4)
+
     def test_scissors_closure_only(self):
+        from . import shears
+
         b, s, _ = self.open("scissors")
+        previous = shears.OPEN
+        cut_frames, bites, jumps = [], 0, []
         n = 0
         for commands, d, _ in trace(b, "release"):
             self.assertTrue(d)
             z = s.score()
             self.assertEqual(z["bubbles"] + z["thermal_peak"] + z["residue"][3], 0.0)
             self.assertEqual(z["lens_film"] + z["haze"] + z["smoke"], 0.0)
+            current = next((a.opening_rad for a in commands
+                            if isinstance(a, JawAction) and a.arm == "psm2"), previous)
+            jumps.append(abs(current - previous))
+            if previous > 0 and current == 0:
+                bites += 1
             if z["cut"] != n:
-                self.assertTrue(
-                    any(
-                        isinstance(a, JawAction) and a.arm == "psm2" and a.opening_rad == 0
-                        for a in commands
-                    )
-                )
+                self.assertGreater(shears.front(current), shears.front(previous))
+                self.assertGreater(current, 0.0)
+                cut_frames.append(z["tick"])
+            previous = current
             n = z["cut"]
-        self.assertTrue(s.score()["verified_done"])
+        self.assertLessEqual(max(jumps), shears.MAX_STEP)
+        self.assertGreater(len(cut_frames), 2 * bites)
+        self.assertEqual((bites, n, z["torn"]), (10, z["total"], 0))
+        self.assertTrue(z["verified_done"])
+
+    def test_scissor_stroke_veto_reverse_and_stop(self):
+        from . import shears
+
+        b, s, before = self.open("scissors")
+        veto = b.apply_action(JawAction("psm2", 0.0))
+        self.assertEqual(veto.code, "actuator_refused")
+        self.assertTrue(veto.rolled_back)
+        self.assertEqual(s.score()["tick"], 0)
+        for key in ("rgb", "depth_m", "joint_positions"):
+            np.testing.assert_array_equal(getattr(b.observe(), key), getattr(before, key))
+        dock = Dock("scissors")
+        # Rotation around a stationary TCP can still sweep the open tips.
+        q = dock.pivot_action(1, dock.initial[1], [0.64, 0, 0])
+        self.assertIsNotNone(q)
+        veto = b.apply_action(Action("psm2", tuple(q)))
+        self.assertEqual(veto.code, "actuator_refused")
+        self.assertTrue(veto.rolled_back)
+        np.testing.assert_array_equal(b.observe().joint_positions, before.joint_positions)
+        c = Console(b)
+        self.addCleanup(c.close)
+
+        def step(*events, paused=False):
+            c.tick(Input(events=events, paused=paused))
+            self.assertTrue(c.last.allowed)
+            return c.motion.dock.decode(c.obs.joint_positions)[1][1]
+
+        self.assertLess(step("h"), shears.OPEN)
+        for _ in range(5):
+            a = step()
+        self.assertGreater(step("h"), a)
+        still = step(paused=True)
+        self.assertAlmostEqual(still, step())
+        for i in range(24):
+            a = step("h") if i == 0 else step()
+        self.assertEqual(a, 0.0)
+        self.assertEqual(c.score["cut"], 0)
 
     def test_blur_disarms(self):
         k = Operator(True)
@@ -1236,7 +1370,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M13")
+            self.assertEqual(metadata(ep)["scene_version"], "M14")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))

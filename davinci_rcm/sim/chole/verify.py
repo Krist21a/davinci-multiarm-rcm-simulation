@@ -11,7 +11,8 @@ import numpy as np
 from PIL import Image
 
 from davinci_rcm.safety import control_context
-from . import SCENE_VERSION
+from . import SCENE_VERSION, shears
+from .hardware import transforms
 from .backend import CholeBackend, CholeScorer, Settings
 from .camera import check_image
 from .follow import trace
@@ -26,7 +27,7 @@ CASES = (
     ("bite", "bite", "hook", 18, (53, 80, 96, 152)),
     ("spill", "spill", "hook", 26, (66, 110, 135, 145, 163, 211)),
     ("tear", "tear", "hook", 26, (104, 105)),
-    ("scissors", "release", "scissors", 44, (74, 138, 303)),
+    ("scissors", "release", "scissors", 26, (81, 88, 92, 94, 100, 138, 459, 474, 532, 628)),
 )
 FIELDS = (
     "tick",
@@ -202,6 +203,10 @@ def capture(case, out, width, encode, prefix=""):
     cavity_error = 0.0
     shear = np.zeros(2)
     lengths = []
+    if kit == "scissors":
+        dock = Dock(kit)
+        blade_log = []
+        last_tips = shears.tips(dock.fk(1, dock.initial[1]), dock.default_jaws[1])
     with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
         scorer = CholeScorer(backend)
         initial = scorer.score()
@@ -211,6 +216,19 @@ def capture(case, out, width, encode, prefix=""):
             # Independent audit after control, including unsaved frames. The
             # attached bud is pending until its packets actually enter flight.
             state = scorer.score()
+            if kit == "scissors":
+                q, jaws = dock.decode(backend.observe().joint_positions)
+                poses = [dock.fk(i, qi) for i, qi in enumerate(q)]
+                mat = transforms(poses, dock.codes, jaws).transpose(0, 2, 1)
+                pins = mat[7:10, :3] @ np.r_[shears.PIN, 1.0]
+                tips = shears.tips(poses[1], jaws[1])
+                blade_log.append((
+                    jaws[1], shears.front(jaws[1]), state["cut"],
+                    np.max(np.linalg.norm(pins[1:] - pins[0], axis=1)),
+                    np.max(np.linalg.norm(tips - last_tips, axis=1)),
+                    state["wall_overlap_mm"][1],
+                ))
+                last_tips = tips
             # Discharge assigns the target for the next solver step.
             cavity_error = max(cavity_error, abs(state["cavity_volume_mm3"] - prior_target))
             prior_target = state["cavity_target_mm3"]
@@ -272,6 +290,19 @@ def capture(case, out, width, encode, prefix=""):
             final={k: final[k] for k in FIELDS},
             images=images,
         )
+        if kit == "scissors":
+            aperture, front, cut, pin, motion, overlap = np.array(blade_log).T
+            new = np.diff(cut, prepend=0)
+            advance = np.diff(front, prepend=shears.front(dock.default_jaws[1]))
+            step = np.diff(aperture, prepend=dock.default_jaws[1])
+            if np.any((new > 0) & ((advance <= 0.0) | (step >= 0.0))):
+                raise RuntimeError("Cut outside a measured closing stroke")
+            result["shears"] = dict(
+                jaw_rad=aperture.round(7).tolist(), crossing_from_pin_mm=front.round(6).tolist(),
+                cut_delta=new.astype(int).tolist(), peak_pin_error_mm=float(pin.max()),
+                peak_tip_step_mm=float(motion.max()), peak_jaw_step_rad=float(abs(step).max()),
+                peak_wall_overlap_mm=float(overlap.max()), cutting_ticks=int(np.count_nonzero(new)),
+            )
         if scenario == "spill":
             # One sample per committed tick. Index zero corresponds to frame
             # one, even when only selected RGB-D pairs were saved.

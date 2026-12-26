@@ -5,6 +5,7 @@ import os
 os.environ.setdefault("WARP_CACHE_PATH", ".warp-cache")
 import warp as wp
 from .tissue import NU, NV, STEP, EXTENT
+from .shears import TIPS
 
 V = wp.array(dtype=wp.vec3)
 I = wp.array(dtype=int)
@@ -107,71 +108,6 @@ def segment_dist(a: wp.vec3, b: wp.vec3, c: wp.vec3, d: wp.vec3):
 def jaw_space(p: wp.vec3, tool: V):
     q = p - tool[2]
     return wp.vec3(wp.dot(q, tool[3]), wp.dot(q, tool[4]), wp.dot(q, tool[5]))
-
-
-@wp.func
-def wedge(p: wp.vec3, q: wp.vec3, tool: V):
-    # Clip the strand segment against both blades, lateral thickness and tip.
-    a = jaw_space(p, tool)
-    b = jaw_space(q, tool)
-    low = float(0.0)
-    high = float(1.0)
-    for k in range(6):
-        u = float(0.0)
-        v = float(0.0)
-        side = float(1 - 2 * (k % 2))
-        if k < 2:
-            u = side * a[0] - 0.24 - tool[6][1] * a[1]
-            v = side * b[0] - 0.24 - tool[6][1] * b[1]
-        elif k < 4:
-            u = side * (a[2] - 0.14 * a[1]) - 0.53
-            v = side * (b[2] - 0.14 * b[1]) - 0.53
-        else:
-            u = side * (a[1] - 6.1) - 4.58
-            v = side * (b[1] - 6.1) - 4.58
-        if u > 0.0 and v > 0.0:
-            return False
-        if u > 0.0:
-            low = wp.max(low, u / (u - v))
-        elif v > 0.0:
-            high = wp.min(high, u / (u - v))
-    return high >= low
-
-
-@wp.kernel
-def links(
-    x: V,
-    rest: V,
-    ids: T,
-    weights: W,
-    top: V,
-    base: V,
-    lengths: F,
-    status: I,
-    delta: V,
-    offset: int,
-    tool: V,
-    active: int,
-):
-    i = wp.tid()
-    p = top[i] + follow(x, rest, ids[i], weights[i])
-    u = base[i] - p
-    length = wp.max(wp.length(u), 0.001)
-    e = wp.max(length - lengths[i], 0.0)
-    if status[i] == 0:
-        if e > 0.73 * lengths[i]:
-            status[i] = 2
-        elif active == 1 and tool[6][0] > 0.5:
-            if tool[6][0] < 1.5:
-                if segment_dist(base[i], p, tool[0], tool[1]) < 1.06:
-                    status[i] = 1
-            elif wedge(base[i], p, tool):
-                status[i] = 1
-    force = wp.vec3(0.0)
-    if status[i] == 0:
-        force = (0.000092 * e / length) * u
-    for j in range(4):
-        delta[offset + 4 * i + j] = weights[i][j] * force
 
 
 @wp.kernel
@@ -295,6 +231,40 @@ def hits(a: wp.vec3, b: wp.vec3, c: wp.vec3, start: wp.vec3, end: wp.vec3, r: fl
     )
 
 
+@wp.func
+def lip_point(tool: V, r: float):
+    # Piecewise linear interpolation on the measured polar edge profile.
+    for j in range(8, TIPS - 1):
+        a = tool[j]
+        b = tool[j + 1]
+        if r <= b[0]:
+            return wp.lerp(a, b, wp.clamp((r - a[0]) / (b[0] - a[0]), 0.0, 1.0))
+    return tool[TIPS - 1]
+
+
+@wp.func
+def shear_contact(a: wp.vec3, b: wp.vec3, c: wp.vec3, tool: V, radius: float):
+    # Two real tips, not the centre of a fully open jaw. A closure also
+    # tests just the new length of the curved crossing line.
+    if tool.shape[0] > TIPS and tool[7][2] > 0.5:
+        for j in range(2):
+            s = tool[TIPS + j]
+            e = tool[TIPS + 2 + j]
+            if wp.length(a - e) < 4.0 + wp.length(e - s) and hits(a, b, c, s, e, 0.23):
+                return True
+        if tool[6][0] > 1.5 and wp.length(a - tool[2]) < 14.0:
+            lo = tool[7][0]
+            hi = tool[7][1]
+            if hi > lo:
+                x = tool[2] + lo * tool[4] + lip_point(tool, lo)[1] * tool[5]
+                y = tool[2] + hi * tool[4] + lip_point(tool, hi)[1] * tool[5]
+                return hits(a, b, c, x, y, radius)
+        return False
+    if wp.length(a - tool[1]) < wp.length(tool[1] - tool[0]) + 4.0:
+        return hits(a, b, c, tool[0], tool[1], radius)
+    return False
+
+
 @wp.kernel
 def pierce(p: V, tool: V, contact: I, removed: I):
     i = wp.tid()
@@ -306,14 +276,8 @@ def pierce(p: V, tool: V, contact: I, removed: I):
     radius = 0.23
     if tool[6][0] > 0.5:
         radius = 0.66
-    first = tool[0]
-    last = tool[1]
-    if tool[6][0] > 1.5:
-        first = tool[2] + 2.0 * tool[4] + 0.26 * tool[5]
-    if wp.length(a - last) < wp.length(last - first) + 4.0 and (
-        (removed[2 * i] == 0 and hits(a, b, c, first, last, radius))
-        or (removed[2 * i + 1] == 0 and hits(a, c, d, first, last, radius))
-    ):
+    if ((removed[2 * i] == 0 and shear_contact(a, b, c, tool, radius))
+        or (removed[2 * i + 1] == 0 and shear_contact(a, c, d, tool, radius))):
         wp.atomic_min(contact, 0, j)
 
 
@@ -322,9 +286,6 @@ def pierce_rim(p: V, faces: T, tool: V, contact: I):
     # The moving replacement triangles use the same swept edge and contact
     # margin as the intact exterior. There is no collision with the liquid cap.
     f = faces[wp.tid()]
-    first = tool[0]
     radius = wp.where(tool[6][0] > 0.5, 0.66, 0.23)
-    if tool[6][0] > 1.5:
-        first = tool[2] + 2.0 * tool[4] + 0.26 * tool[5]
-    if hits(p[f[0]], p[f[1]], p[f[2]], first, tool[1], radius):
+    if shear_contact(p[f[0]], p[f[1]], p[f[2]], tool, radius):
         wp.atomic_min(contact, 0, f[3])

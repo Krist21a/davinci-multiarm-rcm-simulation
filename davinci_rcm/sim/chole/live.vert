@@ -67,13 +67,45 @@ vec3 centreline(vec3 root, vec3 span, float x, float u, float gather, float seed
         mid+=bow*(.11+.89*slack)*vec3(1.12*seed+.23*sin(7.*u+seed),.78*seed,.81*(rand-.34));
     return mid;
 }
+vec3 pinched(vec3 p, vec3 root, vec3 span, int ix, float u, float age){
+    vec4 bend=texelFetch(fracture,ivec2(ix,4),0);
+    if(bend.w<=0.)return p;
+    float w=clamp(min(u/bend.w,(1.-u)/(1.-bend.w)),0.,1.);
+    float keep=exp(-.27*max(0.,age-1.));
+    // Retain a finite filament width and brighten a gathered wet fold.
+    return mix(p,root+u*span,.90*w*w*w*keep)+w*keep*bend.xyz;
+}
 vec3 junction(vec3 root, int ix, float u){
     root.z+=bed(root.xy).r;
     vec3 span=texelFetch(strands,ivec2(ix,0),0).xyz-root;
     vec4 crack=texelFetch(fracture,ivec2(ix,0),0);
     vec2 lay=texelFetch(fracture,ivec2(ix,3),0).xy;
-    return centreline(root,span,float(ix/8)/135.,u,lay.x,lay.y,smoothstep(.04,.53,crack.z),
+    vec3 p=centreline(root,span,float(ix/8)/135.,u,lay.x,lay.y,smoothstep(.04,.53,crack.z),
                       crack.w,0.,0.,0.,0.,false,true);
+    return pinched(p,root,span,ix,u,0.);
+}
+// Continuously wrapped 420179 insulation. Adjacent cylinders meet on
+// the bisector of their actual FK axes. The same map drives shutter and Z.
+vec3 sleeve(mat4 shaft, mat4 link, mat4 jaw, vec3 p, out mat3 frame) {
+    mat3 roll=mat3(shaft), mid=mat3(link[2].xyz,link[0].xyz,link[1].xyz), tip=mat3(jaw);
+    vec3 corner=mid[1];
+    float lengthMM=length(jaw[3].xyz-shaft[3].xyz);
+    frame=p.y<0. ? roll : (p.y<=lengthMM ? mid : tip);
+    vec3 r=frame*vec3(p.x,0.,p.z);
+    float c0=1.+dot(roll[1],corner), c1=1.+dot(tip[1],corner);
+    if(p.y<0.) {
+        float s=p.y-(1.+p.y/6.8)*dot(r,corner)/c0;
+        return shaft[3].xyz+roll[1]*s+r;
+    }
+    if(p.y<=lengthMM) {
+        float s=p.y-mix(dot(r,roll[1])/c0,dot(r,tip[1])/c1,p.y/lengthMM);
+        return shaft[3].xyz+corner*s+r;
+    }
+    float t=p.y-lengthMM;
+    float shift=-dot(r,corner)/c1;
+    // Leave space at maximum deflection without reversing the inside rim.
+    float s=t+shift*(1.-t/max(2.22,abs(shift)+.75));
+    return jaw[3].xyz+tip[1]*s+r;
 }
 void main(){
     int id=int(in_mat.x+.5);
@@ -127,6 +159,11 @@ void main(){
         mat.x=1.;
         mat.w=1.;
         tether.y=in_mat.w;
+    }else if(id==12){
+        mat3 frame;
+        pos=sleeve(parts[15],parts[6],parts[7],in_pos,frame);
+        n0=frame*in_n;
+        grindAxis=frame[1];
     }else if(id>=10&&id!=13){
         mat4 tr=parts[int(in_mat.z+.5)];
         pos=(tr*vec4(pos,1.)).xyz;
@@ -226,7 +263,7 @@ void main(){
             n0=normalize(vec3(.32*wave,-span.z,span.y)+
                          vec3(3.4*fan,1.6*split,2.8*cos(8.*u+curlPhase)));
         }
-        pos=mid;
+        pos=pinched(mid,pos,span,ix,u,age);
         mat.z=in_n.x;
         mat.w*=mix(.57,1.06,smoothstep(7.,16.,length(span)))*(.89+.25*material);
         mat.w*=1.-.48*curl;
@@ -235,6 +272,11 @@ void main(){
         mat.w*=1.-.24*tension;
         mat.w*=mix(.61,1.47,1.-smoothstep(.05,1.43,abs(gather)));
         mat.w*=1.+.64*singe+.33*fatigue;
+        vec4 bend=texelFetch(fracture,ivec2(ix,4),0);
+        if(bend.w>0.){
+            float gatherWeight=exp(-9.*abs(u-bend.w)-.42*age)*smoothstep(.025,.78,length(bend.xyz));
+            mat.w*=1.+gatherWeight*(id==8?.64:1.35);
+        }
         if(id==8)mat.w*=1.-smoothstep(.31,.90,fract(2.7*material+rand))*.54;
         if(data.w>0. && d>.29+.13*rand)mat.z=-3.-d*folded;
         compressed=folded;
@@ -256,6 +298,9 @@ void main(){
         old+=textureLod(prior_wall,q,0.).xyz-textureLod(wall_pos,q,0.).xyz;
     }else if(id==0){
         old.z=in_pos.z+textureLod(prior_bed,.5+pos.yx*(2./161.),0.).r;
+    }else if(id==12){
+        mat3 frame;
+        old=sleeve(prior_parts[15],prior_parts[6],prior_parts[7],in_pos,frame);
     }else if(id>=10&&id!=13&&id!=16){
         old=(prior_parts[int(in_mat.z+.5)]*vec4(in_pos,1.)).xyz;
     }

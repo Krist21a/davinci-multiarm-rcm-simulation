@@ -134,7 +134,7 @@ def workstation(cfg, stop, port=0):
         ("靠近标定参考点", "返回初始抓取位置"),
         (
             "按 Space 或点击右上角按钮开始运行",
-            "按 Space 运行 · F1 查看键位 · " + ("按住 H 激活电钩" if hook else "按 H 开合弯剪"),
+            "按 Space 运行 · F1 查看键位 · " + ("按住 H 激活电钩" if hook else "按 H 开合弯剪，再按反向"),
         ),
         (
             "const rect = elViewportImg.getBoundingClientRect();",
@@ -171,6 +171,8 @@ def serve(cfg, args):
                     if not keys.paused and start - server._store.seen > 1.2:
                         keys.blur()
                     cmd = keys.poll()
+                    if cmd.paused:
+                        console.motion.stop()
                     if not cmd.paused or cmd.reset or cmd.events:
                         console.tick(cmd)
                         if cmd.reset:

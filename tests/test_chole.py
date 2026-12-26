@@ -16,6 +16,63 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_curved_scissors_pin_edge_and_contact_share_frames(self):
+        from davinci_rcm.sim.chole import shears
+        from davinci_rcm.sim.chole.contact import probes
+        from davinci_rcm.sim.chole.hardware import transforms
+        from davinci_rcm.sim.chole.robot import Dock
+
+        d = Dock("scissors")
+        poses = [d.fk(i, q) for i, q in enumerate(d.initial)]
+        jaws = d.default_jaws.copy()
+        self.assertAlmostEqual(d.rig.tools["420179"]["kinematics"]["jaw_hinge_offset_m"] * 1000,
+                               shears.HINGE)
+        for pitch in (-79.9, 0, 79.9):
+            for yaw in (-79.9, 0, 79.9):
+                q = d.initial[1].copy()
+                q[3:] = np.deg2rad([pitch - yaw, pitch, yaw])
+                p = poses[1] = d.fk(1, q)
+                for opening in (0.0, 0.17, shears.OPEN, 1.396):
+                    jaws[1] = opening
+                    tr = transforms(poses, d.codes, jaws).transpose(0, 2, 1)
+                    pin = np.r_[shears.PIN, 1.0]
+                    tips = shears.tips(p, jaws[1])
+                    for i, mat in enumerate(tr[8:10]):
+                        np.testing.assert_allclose(mat @ pin, tr[7] @ pin, atol=5e-6)
+                        bevel = mat[:3] @ np.r_[shears.edges()[i, -1], 1.0]
+                        np.testing.assert_allclose(bevel, tips[i], atol=5e-6)
+                    proxy = probes(poses, jaws, d.codes).reshape(-1, 8)
+                    blades = proxy[proxy[:, 7] == 1][1:]
+                    self.assertEqual(len(blades), 6)
+                    for i, cap in enumerate(blades[2::3]):
+                        self.assertLess(np.linalg.norm(tips[i] - cap[4:7]), cap[3])
+
+    def test_scissors_stroke_and_rcm_wrist_compensation(self):
+        from davinci_rcm.sim.chole import shears
+        from davinci_rcm.sim.chole.robot import Dock
+
+        for start, end in ((shears.OPEN, 0.0), (0.0, shears.OPEN), (0.22, 0.0), (1.396, 0.03)):
+            a = np.r_[start, shears.stroke(start, end)]
+            self.assertEqual(a[-1], end)
+            self.assertLessEqual(np.max(np.abs(np.diff(a))), shears.MAX_STEP)
+            self.assertTrue(np.all(np.diff(a) * (end - start) > 0))
+            if start > end:
+                travel = np.diff([shears.front(v) for v in a])
+                self.assertTrue(np.all(travel >= 0))
+                self.assertLess(np.max(travel), 0.61)
+        for kit in ("hook", "scissors"):
+            d = Dock(kit)
+            for i in (0, 1):
+                p = d.fk(i, d.initial[i])
+                for inc in np.eye(3) * np.deg2rad(0.3):
+                    q = d.pivot_action(i, d.initial[i], inc)
+                    self.assertIsNotNone(q)
+                    after = d.fk(i, q)
+                    self.assertLess(np.linalg.norm(p.tip - after.tip), 1.0e-5)
+                    self.assertLess(d.drift(i, after), 1e-9)
+                    self.assertGreater(np.linalg.norm(p.basis - after.basis), 1e-3)
+                self.assertIsNone(d.pivot_action(i, d.initial[i], np.array([0.0, 2.0, 0.0])))
+
     def test_shell_has_two_closed_oriented_boundaries(self):
         from davinci_rcm.sim.chole.lumen import fan, volume
 

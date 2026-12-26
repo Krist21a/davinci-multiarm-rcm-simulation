@@ -1,5 +1,6 @@
 """Operator path. The planner only consumes keys and simulated encoders."""
 
+from collections import deque
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import numpy as np
 from davinci_rcm.safety import Action, JawAction, SafetyDecision, control_context
 from davinci_rcm.teleop.controls import axes
 from davinci_rcm.teleop.schema import GOALS, ARMS
+from . import shears
 from .backend import CholeScorer
 from .robot import Dock, HOME, FOV
 from .capture import Recorder
@@ -19,11 +21,17 @@ class Motion:
         self.fov = fov
         self.dock = Dock(kit)
         self.kit = kit
-        self.goal = "off"
-        self.follow = "fixed"
         self.wrist = False
-        self.remaining = 0
+        self.stop()
+
+    def stop(self):
+        # No latent automatic motion on reconnect, resume or after a veto.
         self.returning = False
+        self.remaining = 0
+        self.follow = "fixed"
+        self.goal = "off"
+        self.drives = [deque() for _ in range(3)]
+        self.rates = np.zeros((2, 3))
 
     def project(self, q, size):
         w, h = size
@@ -41,6 +49,16 @@ class Motion:
         q, jaw = d.decode(obs.joint_positions)
         keys = cmd.held
         fine = "shift" in keys
+
+        def drive(i, target):
+            curve = shears.stroke if i == 1 else shears.ramp
+            self.drives[i] = deque(curve(jaw[i], target))
+
+        def toggle(i, shut, wide):
+            pending = self.drives[i]
+            last = pending[-1] if pending else jaw[i]
+            drive(i, wide if last <= (shut + wide) * 0.5 else shut)
+
         left_step = fine and bool({"f", "g"}.intersection(cmd.events))
         right_step = fine and bool({"1", "3"}.intersection(cmd.events))
         for key in cmd.events:
@@ -49,6 +67,9 @@ class Motion:
             if key in ("0", "1", "2", "3"):
                 self.goal = GOALS[int(key)]
                 self.remaining = 32 if key == "2" else 0
+                self.drives[2].clear()
+                if key != "0":
+                    drive(2, 0.58 if self.goal == "release" else 0.058)
             if key in ("4", "5", "6"):
                 self.follow = {"4": "hands", "5": "cut", "6": "home"}[key]
             if key == "g" and not fine:
@@ -58,6 +79,7 @@ class Motion:
         if right_step:
             self.remaining = 0
             self.goal = "off"
+            self.drives[2].clear()
         vector = np.zeros(len(NAMES))
         vector[-1] = GOALS.index(self.goal)
         out = []
@@ -70,6 +92,7 @@ class Motion:
 
         def trim(i, close, open_):
             direction = int(open_ in cmd.events) - int(close in cmd.events)
+            self.drives[i].clear()
             if direction:
                 # Fine adjustments operate on commanded aperture, never on
                 # simulated damage, tissue coordinates or estimated pressure.
@@ -90,23 +113,29 @@ class Motion:
             v = axes(keys, ("ad", "sw", "qe") if i == 0 else ("jl", "ki", "uo"))
             if i == 0 and left_step:
                 trim(0, "f", "g")
+                self.rates[i] = 0
                 continue
             if i == 0 and "f" in cmd.events:
-                grip(0, 0.58 if jaw[0] <= 0.105 else 0.058)
+                toggle(0, 0.058, 0.58)
                 self.returning = False
-                continue
             if i == 1 and self.kit == "scissors" and "h" in cmd.events:
-                grip(1, 0.56 if jaw[1] < 0.1 else 0.0)
-                continue
+                toggle(1, 0.0, shears.OPEN)
+            # Ease the onset of a keypress, stop on release with no drift.
+            if "tab" in cmd.events or self.rates[i] @ v <= 0:
+                self.rates[i] = 0
+            speed = min(1.0, np.linalg.norm(self.rates[i]) + 0.25)
+            self.rates[i] = v = v * speed
             if np.any(v) or (i == 0 and (keys & {"r", "t"})):
                 if i == 0:
                     self.returning = False
                 if self.wrist and v.any():
                     inc = v[[2, 1, 0]] * gain * np.deg2rad(0.38 if i == 0 else 1.3)
-                    target = q[i].copy()
-                    target[3:] += inc
-                    vector[7 * i + 3 : 7 * i + 6] = inc
-                    out.append(Action(ARMS[i], tuple(target)))
+                    target = d.pivot_action(i, q[i], inc)
+                    if target is None:
+                        blocked = True
+                    else:
+                        vector[7 * i + 3 : 7 * i + 6] = inc
+                        out.append(Action(ARMS[i], target))
                 else:
                     if i == 0 and keys & {"r", "t"}:
                         delta = np.array([-0.046, 0.075, 0.062]) * (int("r" in keys) - int("t" in keys))
@@ -123,19 +152,18 @@ class Motion:
                     self.returning = False
                 else:
                     blocked |= not move(0, delta * min(1.0, 0.32 / length))
-        if self.kit == "hook" and "h" in cmd.events and not blocked:
-            out.append(JawAction("psm2", 0.0))
-            vector[-2] = 1
         if right_step:
             trim(2, "1", "3")
-        elif self.goal == "release" and jaw[2] <= 0.105:
-            grip(2, 0.58)
-        elif self.goal in ("grip", "auto"):
-            if jaw[2] > 0.105:
-                grip(2, 0.058)
-            elif self.remaining > 0:
-                self.remaining -= 1
-                blocked |= not move(2, np.array([0.015, 0.035, 0.05625]))
+        elif self.remaining > 0 and not self.drives[2] and jaw[2] <= 0.105:
+            self.remaining -= 1
+            blocked |= not move(2, np.array([0.015, 0.035, 0.05625]))
+        if not blocked:
+            for i, drive_samples in enumerate(self.drives):
+                if drive_samples:
+                    grip(i, drive_samples.popleft())
+            if self.kit == "hook" and "h" in cmd.events:
+                out.append(JawAction("psm2", 0.0))
+                vector[-2] = 1
         pan = axes(keys, (("left", "right"), ("up", "down")))
         if pan.any():
             self.follow = "fixed"
@@ -196,6 +224,7 @@ class Console:
         if "f9" in cmd.events:
             self.recording = self.recorder.toggle()
         if self.fault or cmd.paused:
+            self.motion.stop()
             self.recorder.break_segment()
             return
         before = self.obs
@@ -205,6 +234,8 @@ class Console:
         self.last, self.applied = dispatch(self.backend, cmds)
         if blocked and self.last.allowed:
             self.last = SafetyDecision(False, "IK outside virtual workspace", "unreachable")
+        if not self.last.allowed:
+            self.motion.stop()
         self.fault = self.backend.reset_required
         self.obs = self.backend.observe()
         self.score = s = self.scorer.score()

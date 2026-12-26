@@ -2,6 +2,8 @@
 
 from .kernels import wp, V, W, T, F, H, I, follow, bed, jaw_space
 from .tissue import NU, NV
+from .kernels import lip_point
+from .shears import TIPS
 from .contact import LOCAL
 
 
@@ -258,28 +260,77 @@ def hook_at(a: wp.vec3, b: wp.vec3, c: wp.vec3, d: wp.vec3):
 
 
 @wp.func
-def blade_at(p: wp.vec3, q: wp.vec3, tool: V):
+def blade_at(p: wp.vec3, q: wp.vec3, tool: V, old: wp.vec4):
+    # Material coordinates of a strand in the open throat. Track this point
+    # until the two edges meet, it slides clear, or the blades reopen.
     a = jaw_space(p, tool)
     b = jaw_space(q, tool)
-    low = float(0.0)
-    high = float(1.0)
-    for k in range(6):
-        side = float(1 - 2 * (k % 2))
-        u = side * (a[1] - 6.1) - 4.58
-        v = side * (b[1] - 6.1) - 4.58
-        if k < 2:
-            u = side * a[0] - 0.24 - tool[6][1] * a[1]
-            v = side * b[0] - 0.24 - tool[6][1] * b[1]
-        elif k < 4:
-            u = side * (a[2] - 0.14 * a[1]) - 0.53
-            v = side * (b[2] - 0.14 * b[1]) - 0.53
-        if u > 0.0 and v > 0.0:
-            return -1.0
-        if u > 0.0:
-            low = wp.max(low, u / (u - v))
-        elif v > 0.0:
-            high = wp.min(high, u / (u - v))
-    return wp.where(high >= low, 0.5 * (high + low), -1.0)
+    u = float(-1.0)
+    r = float(0.0)
+    opening = tool[6][2]
+    prior = tool[6][1]
+    lo = tool[7][0]
+    retained = bool(False)
+    if old[0] > 0.0 and opening <= prior:
+        h = wp.lerp(a, b, old[0])
+        if wp.abs(h[1] - old[1]) < 0.65 and wp.abs(h[2] - old[2]) < 0.53 and wp.abs(h[0]) < old[3] + 0.42:
+            u = old[0]
+            r = old[1]
+            retained = True
+    if u < 0.0:
+        if wp.max(a[1], b[1]) < lo or wp.min(a[1], b[1]) > tool[TIPS - 1][0]:
+            return wp.vec4(0.0)
+        # Clip the line against the *curved* bevel in the YZ plane.
+        # Only tissue already between the inner edges can be gathered.
+        for k in range(8, TIPS - 1):
+            aa = tool[k]
+            bb = tool[k + 1]
+            if bb[0] >= lo and wp.min(a[1], b[1]) <= bb[0] and wp.max(a[1], b[1]) >= aa[0]:
+                slope = (bb[1] - aa[1]) / (bb[0] - aa[0])
+                az = a[2] - aa[1] - slope * (a[1] - aa[0])
+                bz = b[2] - aa[1] - slope * (b[1] - aa[0])
+                v = float(0.5)
+                if wp.abs(az - bz) > 1.0e-6:
+                    v = wp.clamp(az / (az - bz), 0.001, 0.999)
+                h = wp.lerp(a, b, v)
+                if h[1] >= wp.max(lo, aa[0]) and h[1] <= bb[0] and wp.abs(wp.lerp(az, bz, v)) <= 0.12:
+                    angle = wp.lerp(aa[2], bb[2], (h[1] - aa[0]) / (bb[0] - aa[0]))
+                    width = h[1] * wp.sin(0.5 * (wp.max(opening, prior) - angle))
+                    if wp.abs(h[0]) <= width + 0.06:
+                        u = v
+                        r = h[1]
+                        break
+    if u <= 0.0:
+        return wp.vec4(0.0)
+    station = lip_point(tool, r)
+    width = wp.max(0.0, r * wp.sin(0.5 * (wp.max(opening, prior) - station[2])))
+    if retained:
+        width = wp.max(width, old[3])
+    return wp.vec4(u, r, station[1], width)
+
+
+@wp.func
+def push_to_edge(a: wp.vec3, b: wp.vec3, tool: V, hit: wp.vec4):
+    station = lip_point(tool, hit[1])
+    gap = wp.max(0.0, hit[1] * wp.sin(0.5 * (tool[6][2] - station[2])))
+    p = wp.lerp(a, b, hit[0])
+    local = jaw_space(p, tool)
+    x = wp.clamp(local[0], -gap, gap)
+    d = tool[2] + x * tool[3] + hit[1] * tool[4] + hit[2] * tool[5] - p
+    return wp.vec4(d[0], d[1], d[2], hit[0])
+
+
+@wp.func
+def crossed(hit: wp.vec4, tool: V):
+    return (tool[6][0] > 1.5 and tool[7][0] < hit[1] and hit[1] <= tool[7][1])
+
+
+@wp.func
+def bent_at(d: wp.vec4, u: float):
+    if d[3] <= 0.0:
+        return wp.vec3(0.0)
+    t = wp.min(u / d[3], (1.0 - u) / (1.0 - d[3]))
+    return t * wp.vec3(d[0], d[1], d[2])
 
 
 @wp.kernel
@@ -298,6 +349,8 @@ def fracture_step(
     prior: I,
     fracture: W,
     severed: W,
+    grasp: W,
+    bend: W,
 ):
     i = wp.tid()
     p = top[i] + follow(x, rest, ids[i], weights[i])
@@ -324,11 +377,17 @@ def fracture_step(
         if ratio >= 1.0:
             pos = mat[2]
             status[i] = 2
-        elif active == 1 and tool[6][0] > 0.5:
-            if tool[6][0] < 1.5:
+        elif active == 1:
+            if tool[7][2] > 0.5:
+                hit = blade_at(base[i], p, tool, grasp[i])
+                grasp[i] = hit
+                bend[i] = wp.vec4(0.0)
+                if hit[0] > 0.0:
+                    bend[i] = push_to_edge(base[i], p, tool, hit)
+                    if crossed(hit, tool):
+                        pos = hit[0]
+            elif tool[6][0] > 0.5:
                 pos = hook_at(base[i], p, tool[0], tool[1])
-            else:
-                pos = blade_at(base[i], p, tool)
             if pos >= 0.0:
                 status[i] = 1
         if status[i] != 0:
@@ -343,7 +402,7 @@ def fracture_step(
 
 @wp.kernel
 def shear(x: V, rest: V, ids: T, weights: W, top: V, base: V, status: I, tool: V,
-          active: int, weave: W, cross: W):
+          active: int, weave: W, cross: W, bend: W, held: W):
     # One owner per chord, gathering from the completed primary-fracture
     # pass. Both endpoints see the same force in the next projection.
     i = wp.tid()
@@ -356,18 +415,23 @@ def shear(x: V, rest: V, ids: T, weights: W, top: V, base: V, status: I, tool: V
     w = weave[i]
     a = wp.lerp(base[i], top[i] + follow(x, rest, ids[i], weights[i]), w[0])
     b = wp.lerp(base[j], top[j] + follow(x, rest, ids[j], weights[j]), w[1])
+    a += bent_at(bend[i], w[0])
+    b += bent_at(bend[j], w[1])
     length = wp.max(0.001, wp.length(b - a))
     stretch = wp.max(0.0, length - w[2])
     ratio = stretch / (w[2] * w[3])
     if ratio >= 1.0:
         cross[i] = wp.vec4(0.0, 0.0, 0.0, -1.0)
         return
-    if active == 1 and tool[6][0] > 0.5:
+    if active == 1:
         hit = float(-1.0)
-        if tool[6][0] < 1.5:
+        if tool[7][2] > 0.5:
+            capture = blade_at(a, b, tool, held[i])
+            held[i] = capture
+            if crossed(capture, tool):
+                hit = capture[0]
+        elif tool[6][0] > 0.5:
             hit = hook_at(a, b, tool[0], tool[1])
-        else:
-            hit = blade_at(a, b, tool)
         if hit >= 0.0:
             cross[i] = wp.vec4(0.0, 0.0, 0.0, -3.0)
             return
@@ -391,12 +455,20 @@ def links(
     fracture: W,
     weave: W,
     cross: W,
+    bend: W,
 ):
     i = wp.tid()
     force = wp.vec3(0.0)
     if status[i] == 0:
         u = base[i] - top[i] - follow(x, rest, ids[i], weights[i])
         length = wp.max(wp.length(u), 0.001)
+        d = bend[i]
+        if d[3] > 0.0:
+            # Tension follows the two spans either side of the moving nip.
+            pull = wp.vec3(d[0], d[1], d[2])
+            upper = (1.0 - d[3]) * u + pull
+            length = wp.length(upper) + wp.length(d[3] * u - pull)
+            u = upper * length / wp.max(wp.length(upper), 0.001)
         e = wp.max(length - lengths[i], 0.0)
         force = (0.000092 * bonds[i][1] * (1.0 - 0.62 * fracture[i][1]) * e / length) * u
         if i < cross.shape[0]:
