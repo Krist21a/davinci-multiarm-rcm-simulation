@@ -41,6 +41,10 @@ FIELDS = (
     "bed_conversion",
     "wall_conversion",
     "bubbles",
+    "scope_gain",
+    "lens_film",
+    "haze",
+    "smoke",
     "residue",
     "volume_error",
     "limited_substeps",
@@ -50,7 +54,7 @@ FIELDS = (
 )
 
 
-def measure(cfg, frames, out):
+def measure(cfg, frames, out, prefix=""):
     """Exclude construction, warm-up, file output and browser transport."""
     with CholeBackend(cfg) as backend:
         scorer = CholeScorer(backend)
@@ -76,7 +80,11 @@ def measure(cfg, frames, out):
         check_image((obs.rgb, obs.depth_m))
         a = np.array(elapsed)
         np.savetxt(
-            out / f"{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv", a, header="frame_ms", comments="", fmt="%.6f"
+            out / f"{prefix}{cfg.kit}-{cfg.width}-ss{cfg.ss}.csv",
+            a,
+            header="frame_ms",
+            comments="",
+            fmt="%.6f",
         )
         return dict(
             kit=cfg.kit,
@@ -114,10 +122,10 @@ def movie(path, size):
         stream.close()
 
 
-def capture(case, out, width, encode):
+def capture(case, out, width, encode, prefix=""):
     name, scenario, kit, angle, shots = case
     cfg = Settings(kit, width, 2, True, angle)
-    path = out / f"{name}.mp4" if encode else None
+    path = out / f"{prefix}{name}.mp4" if encode else None
     images = {}
     with CholeBackend(cfg) as backend, movie(path, cfg.size) as stream:
         scorer = CholeScorer(backend)
@@ -132,8 +140,8 @@ def capture(case, out, width, encode):
                     images[label] = dict(
                         check_image((obs.rgb, obs.depth_m)), **{k: state[k] for k in FIELDS}
                     )
-                    Image.fromarray(obs.rgb).save(out / f"{label}.png")
-                    np.save(out / f"{label}_depth_m.npy", obs.depth_m, allow_pickle=False)
+                    Image.fromarray(obs.rgb).save(out / f"{prefix}{label}.png")
+                    np.save(out / f"{prefix}{label}_depth_m.npy", obs.depth_m, allow_pickle=False)
         final = scorer.score()
         if scenario == "tear":
             valid = backend.reset_required and final["torn"] > 0 and final["liver_bleed_events"] > 0
@@ -169,14 +177,17 @@ def main():
     )
     parser.add_argument("--movie", action="store_true", help="Also encode the six silent 30 Hz clips.")
     parser.add_argument("--width", type=int, choices=(960, 1280, 1920), default=1280, help="Capture width.")
+    parser.add_argument("--prefix", default="", help="Optional filename prefix to retain prior captures.")
     args = parser.parse_args()
+    if not all(c.isascii() and (c.isalnum() or c in "_-") for c in args.prefix):
+        parser.error("--prefix accepts ASCII letters, digits, dash and underscore")
     if not 0 <= args.frames <= 300:
         parser.error("--frames must be between 0 and 300")
     args.out.mkdir(exist_ok=True, parents=True)
-    report = {"scene": "M6", "timings": [], "sequences": []}
+    report = {"scene": "M7", "timings": [], "sequences": []}
 
     def checkpoint():
-        (args.out / "verification.json").write_text(
+        (args.out / f"{args.prefix}verification.json").write_text(
             json.dumps(report, indent=2, allow_nan=False, default=lambda x: x.tolist()) + "\n",
             encoding="utf-8",
         )
@@ -184,12 +195,12 @@ def main():
     for kit in ("hook", "scissors"):
         for width, ss in ((1280, 2), (1920, 1), (1920, 2)):
             if args.frames:
-                row = measure(Settings(kit, width, ss), args.frames, args.out)
+                row = measure(Settings(kit, width, ss), args.frames, args.out, args.prefix)
                 report["timings"].append(row)
                 checkpoint()
                 print(row, flush=True)
     for case in CASES:
-        item = capture(case, args.out, args.width, args.movie)
+        item = capture(case, args.out, args.width, args.movie, args.prefix)
         report["sequences"].append(item)
         checkpoint()
         print(item["name"], item["frames"], item["decision"], item["final"], flush=True)

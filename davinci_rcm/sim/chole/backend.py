@@ -61,6 +61,7 @@ class _Engine:
         if not self.cfg.practice:
             self.jaws[0] = self.jaws[2] = 0.52
         self.poses = [self.dock.fk(i, q) for i, q in enumerate(self.q)]
+        self._advance_scope()
         self.previous = self.poses[1].tip.copy()
         self.past = [p.tip.copy() for p in self.poses]
         for i in (0, 2):
@@ -79,6 +80,12 @@ class _Engine:
         self.identified = (*identify(self.cfg.kit), "endoscope_camera")
         if self.gap <= 0 or not self.valid or max(self.drift) > 0.0005:
             raise RuntimeError("Invalid initial docking")
+
+    def _advance_scope(self):
+        camera = self.poses[3]
+        self.damage.scope.advance(
+            self.body.skin, camera.tip, camera.basis[:, 2], self.cfg.fov_deg, self.damage.active
+        )
 
     def _readback(self):
         self.parts = capsules(self.poses, self.jaws, self.dock.codes)
@@ -164,6 +171,9 @@ class _Engine:
             heat_ticks=d.heat,
             active_drops=int(np.count_nonzero(b.drops[:, 3] > 0)),
             smoke=len(d.smoke),
+            scope_gain=self.damage.scope.gain,
+            lens_film=self.damage.scope.film,
+            haze=self.damage.scope.haze,
             critical_structure_injury=tuple(sorted(d.injury)),
             clearance_mm=self.gap,
             limited_substeps=b.limited,
@@ -277,6 +287,7 @@ class _Engine:
         )
         self.damage.update(b, self.poses[1].tip, self.previous, self.mode, new, tears, self.parts, crush)
         self.damage.transfer.advance(b, self.damage, self.poses, self.jaws, self.mode, new)
+        self._advance_scope()
         self.previous = self.poses[1].tip.copy()
         self.past = [p.tip.copy() for p in self.poses]
         self.ticks += 1

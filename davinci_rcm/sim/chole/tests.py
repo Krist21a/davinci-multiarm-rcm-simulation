@@ -93,6 +93,8 @@ class Verification(unittest.TestCase):
         self.assertLessEqual(r["bed_conversion"], 0.431)
         self.assertGreater(r["residue"][3], 0.32)
         self.assertGreater(r["bubbles"], 0)
+        self.assertGreater(r["lens_film"], 0.3)
+        self.assertGreater(r["haze"], 0.6)
         before = b.observe()
         # The energy pulse is consumed by step(). A subsequent release is
         # legal, so use an actual tool collision to exercise post-write veto.
@@ -102,13 +104,48 @@ class Verification(unittest.TestCase):
         q = dock.solve(1, dock.initial[1], HOME[0] + [-1.84, 3.0, 2.48])
         self.assertTrue(b.apply_action(Action("psm2", q)).rolled_back)
         np.testing.assert_array_equal(before.rgb, b.observe().rgb)
-        for k in ("tick", "removed_faces", "thermal_peak", "residue", "bubbles", "bed_conversion"):
+        for k in (
+            "tick",
+            "removed_faces",
+            "thermal_peak",
+            "residue",
+            "bubbles",
+            "bed_conversion",
+            "scope_gain",
+            "haze",
+            "lens_film",
+            "smoke",
+        ):
             self.assertEqual(s.score()[k], r[k])
         b.reset()
         d = CholeScorer(b).score()
+        self.assertEqual((d["haze"], d["lens_film"], d["scope_gain"]), (0.0, 0.0, 1.0))
         self.assertEqual(
             d["removed_faces"] + d["thermal_peak"] + d["bed_conversion"] + sum(d["residue"]), 0.0
         )
+
+    def test_sensor_history_is_independent_of_render_frequency(self):
+        from .follow import trace as camera_trace
+
+        b, _, _ = self.open()
+
+        def run(dense):
+            b.reset()
+            s = CholeScorer(b)
+            for j, _ in enumerate(camera_trace(b, "follow"), 1):
+                if dense:
+                    b.observe()
+                if j == 105:
+                    break
+            state = s.score()
+            return b.observe(), [state[k] for k in ("lens_film", "haze", "scope_gain", "smoke")]
+
+        dense, left = run(True)
+        sparse, right = run(False)
+        self.assertGreater(left[0], 0.1)
+        np.testing.assert_allclose(left, right, atol=5.0e-6)
+        np.testing.assert_allclose(dense.depth_m, sparse.depth_m, atol=1.0e-5)
+        self.assertLess(np.abs(dense.rgb.astype(float) - sparse.rgb).mean(), 0.4)
 
     def test_conservative_two_phase_film(self):
         from .surface import wp, init, ready, spread, LOCAL
@@ -523,6 +560,7 @@ class Verification(unittest.TestCase):
             self.assertTrue(d)
             z = s.score()
             self.assertEqual(z["bubbles"] + z["thermal_peak"] + z["residue"][3], 0.0)
+            self.assertEqual(z["lens_film"] + z["haze"] + z["smoke"], 0.0)
             if z["cut"] != n:
                 self.assertTrue(
                     any(
@@ -624,13 +662,15 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M6")
+            self.assertEqual(metadata(ep)["scene_version"], "M7")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
                 self.assertEqual(z["eval_film_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_residue"].shape, (10, 4))
                 self.assertEqual(z["eval_thermal_peak"].shape, (10,))
+                for key in ("eval_scope_gain", "eval_lens_film", "eval_haze"):
+                    self.assertEqual(z[key].shape, (10,))
             original = ZipFile.open
 
             def checked(z, name, *args, **kw):

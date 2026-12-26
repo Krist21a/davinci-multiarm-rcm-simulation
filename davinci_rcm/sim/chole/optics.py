@@ -4,6 +4,7 @@ import numpy as np
 import moderngl as gl
 from .camera import project, write_uniform, TRIANGLE
 from . import HERE
+from .lens import glass_map
 
 
 class Optics:
@@ -18,6 +19,10 @@ class Optics:
         self.reducer["frame"].value = 0
         self.pg["surround"].value = 12
         self.lens["surround"].value = 12
+        film = glass_map()
+        self.glass = self.keep(ctx.texture(film.shape[1::-1], 4, film, dtype="f2"))
+        self.glass.repeat_x = self.glass.repeat_y = False
+        self.lens["glass"].value = 6
         self.mix["field"].value = 0
 
     def resize_optics(self):
@@ -55,7 +60,7 @@ class Optics:
         ctx.enable_only(gl.DEPTH_TEST)
         self.shadow.use()
         self.shadow.clear(depth=1.0)
-        for obj in (self.solid, self.arms):
+        for obj in (self.solid, self.clips, self.arms):
             obj[1].render()
         self.raw.use()
         self.raw.clear(0.016, 0.002, 0.003, 1.0, depth=1.0)
@@ -70,6 +75,7 @@ class Optics:
         self.pg["cam_y"].value = tuple(axis[1])
         self.solid[0].render()
         self.incident()
+        self.clips[0].render()
         self.arms[0].render()
         ctx.enable(gl.BLEND)
         ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA
@@ -83,6 +89,7 @@ class Optics:
         self.hdr.use(4)
         self.z.use(5)
         self.reflection.use(12)
+        self.glass.use(6)
         self.lens["focal"].value = 0.5 * w / np.tan(np.deg2rad(0.5 * cam.fov))
         self.lens["exposure"].value = cam.exposure
         self.lens["distortion"].value = cam.distortion

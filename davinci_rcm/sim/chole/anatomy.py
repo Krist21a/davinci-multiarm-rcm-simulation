@@ -75,6 +75,8 @@ def abdomen(m):
 
 
 def adipose(m, rng, center, span, angle, depth, seed_tone):
+    from scipy.spatial import cKDTree
+
     # A continuous lobulated fascia sheet, including fine wrinkles at the rounded lip.
     u, v = grid(135, 91)
     a, b = (u - 0.5) * 2, (v - 0.5) * 2
@@ -95,12 +97,30 @@ def adipose(m, rng, center, span, angle, depth, seed_tone):
             d = ((X[sl] - ci * sx) / sd) ** 2 + ((Y[sl] - cj * sy) / sd) ** 2
             h[sl] += gain * rng.uniform(0.55, 1.8) * np.exp(-0.93 * d)
     h -= np.mean(h)
+    # Draw the septa from uneven groups of local lobules. The height and
+    # tone share these boundaries, and a separate seed leaves all later
+    # tissue placement unchanged.
+    sites = np.random.default_rng(6512 + int(31 * sx + 13 * sy + center[0]))
+    count = max(12, int(sx * sy * 0.23))
+    centers = sites.uniform([-sx, -sy], [sx, sy], (count, 2))
+    patch = sites.choice(count, size=count // 2)
+    centers = np.vstack([centers, centers[patch] + sites.normal(0.0, 1.71, (len(patch), 2))])
+    sampling = xyz(
+        X + 0.53 * sin(0.61 * Y + angle) + 0.21 * h, Y + 0.48 * cos(0.72 * X - 0.37 * Y) - 0.18 * h
+    )
+    distance, group = cKDTree(centers).query(sampling, k=2)
+    crease = np.exp(-(((distance[..., 1] - distance[..., 0]) / 0.64) ** 2))
+    plump = sites.uniform(0.19, 0.74, len(centers))[group[..., 0]]
+    crown = plump * np.exp(-0.19 * distance[..., 0] ** 2)
+    relief = (crown - 0.33 * crease - 0.074) * np.clip(1.28 - rim, 0.0, 1.0)
+    h += relief
     h += 0.104 * sin(0.91 * x + 1.3 * y) * sin(1.41 * x - 0.72 * y) + 0.06 * cos(0.32 * x + 2.48 * y)
     z = depth + h - 2.4 * rim - 17 * np.maximum(0.0, rim - 0.63) ** 1.29 - 15 * np.maximum(0.0, rim - 0.9)
     # Roll the square boundaries underneath the visible surface.
     z -= 21 * (a**16 + b**16)
     ao = np.clip(1.0 + 0.1 * h - 0.45 * rim, 0.34, 1.15)
-    m.surface(xyz(x, y, z), xyz(x / 53, y / 53), FAT, ao, seed_tone + 0.26 * h)
+    ao *= 1.0 - 0.17 * crease
+    m.surface(xyz(x, y, z), xyz(x / 53, y / 53), FAT, ao, seed_tone + 0.26 * h + 0.73 * relief)
 
 
 def hilum(m, film):

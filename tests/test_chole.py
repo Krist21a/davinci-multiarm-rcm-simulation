@@ -8,12 +8,75 @@ from unittest.mock import patch
 import numpy as np
 
 from davinci_rcm import cli
+from davinci_rcm.sim.backend import SensorObservation
+from davinci_rcm.sim.chole.lens import ScopeResponse, glass_map
 from davinci_rcm.sim.chole.membrane import BUNDLES, ROWS, Membrane
 from davinci_rcm.sim.chole.serosa import NU, NV, detail
 from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_readback_reuses_only_full_immutable_buffers(self):
+        rgb_bytes = bytes(range(18))
+        depth_bytes = np.arange(6, dtype="f4").tobytes()
+        rgb = np.ndarray((2, 3, 3), dtype="u1", buffer=rgb_bytes)
+        z = np.ndarray((2, 3), dtype="f4", buffer=depth_bytes)
+        joints = np.zeros(48)
+        view = SensorObservation(rgb, z, joints)
+        self.assertIs(view.rgb.base, rgb_bytes)
+        self.assertIs(view.depth_m.base, depth_bytes)
+        self.assertIsNot(view.rgb, rgb)
+        for arr in (view.rgb, view.depth_m, view.joint_positions):
+            with self.assertRaises(ValueError):
+                arr.flags.writeable = True
+        # A caller can reset flags or edit an underlying bytearray later.
+        mutable = bytearray(rgb_bytes)
+        p = np.ndarray(rgb.shape, dtype="u1", buffer=mutable)
+        p.flags.writeable = False
+        cropped = SensorObservation(p, z[:, ::-1], joints)
+        mutable[0] = 255
+        joints[1] = 4
+        self.assertEqual(cropped.rgb[0, 0, 0], 0)
+        self.assertEqual(cropped.joint_positions[1], 0)
+        np.testing.assert_array_equal(cropped.depth_m, z[:, ::-1])
+        larger = bytes([9]) + rgb_bytes
+        part = np.ndarray(rgb.shape, dtype="u1", buffer=larger, offset=1)
+        np.testing.assert_array_equal(SensorObservation(part, z, joints).rgb, rgb)
+
+    def test_invalid_readbacks_still_rejected(self):
+        for value in (-0.01, -np.inf, np.inf, np.nan):
+            depth = np.array([[0.1, value]], dtype="f4")
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SensorObservation(np.zeros((1, 2, 3), "u1"), depth, np.zeros(48))
+        with self.assertRaises(ValueError):
+            SensorObservation(np.zeros((1, 2, 3), "u1"), np.ones((1, 2), "f4"), np.array([np.nan]))
+
+    def test_scope_evaporation_and_exposure(self):
+        lens = ScopeResponse()
+        for _ in range(30):
+            lens.step(1.0, False)
+        self.assertEqual((lens.haze, lens.film, lens.gain), (0.0, 0.0, 1.0))
+        lens.step(2.0, True)
+        self.assertTrue(0.78 < lens.gain < 1.0)
+        self.assertTrue(0 < lens.film < lens.haze < 1.0)
+        for _ in range(80):
+            lens.step(2.0, True)
+        self.assertTrue(0.5 < lens.film < 1.0)
+        for _ in range(60):
+            lens.step(1.0, False)
+        self.assertLess(lens.haze, 0.03)
+        self.assertGreater(lens.film, 0.28)
+        for _ in range(1100):
+            lens.step(1.0, False)
+        self.assertAlmostEqual(lens.gain, 1.0)
+        self.assertEqual((lens.film, lens.haze, lens.drain), (0.0, 0.0, 0.0))
+
+    def test_glass_relief_is_concentrated_near_rim(self):
+        glass = glass_map()
+        self.assertTrue(np.isfinite(glass).all())
+        self.assertGreater(glass[..., 2].max(), 0.6)
+        self.assertLess(glass[170:260, 310:440, 2].max(), 0.01)
+
     def test_optional_dependencies_and_backend_selection(self):
         for args, message in [
             (["--backend", "chole"], ".[chole]"),

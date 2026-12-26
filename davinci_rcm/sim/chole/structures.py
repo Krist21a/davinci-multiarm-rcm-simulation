@@ -83,10 +83,11 @@ def apron(m, rng):
 def build():
     solid, film = AtlasMesh(), Mesh()
     rng = np.random.default_rng(32721)
-    abdomen(solid)
-    liver(solid)
-    apron(solid, rng)
-    hilum(solid, film)
+    # Front-to-back batches allow GL to reject the expensive covered tissue.
     gallbladder(solid, LIFT)
+    hilum(solid, film)
+    apron(solid, rng)
+    liver(solid)
+    abdomen(solid)
     skirts(film, rng)
     return solid, film

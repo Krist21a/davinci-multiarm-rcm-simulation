@@ -4,6 +4,7 @@ import numpy as np
 from .tissue import field, NU, NV
 from .vessels import SIZE, paint, vessel_contact
 from .membrane import Membrane
+from .lens import ScopeResponse
 from .reaction import Reaction, Transfer
 
 
@@ -44,6 +45,7 @@ class Damage:
         self.membrane = Membrane()
         self.reaction = Reaction()
         self.transfer = Transfer()
+        self.scope = ScopeResponse()
         self.smoke = []
         self.exposure = 0.0
         self.touching = [False, False]
@@ -95,7 +97,8 @@ class Damage:
         if mode == 1 and (deep or self.tip_wall or len(new)):
             self.heat += 1
             self.active = True
-            self.smoke.append([tip.copy(), 0])
+            # Give each parcel its own dispersion, fixed at emission time.
+            self.smoke.append((tip.copy(), 0, (self.heat * 0.618034) % 1.0))
             if deep:
                 paint(self.atlas, 0.5 + tip[0] / 96.0, 0.5 + tip[1] / 96.0, 2, 9)
             if self.tip_wall:
@@ -104,7 +107,7 @@ class Damage:
             if len(new):
                 # Char the small cut fringe only at its actual attachments.
                 self.scorched[new] = True
-        self.smoke = [[p, age + 1] for p, age in self.smoke if age < 28][-28:]
+        self.smoke = [(p, age + 1, tag) for p, age, tag in self.smoke if age < 39][-39:]
         nxt = []
         self.buds = []
         for kind, point, index, age, pending in self.sources:

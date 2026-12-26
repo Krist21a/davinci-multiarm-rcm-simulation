@@ -43,7 +43,7 @@ class Store(_SnapshotStore):
         with self._lock:
             if self._frame:
                 row["chole"] = self._frame["chole"]
-        row["boundary"] = "M6 · 虚拟 RCM · 仅供仿真研究"
+        row["boundary"] = "M7 · 虚拟 RCM · 仅供仿真研究"
         row["backend"] = "chole"
         return row
 
@@ -57,7 +57,7 @@ def workstation(cfg, stop, port=0):
     name = "单极电钩" if hook else "单极弯剪"
     html = server._template
     substitutions = [
-        ("四臂遥操作工作台", "胆囊床剥离 · M6"),
+        ("四臂遥操作工作台", "胆囊床剥离 · M7"),
         ('state.offline ? "离线合成试片" : "CoppeliaSim 实景"', f'"Warp · {name} · {cfg.fov_deg:g}°"'),
         ("离线合成试片", "本地仿真"),
         ("评测参考 · Eval Reference", "纤维离断 · 独立评测"),

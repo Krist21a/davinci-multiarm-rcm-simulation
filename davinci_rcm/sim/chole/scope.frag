@@ -6,7 +6,7 @@ uniform sampler2D surround,collagen,residue;
 in vec3 conditioning;
 uniform vec2 pixel;
 uniform vec3 cam_x,cam_y;
-in vec3 toolCoord;
+in vec3 toolCoord, grindAxis;
 in float compressed;
 in vec3 tether;
 uniform sampler2D pattern, capillary, slopes;
@@ -44,57 +44,78 @@ vec3 tissueNormal(vec3 n,vec2 slope) {
     s/=max(length(s),1.e-9);
     return normalize(n-flip*(t*slope.x+s*slope.y));
 }
+// Elliptic highlight in the local grinding frame. The two roughnesses
+// set the apparent length and width of the scope reflection.
+float brushedLobe(vec3 h,vec3 n,vec3 t,vec3 b,float along,float across){
+    float nh=sat(dot(n,h));
+    float denom=sq(dot(t,h)/along)+sq(dot(b,h)/across)+nh*nh;
+    return nh*nh/max(.001,denom*denom);
+}
 vec3 metal(int id,vec3 n,vec3 v,vec3 l,vec4 f,float ao){
-    vec3 r=reflect(-v,n);
-    float fres=pow(1.-sat(dot(n,v)),4.);
-    float direct=sat(dot(n,normalize(l+v)));
-    float up=dot(r,normalize(vec3(.16,.91,.34)));
-    float crossbar=dot(r,normalize(vec3(.81,.47,-.32)));
-    float strip=dot(r,normalize(vec3(-.22,.62,.71)));
-    float s1=smoothstep(.28,.44,up)*(1.-smoothstep(.59,.75,up));
-    float s2=smoothstep(.85,.97,strip)+.43*smoothstep(.49,.59,-strip);
-    float s3=exp(-sq((crossbar-.33)/.091))+.71*exp(-sq((up+.38)/.035));
-    float spec=1.78*sheen(direct,.175)+18.*sheen(direct,.049);
+    vec3 axis=normalize(grindAxis);
+    vec3 crossAxis=cross(n,axis);
+    if(dot(crossAxis,crossAxis)<.00001)
+        crossAxis=cross(n,abs(n.z)<.9?vec3(0,0,1):vec3(1,0,0));
+    vec3 b=normalize(crossAxis), t=cross(b,n);
+    vec3 h=normalize(l+v);
     vec2 screen=gl_FragCoord.xy*pixel;
-    vec2 bounce=vec2(dot(r,cam_x),dot(r,cam_y));
-    vec3 reflected=textureLod(surround,clamp(screen+.32*bounce,.025,.975),2.3).rgb;
-    float reflectedSpec=smoothstep(.08,.66,dot(reflected,vec3(.49,.35,.16)));
-    vec2 mm=vec2(toolCoord.y,toolCoord.z+.17*toolCoord.x);
-    float machining=texture(pattern,mm*vec2(.0065,.19)).b;
-    vec3 base=vec3(.034,.029,.028)+vec3(.07,.038,.021)*(.64-.6*r.y);
-    vec3 tinted=vec3(.93,.98,1.03);
+    // Attachment-local machining marks remain fixed during roll and closure.
+    vec2 mm=vec2(toolCoord.y,toolCoord.z+.39*toolCoord.x);
+    if(id==11)mm=toolCoord.zx+.28*toolCoord.y;
+    if(id==13)mm=vec2(15.*uv.x,1.95*uv.y);
+    vec4 grain=texture(pattern,mm*vec2(.0051,.113));
+    vec4 pits=texture(pattern,mm*.061);
+    vec4 streak=texture(collagen,mm.yx*vec2(.092,.0064));
+    float polish=smoothstep(.18,.85,.53*grain.g+.47*streak.g+.28*(pits.r-.5));
+    float scratch=smoothstep(.62,.85,streak.g+.45*(grain.b-.5));
+    float wear=.28*(pits.g-.5)+.25*(grain.g-.5)+.25*(streak.g-.5);
+    float width=.83+.43*(1.-polish)+.44*scratch;
+    n=normalize(n+b*(.049*wear+.038*(grain.b-.5))+.009*(pits.b-.5)*t);
+    float nv=sat(dot(n,v)), nh=sat(dot(n,h));
+    float fres=pow(1.-nv,4.);
+    vec3 r=reflect(-v,n);
+    vec2 tilt=vec2(dot(r,cam_x),dot(r,cam_y));
+    vec2 probe=clamp(screen+tilt*.36,.012,.988);
+    vec2 bend=vec2(dot(b,cam_x),dot(b,cam_y))*.038*width;
+    vec3 field=.58*textureLod(surround,probe,1.8+width).rgb;
+    field+=.21*(textureLod(surround,probe-bend,2.4).rgb+textureLod(surround,probe+bend,2.4).rgb);
+    // A dark lens barrel and two off-centre light guides interrupt the warm
+    // field at grazing incidence. Their orientation follows the ECM roll.
+    float front=dot(r,v);
+    float bands=tilt.y+.36*tilt.x+.013*wear;
+    float slit=exp(-sq((bands+.28)/.071))+.68*exp(-sq((bands-.37)/.033));
+    float barrel=smoothstep(.82,.962,front);
+    vec3 white=vec3(1.01,.982,.943);
+    float broad=brushedLobe(h,n,t,b,.136*width,.246*width);
+    float narrow=brushedLobe(h,n,t,b,.033*width,.086*width);
+    float spark=2.1*broad+10.3*narrow;
+    vec3 env=mix(field,vec3(dot(field,vec3(.35,.48,.17))),.48);
     if(id==17){
-        float wall=.29+.64*sat(dot(n,l))+.053*(f.g-.5);
-        float linkage=sin(uv.y*25.13+1.2*sin(uv.x*11.6))*.5+.5;
-        float sheath=.66+.23*cos(uv.y*18.85)+.082*(machining-.5);
-        vec3 amber=vec3(.074,.034,.009)*wall*sheath+vec3(.014,.007,.003);
-        amber+=linkage*vec3(.026,.014,.006)*(.56+.36*cos(uv.x*34.));
-        return amber+.15*reflected+tinted*(.022*s1+.029*s2+.014*s3+spec*.47+.16*fres);
+        float wall=.66+.37*nv+.31*wear;
+        float fog=smoothstep(.35,.77,.68*pits.r+.32*f.g);
+        vec3 amber=mix(vec3(.038,.018,.008),vec3(.123,.061,.024),fog)*wall;
+        amber*=.65+.35*nv;
+        float glint=3.6*sheen(nh,.067)+9.2*sheen(nh,.029);
+        return amber+.137*env+white*(.26*fres+.24*glint+.021*slit+.058*scratch*nv);
     }
-    if(id==18){
-        return vec3(.008,.009,.012)+tinted*(.015*s1+.017*s2+.022*s3+spec*.124+.05*fres);
+    if(id==11||id==12||id==18){
+        float gloss=id==11?.071:(id==12?.099:.118);
+        vec3 dielectric=id==11?vec3(.006,.005,.006):vec3(.009,.009,.013);
+        return ao*((1.+.52*wear)*dielectric+.033*field
+            +white*(gloss*(.66*broad+1.4*narrow)+.008*slit+.031*fres));
     }
-    if(id==11||id==12){
-        base=(id==11?vec3(.007,.006,.007):vec3(.014,.014,.017));
-        return (base+.037*reflected+(.012*s1+.013*s2+.011*s3+spec*.12+.043*fres)*tinted)*ao;
-    }
-    float steel=id==13?.63:(id==15?.33:.26);
-    vec3 env=base+tinted*(.092+.124*up+.41*s1+.31*s2+.35*s3+.27*fres);
-    env+=vec3(.082,.029,.015)*smoothstep(-.1,.32,-r.y);
-    float brushed=texture(pattern,mm*vec2(.008,.105)).g;
-    env*=1.+.39*(machining-.5)+.156*(f.b-.5)+.163*(brushed-.5);
-    // Warmer reflected surroundings in the lower facets, a narrow bright
-    // edge in cold steel and subdued streaking along the shaft axis.
-    env*=mix(vec3(.83,.64,.56),vec3(1.05,1.04,1.06),smoothstep(-.6,.38,r.z+.33*r.y));
-    env+=vec3(.168,.028,.016)*pow(sat(1.-abs(.46+up)),6.);
-
-    float polished=.45+.43*smoothstep(.34,.77,brushed+.25*machining);
-    float lightStrip=pow(sat(direct),85.)*(.12+polished*.52);
-    vec3 steelEnv=mix(vec3(dot(reflected,vec3(.3,.55,.15))),reflected,.49)*(.28+.44*fres);
-    float nick=smoothstep(.75,.88,texture(pattern,mm*vec2(.047,.22)).g+.21*(brushed-.5));
-    vec3 edge=vec3(.88,.93,1.)*(.071*nick+.38*reflectedSpec+.13*s3);
-    return ao*(env*steel*(.67+.51*polished)+steelEnv+edge+
-               vec3(.99,.976,.947)*(lightStrip+spec*(.62+.19*polished)));
+    float ring=smoothstep(.63,.87,front)*(1.-barrel);
+    float contour=exp(-sq((tilt.x-.17*tilt.y-.38)/.13));
+    float cool=smoothstep(-.42,.51,front-.33*tilt.y);
+    float grey=.063+.041*cool+.041*tilt.x-.020*tilt.y;
+    grey+=.093*slit+.071*contour+.146*ring+.097*fres;
+    grey*=1.-.49*barrel;
+    float reflectivity=id==13?.79:(id==15?1.04:.94);
+    vec3 steel=grey*mix(vec3(.94,.78,.72),vec3(.91,.98,1.045),cool);
+    steel+=env*(.31+.45*fres)*(1.-.80*barrel);
+    steel*=max(.25,1.+.89*wear+.13*(f.r-.5));
+    steel+=white*(.065*scratch*(.37+.73*slit)+spark*(.59+.27*polish));
+    return steel*reflectivity*ao;
 }
 void main(){
     int id=int(mat.x+.5);
@@ -124,8 +145,12 @@ void main(){
     vec4 fine=texture(capillary,uv*1.77+.0017*(f.gb-.5)+vec2(.137,.584));
     vec4 pert=texture(slopes,uv)-.5;
     if(id>=10){
-        float shell=id==17?.64+.31*pow(1.-sat(dot(n,v)),1.8):1.;
+        // The wrist is a thin dyed dielectric over the actual steel linkage.
+        // Exit faces contribute absorption without a second bright highlight.
+        bool exitFace=dot(v,n0)<0.;
+        float shell=id==17?(exitFace?.19:.49+.42*pow(1.-sat(dot(n,v)),1.8)):1.;
         vec3 steel=metal(id,n,v,l,f,ao);
+        if(id==17&&exitFace)steel*=.23;
         int slot=int(mat.z+.5);
         if(id==14 || id==15 || (id==10 && slot==7)) {
             vec2 coord=vec2((toolCoord.y-6.)*5.5,23.5+5.25*(toolCoord.z+.39*toolCoord.x));
@@ -260,7 +285,12 @@ void main(){
         color*=vec3(.77,.63,.57)*(1.+.34*(marrow.r-.4));
         color=mix(color,vec3(.38,.107,.093),.46*smoothstep(.31,.77,coat.g+.65*large));
         color*=vec3(1.71,2.14,2.38);
-        lobules*=.93;
+        float bright=smoothstep(.12,.89,layer.r+.37*tone+.36*mottling);
+        color=mix(color,vec3(.60,.316,.133),.34*bright);
+        color=mix(color,vec3(.253,.051,.027),.31*septum*(1.-bright));
+        lobules*=1.18;
+        wet*=.79+.35*bright;
+        vein*=1.16-.48*bright;
     } else if(id==3||id==4){
         color=mix(vec3(.379,.133,.088),vec3(.659,.343,.204),sat(.52+large+.72*mottling));
         color*=id==3?.83:.57;
@@ -296,18 +326,24 @@ void main(){
         // The reflected tissue behind a mesh tints its hydrated layers.
         vec2 fieldUV=gl_FragCoord.xy*pixel;
         vec3 bed=textureLod(surround,fieldUV,1.55).rgb;
-        vec2 at=vec2(.031*pos.x-.011*pos.y,.012*pos.y+.004*pos.z);
+        // Perforation, opal transmission and glints follow material UVs.
+        vec2 at=vec2(.93*uv.x+.04*uv.y,.47*uv.y+.07*uv.x)+.029*f.gr;
         vec4 fleece=texture(collagen,at+.018*texture(pattern,at).rg);
         vec4 thin=texture(micro,at*1.28+.016*fleece.rg);
         float density=smoothstep(.23,.86,fleece.g+.31*(thin.g-.5)+.23*mottling);
         float ridge=smoothstep(.14,.8,thin.g+.24*(fleece.r-.5));
-        float opacity=id==8?.16+.66*density:.37+.95*density;
+        float knots=smoothstep(.25,.87,.62*thin.r+.38*coat.g+.33*large);
+        float opacity=id==8?.09+.52*density:.37+.97*density;
+        opacity*=.51+.81*knots;
+        color=mix(color,vec3(.63,.34,.21),.43*(1.-knots));
         alpha*=opacity*(.45+.72*ridge);
+        if(id==8)alpha=min(alpha,.29+.13*knots);
         if(alpha<.002)discard;
         float fill=smoothstep(.052,.41,bed.r);
         color*=vec3(.86,.75,.78)*(.73+.38*ridge+.16*fill);
         color=mix(color,vec3(.62,.39,.246),.29*density+.32*thin.r);
         color+=.26*min(bed,vec3(.46,.18,.13));
+        color*=.82+.31*knots;
         relief+=.091*ridge;
         wet*=.74+.7*ridge;
     }

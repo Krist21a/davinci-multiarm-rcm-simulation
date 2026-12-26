@@ -10,7 +10,7 @@ uniform float lift;
 out float compressed;
 out vec3 conditioning;
 out vec3 tether;
-out vec3 toolCoord;
+out vec3 toolCoord, grindAxis;
 vec2 bed(vec2 xy){
     return textureLod(bed_state,.5+xy.yx*(2./161.),0.).rg;
 }
@@ -26,6 +26,7 @@ void main(){
     compressed=0.;
     conditioning=vec3(0.);
     toolCoord=in_pos;
+    grindAxis=normalize(vec3(.88,-.44,-.22));
     tether=vec3(0.);
     if(id==0||id==7){
         vec2 state=bed(pos.xy);
@@ -46,6 +47,7 @@ void main(){
         mat4 tr=parts[int(in_mat.z+.5)];
         pos=(tr*vec4(pos,1.)).xyz;
         n0=mat3(tr)*n0;
+        grindAxis=id==11?tr[2].xyz:tr[1].xyz;
     }else if((id==8||id==9)&&in_mat.z>=2.){
         int ix=int(in_mat.z-1.5);
         vec4 data=texelFetch(strands,ivec2(ix,0),0);
@@ -86,7 +88,8 @@ void main(){
         pos.z+=bed(pos.xy).r;
         vec3 span=data.xyz-pos;
         float bow=sin(3.14159265*u);
-        float wave=sin(40.*uv.x+1.7*u);
+        float gather=in_n.y;
+        float wave=sin(40.*uv.x+1.7*u+1.12*gather);
         vec3 wiggle=vec3(.20*wave+.064*sin(106.*uv.x-3.*u),.12*wave,.19+.15*cos(47.*uv.x+u));
         float lateral=sin(19.*uv.x+2.*u+sin(17.*uv.x))+.64*sin(59.*uv.x-2.*u);
         float slack=(1.-.84*tension)*(1.-folded);
@@ -111,9 +114,15 @@ void main(){
         mid+=singe*curl*vec3(.68*sin(16.*d+curlPhase),-.41*fan,.42*cos(19.*d+curlPhase));
         conditioning.yz=vec2(4.*singe*(1.-singe),singe)*smoothstep(.20,.49,d);
         mid+=folded*d*vec3(.46*wave,.68*sin(9.*d+uv.x*45.),.51*cos(7.*d+uv.x*46.));
+        // Convergent tracts share both end points with the mechanics.
+        // Tension straightens the centre, free edges retain the local lay.
+        float fork=sin(3.141593*u)*(.78-.44*tension);
+        float sway=sin(6.28*u+6.8*material+1.76*gather);
+        float fascicle=gather*(.92+.33*sway)+.29*material*sway;
+        mid+=fork*vec3(fascicle,.62*gather+.21*sway,.46*abs(gather)*sway);
         if(id==9) {
             mid+=bow*(.11+.89*slack)*vec3(1.12*in_n.x+.23*sin(7.*u+in_n.x),.78*in_n.x,.81*(rand-.34));
-            float width=(.68+.44*sin(9.*u+curlPhase)+.69*(1.-neck))*(1.-.82*curl);
+            float width=(1.18-.53*abs(gather))*(.68+.44*sin(9.*u+curlPhase)+.69*(1.-neck))*(1.-.82*curl);
             mid+=in_n.z*(1.-.31*tension)*width*vec3(1.,.19*wave,.17);
             n0=normalize(vec3(0.,-span.z,span.y)+vec3(.16*wave,0.,0.));
         }else{
@@ -128,6 +137,7 @@ void main(){
         float group=.54+.46*cos(104.*uv.x+3.*sin(29.*uv.x)+3.3*material+4.*u);
         mat.w*=id==8?.56+.97*group:.19+.91*group*group;
         mat.w*=1.-.24*tension;
+        mat.w*=mix(.61,1.47,1.-smoothstep(.05,1.43,abs(gather)));
         mat.w*=1.+.64*singe+.33*fatigue;
         if(id==8)mat.w*=1.-smoothstep(.31,.90,fract(2.7*material+rand))*.54;
         if(data.w>0. && d>.29+.13*rand)mat.z=-3.-d*folded;

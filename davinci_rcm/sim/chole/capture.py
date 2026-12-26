@@ -12,6 +12,9 @@ DEFORMATION = {
         "bed_indent_mm",
         "surface_indent_mm",
         "bed_lift_mm",
+        "scope_gain",
+        "lens_film",
+        "haze",
         "wall_film_mm3",
         "meniscus_mm3",
         "max_damage",
@@ -49,10 +52,11 @@ class Recorder(BaseRecorder):
         meta = json.loads(path.read_text(encoding="utf8"))
         atlas = json.loads(resource("manifest.json").read_text(encoding="utf8"))
         meta.update(
-            scene_version="M6",
+            scene_version="M7",
             geometry_sha256=atlas["sha256"],
             attribution=atlas["credit"],
             jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
+            optics="Tick-based gain, vapour and objective condensation. Refraction affects RGB only.",
             simulation="XPBD bulk, mesh-resolved jaw contact, cohesive fibres and transported films",
             depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
         )

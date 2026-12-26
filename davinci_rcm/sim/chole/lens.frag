@@ -1,5 +1,7 @@
 #version 330
-uniform sampler2D hdr, zbuf, surround;
+uniform sampler2D hdr, zbuf, surround, glass;
+// Exposure response, airborne vapour, wet fraction and downward travel.
+uniform vec4 history;
 uniform float last_level;
 uniform vec2 size_px;
 uniform float focal, exposure, phase;
@@ -36,6 +38,8 @@ void main(){
     float shot=rnd(gl_FragCoord.xy+vec2(.613,1.37)*phase);
     vec2 dir=vec2(cos(seed*6.28),sin(seed*6.28));
     vec3 halo=vec3(0.);
+    const int samples=12;
+    const float inv=1./float(samples);
     vec3 diffuse=vec3(0.);
     float mass=0.;
     float occ=0.;
@@ -43,8 +47,8 @@ void main(){
     float zFocus=140.;
     float blur=clamp(.125*abs(z-zFocus)-.66,0.,4.1)*transmittance;
     vec3 defocus=vec3(0.);
-    for(int i=0;i<16;i++){
-        float q=(float(i)+.6)/16.;
+    for(int i=0;i<samples;i++){
+        float q=(float(i)+.6)*inv;
         float radius=.19+q*q*9.;
         vec2 samp=at+px*dir*radius*scale;
         float dz=z-mm(samp);
@@ -59,21 +63,40 @@ void main(){
         defocus+=texture(hdr,at+px*dir*sqrt(q)*(.15+.79*r2+blur)*size_px.x/1280.).rgb;
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
     }
-    col=mix(col,defocus/16.,clamp(.12+.38*r2+.24*blur,0.,.97));
+    col=mix(col,defocus*inv,clamp(.12+.38*r2+.24*blur,0.,.97));
     // Lateral scattering is longer in red and stops at the depth boundary.
     float isTissue=smoothstep(.004,.07,col.r-col.b*.86);
     vec3 spread=(diffuse+col)/(mass+1.);
     col+=vec3(.28,.115,.046)*isTissue*(spread-min(vec3(.89),col));
-    col*=exp(-vec3(1.36,1.96,2.16)*occ*transmittance/16.);
+    col*=exp(-vec3(1.36,1.96,2.16)*occ*transmittance*inv);
     // Finite entrance pupil halo and low-amplitude red backscatter.
     float meter=textureLod(surround,vec2(.5),last_level).a;
     // Log average of the actual illuminated field, excluding tools and smoke.
-    float gain=clamp(exp2(.27*(-3.90-meter)),.78,1.24);
+    float gain=clamp(exp2(.22*(-3.90-meter))*history.x,.74,1.28);
     vec3 stray=textureLod(surround,at,3.6).rgb;
-    col+=.071*halo/16.+vec3(.0014,.00055,.00095);
+    col+=.070*halo*inv+vec3(.0014,.00055,.00095);
     col+=.015*stray;
     col=mix(col,soft,.14+.06*r2);
     col+=vec3(.029,.008,.003)*lum(col)*min(1.,occ*.17);
+    if(history.z>.001){
+        // Partial coverage of the entrance pupil. The central ray still
+        // measures opaque depth. Only the scattered rays are refracted.
+        vec2 coord=st-vec2(.19,1.)*history.w*(.55+.62*st.y);
+        vec4 bead=texture(glass,clamp(coord,.002,.998));
+        float wet=history.z;
+        float cap=smoothstep(.065,.72,bead.z*(.52+wet))*wet;
+        float rim=min(1.,length(bead.xy))*(.18+cap)*wet;
+        vec2 shift=bead.xy*vec2(.023,.041)*(.36+.7*wet);
+        vec2 q=clamp(at-shift,vec2(.002),vec2(.998));
+        vec3 softRay=textureLod(surround,q,2.5).rgb;
+        vec3 bend=mix(texture(hdr,q).rgb,softRay,.39+.34*cap);
+        col=mix(col,bend,clamp(.72*cap+.35*rim,0.,.83));
+        float reflection=pow(clamp(dot(bead.xy,vec2(-.53,-.85)),0.,1.),3.);
+        col+=vec3(.18,.168,.151)*rim*(.16+.64*reflection);
+        float fog=wet*bead.w+.13*history.y;
+        col=mix(col,.95*stray+vec3(.069,.072,.077),.36*fog);
+        col+=vec3(.0036,.004,.0047)*history.y;
+    }
     col*=gain*exposure*vec3(1.013,.970,1.018)*max(.124,1.-.328*r2-.181*r2*r2);
     col*=.966+.027*dot(p,vec2(-.32,.86));
     vec3 enc=pow(filmic(col),vec3(.454545));

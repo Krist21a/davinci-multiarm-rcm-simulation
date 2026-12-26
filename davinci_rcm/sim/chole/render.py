@@ -5,7 +5,7 @@ import numpy as np
 import moderngl as gl
 from . import camera as base
 from .structures import build
-from .mesh import xyz, FILM, FIBER
+from .mesh import xyz, FILM, FIBER, CLIP
 from .hardware import transforms
 from .materials import coat, tools
 from .micro import tissue_maps
@@ -19,9 +19,29 @@ from .membrane import LAYERS, SEGMENTS
 from .solver import DROPS
 
 
+def fascicles():
+    """Lateral draw towards irregular bundle centres, in local millimetres."""
+    rng = np.random.default_rng(51208)
+    delta = np.zeros((BUNDLES, ROWS), dtype="f4")
+    for row in range(ROWS):
+        i = 0
+        while i < BUNDLES:
+            j = min(BUNDLES, i + int(rng.integers(4, 18)))
+            axis = i + (j - i - 1) * rng.uniform(0.23, 0.77)
+            delta[i:j, row] = (axis - np.arange(i, j)) * rng.uniform(0.12, 0.22)
+            i = j
+    return delta.ravel()
+
+
 def add_bridges(m):
     d = template()
     rng = np.random.default_rng(87623)
+    from scipy.ndimage import gaussian_filter1d
+
+    draw = fascicles()
+    # A sheet spans several filaments. Interpolate across the fans so a
+    # step at a cluster boundary cannot fold an entire quad back on itself.
+    broad = gaussian_filter1d(draw.reshape(BUNDLES, ROWS), 1.65, axis=0, mode="nearest").ravel()
     # Independent strips meet at the measured intersection. Paired web cells
     # carry their neighbour ID so a live-to-cut triangle cannot cross a gap.
     for row in (-1, *LAYERS):
@@ -58,7 +78,8 @@ def add_bridges(m):
         a, b, c, e = x[:, :-1], y[:, :-1], y[:, 1:], x[:, 1:]
         faces = np.stack([a, b, c, a, c, e], -1)
         faces = np.delete(faces, 9, axis=1).reshape(-1, 3)
-        norm = xyz(color, t, width)
+        offset = broad if film else draw
+        norm = xyz(color, np.broadcast_to(offset[select, None, None], t.shape), width)
         alpha = strength * np.minimum(1.0, 0.21 + 7.0 * np.minimum(t, 1 - t))
         pts = np.broadcast_to(roots, norm.shape)
         tex = xyz(u, t)
@@ -81,7 +102,13 @@ def add_bridges(m):
 def anatomy():
     solid, film = build()
     add_bridges(film)
-    return solid.arrays(), film.arrays()
+    # Metal clips need this frame's incident tissue field, just like the
+    # instruments. Drawing them in the tissue pass sampled a stale reflection.
+    vertices, idx = solid.arrays()
+    clip = vertices[idx[:, 0], 8] == CLIP
+    used, remap = np.unique(idx[clip], return_inverse=True)
+    clips = vertices[used], remap.reshape(-1, 3).astype("u4")
+    return (vertices, idx[~clip]), film.arrays(), clips
 
 
 class CutSheets:
@@ -183,7 +210,7 @@ class Live(Optics, base.Scene):
         self.coating.filter = (gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
         self.pg["collagen"].value = 16
         self.pg["residue"].value = 17
-        self.steel = self.keep(ctx.texture((96, 48 * 16), 4, dtype="f2"))
+        self.steel = self.keep(ctx.texture((96, 48 * 16), 4, dtype="f4"))
         self.steel.repeat_x = self.steel.repeat_y = False
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.wall_channels = np.zeros((NU, NV, 4), "f4")
@@ -235,7 +262,8 @@ class Live(Optics, base.Scene):
                 arrays[0] = CutSheets(arrays[0], ids, idx)
             return arrays
 
-        solid, film = anatomy()
+        solid, film, clips = anatomy()
+        self.clips = batch(clips)
         self.solid, self.film = batch(solid), batch(film, True)
         self.arms, self.cover = map(batch, tools(self.codes))
         self.film[0] = Blend(self, self.film[0])
@@ -318,7 +346,7 @@ class Live(Optics, base.Scene):
         for index, plane in enumerate((reaction.wall.temperature, reaction.wall.converted), 2):
             self.wall_channels[:, :-1, index] = plane
             self.wall_channels[:, -1, index] = plane[:, 0]
-        self.steel.write(damage.transfer.atlas.astype("f2"))
+        self.steel.write(damage.transfer.atlas)
         self.steel.use(17)
         self.floor.write(self.bed_channels)
         self.floor.use(13)
@@ -327,6 +355,8 @@ class Live(Optics, base.Scene):
         self.micro.use(15)
         self.coating.use(16)
         self.lens["phase"].value = float(body.frame % 360)
+        scope = damage.scope
+        self.lens["history"].value = (scope.gain, scope.haze, scope.film, scope.drain)
         self.history[:, :3] = body.edge
         self.history[:, 3] = np.minimum(1.0, age * 0.27) * np.where(
             damage.scorched if len(damage.scorched) else False, 1.0, -1.0
@@ -352,14 +382,16 @@ class Live(Optics, base.Scene):
             for i, (point, n) in enumerate(damage.buds, len(ids)):
                 a[i, :3] = point
                 a[i, 3:6] = [0.25 + 0.26 * n ** (1.0 / 3.0), 2.0, 0.5]
-            for i, (point, t) in enumerate(damage.smoke, self.liquid_count):
-                u = t / 30.0
+            for i, (point, t, tag) in enumerate(damage.smoke, self.liquid_count):
+                u = t / 40.0
+                # Start at the moving contact site. Buoyant drift and shear
+                # separate neighbouring parcels as the plume loses opacity.
                 a[i, :3] = point + [
-                    3.7 * np.sin(5 * u) + 0.62 * np.sin(point[0] * 1.8),
-                    7.0 * u + 1.07 * np.sin(3 * u),
-                    10.0 * u,
+                    u * (3.6 * np.sin(5.3 * u + 0.16 * point[0]) + 3.7 * (tag - 0.5)),
+                    u * (8.4 + 2.2 * tag + 0.94 * np.sin(7.0 * u + 3.0 * tag)),
+                    u * (12.7 + 3.0 * tag),
                 ]
-                a[i, 3:6] = [1.18 + 6.6 * u, 4.0, u]
+                a[i, 3:6] = [0.65 + (7.4 + 2.7 * tag) * u**0.84, 4.0 + 0.44 * tag, u]
             for i, (point, t, r) in enumerate(reaction.bubbles, self.liquid_count + len(damage.smoke)):
                 u = t / 10.0
                 a[i, :3] = point + [0.24 * u * np.sin(point[1]), 0.45 * u, 0.21 * u]
