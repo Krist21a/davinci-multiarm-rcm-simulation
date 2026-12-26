@@ -20,6 +20,8 @@ DEFORMATION = {
         "wall_film_mm3",
         "meniscus_mm3",
         "bridge_length_mm",
+        "aperture_mm2",
+        "rim_faces",
         "max_damage",
         "yielded",
         "pool_height_mm",

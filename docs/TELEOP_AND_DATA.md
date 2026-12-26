@@ -2,7 +2,16 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M10`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M11`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、腕壳、液滴和烟雾不写入不透明表面深度。
+
+M11 扩展了穿孔评估。两项均为步进后的 `float64` 标量，形状为 `(steps,)`。旧回合可缺省，训练读取器不加载这两项。
+
+| 字段 | 含义 |
+| --- | --- |
+| `eval_aperture_mm2` | 当前变形表面上被移除的外壁面积，单位 mm²。按翻边前的裁剪三角形求和，相邻破口的重叠部分只计一次。不能据此计算泄漏流量 |
+| `eval_rim_faces` | 当前五层切缘的三角形总数，排除外壁残片和内衬。完整囊壁为零。该值受网格分辨率影响，独立于结缔膜的 `eval_removed_faces` |
+
+深度图包含切缘和凹入的内衬。首次穿孔所在行的深度仍为动作前的观测，下一行才可看到新几何。
 
 M10 增加三项步进后评估流，均为 `float64`，旧回合可缺省。
 

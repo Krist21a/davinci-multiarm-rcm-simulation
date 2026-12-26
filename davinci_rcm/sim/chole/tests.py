@@ -547,6 +547,82 @@ class Verification(unittest.TestCase):
         self.assertEqual(r["limited_substeps"], 0)
         self.assertTrue(b.reset_required and r["torn"] > 0 and not d.allowed)
 
+    def test_sweep_reaches_rim_but_passes_through_opening(self):
+        from .surface import wp, init, NU, NV
+        from .kernels import pierce, pierce_rim
+        from .wound import Wound
+
+        device = init()
+        # A planar material chart isolates the hole from the rear wall.
+        u, v = np.indices((NU, NV)).reshape(2, -1)
+        skin = np.stack([u - NU // 2, v - NV // 2, 0 * v], axis=1).astype("f4") * 0.2
+        w = Wound()
+        w.cut(skin, NU // 2 * NV + NV // 2, np.array([1.0, 0.0, 0.0]))
+        w.update(skin, np.tile([0.0, 0.0, 1.0], (len(skin), 1)), np.ones((len(skin), 4)))
+        wall = wp.array(skin, dtype=wp.vec3, device=device)
+        mask = wp.zeros(len(w.removed), dtype=int, device=device)
+        rim = wp.array(w.xyz, dtype=wp.vec3, device=device)
+        faces = wp.array(w.contact, dtype=wp.vec4i, device=device)
+        hit = wp.zeros(1, dtype=int, device=device)
+
+        def sweep(y, edge):
+            tool = np.zeros((7, 3), "f4")
+            tool[:2, 1] = y
+            tool[:2, 2] = 0.9, -1.8
+            probe = wp.array(tool, dtype=wp.vec3, device=device)
+            hit.fill_(len(skin))
+            wp.launch(pierce, len(w.removed) // 2, inputs=[wall, probe, hit, mask], device=device)
+            if edge:
+                wp.launch(pierce_rim, w.solid, inputs=[rim, faces, probe, hit], device=device)
+            return hit.numpy()[0] < len(skin)
+
+        self.assertTrue(sweep(0.0, False))
+        mask.assign(w.removed.astype("i4"))
+        self.assertFalse(sweep(0.0, True))
+        self.assertFalse(sweep(0.38, False))
+        self.assertTrue(sweep(0.38, True))
+        self.assertTrue(sweep(1.2, False))
+
+    def test_opening_changes_depth_and_survives_rollback(self):
+        from .render import Live
+
+        b = CholeBackend(Settings("hook", 960, 1, True, 18))
+        self.addCleanup(b.close)
+        b.reset()
+        s = CholeScorer(b)
+        for j, (_, decision, _) in enumerate(trace(b, "spill"), 1):
+            self.assertTrue(decision)
+            if j == 145:
+                break
+        # First draw since injury. Render a control with the same pose,
+        # illumination, pigments and particles, retaining the intact topology.
+        original = Live.render
+        intact = []
+
+        def compare(scene, *args):
+            self.assertEqual(scene.rim_revision, 0)
+            with patch.object(scene, "update_rim", lambda w: None):
+                intact.append(original(scene, *args))
+            return original(scene, *args)
+
+        with patch.object(Live, "render", compare):
+            before = b.observe()
+        state = s.score()
+        self.assertEqual(state["gallbladder_perforations"], 1)
+        self.assertGreater(state["rim_faces"], 0)
+        self.assertGreater(state["aperture_mm2"], 0)
+        dz = before.depth_m - intact[0][1]
+        self.assertGreater(np.count_nonzero(dz > 1e-5), 50)
+        self.assertGreater(np.count_nonzero(dz < -1e-5), 50)
+        goal = Dock("hook")
+        q = goal.solve(1, goal.initial[1], goal.fk(0, goal.initial[0]).tip)
+        self.assertTrue(b.apply_action(Action("psm2", q)).rolled_back)
+        after = b.observe()
+        np.testing.assert_array_equal(before.depth_m, after.depth_m)
+        np.testing.assert_array_equal(before.rgb, after.rgb)
+        for key in ("tick", "aperture_mm2", "rim_faces", "gallbladder_perforations"):
+            self.assertEqual(s.score()[key], state[key])
+
     def test_film_budget(self):
         b, s, _ = self.open()
         rows = []
@@ -556,6 +632,10 @@ class Verification(unittest.TestCase):
         r = rows[-1]
         self.assertEqual(r["active_drops"], 0)
         self.assertEqual(r["emitted_packets"], (315, 147))
+        self.assertEqual(rows[0]["aperture_mm2"], 0.0)
+        opened = [t for t in rows if t["gallbladder_perforations"]]
+        self.assertGreater(np.ptp([t["aperture_mm2"] for t in opened]), 0.01)
+        self.assertEqual({t["rim_faces"] for t in opened}, {r["rim_faces"]})
         for t in rows:
             tracked = np.add(t["film_mm3"], t["airborne_mm3"])
             tracked[1] += t["wall_film_mm3"]
@@ -573,7 +653,9 @@ class Verification(unittest.TestCase):
         self.assertTrue(b.step(32))
         np.testing.assert_allclose(s.score()["film_mm3"], r["film_mm3"], atol=0.00005)
         b.reset()
-        self.assertEqual(CholeScorer(b).score()["film_mm3"], (0.0, 0.0))
+        reset = CholeScorer(b).score()
+        self.assertEqual(reset["film_mm3"], (0.0, 0.0))
+        self.assertEqual((reset["aperture_mm2"], reset["rim_faces"]), (0.0, 0))
 
     def test_kit_and_four_arm_fk(self):
         for kit in KITS:
@@ -722,6 +804,8 @@ class Verification(unittest.TestCase):
         self.assertTrue(b.step(3))
         a = s.score()
         self.assertEqual(a["gallbladder_perforations"], 1)
+        self.assertGreater(a["aperture_mm2"], 0.0)
+        self.assertGreater(a["rim_faces"], 0)
         self.assertGreater(a["meniscus_mm3"], 0.0)
         self.assertEqual(a["active_drops"], 0)
         self.assertGreater(a["wall_film_mm3"], 0.0)
@@ -934,7 +1018,7 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M10")
+            self.assertEqual(metadata(ep)["scene_version"], "M11")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
@@ -945,6 +1029,9 @@ class Verification(unittest.TestCase):
                 self.assertEqual(z["eval_airborne_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_bridge_length_mm"].shape, (10,))
                 self.assertEqual(z["eval_jaw_bulge_mm"].shape, (10, 2))
+                for key in ("eval_aperture_mm2", "eval_rim_faces"):
+                    self.assertEqual(z[key].shape, (10,))
+                    np.testing.assert_array_equal(z[key], 0)
                 self.assertEqual(z["eval_residue"].shape, (10, 4))
                 self.assertEqual(z["eval_thermal_peak"].shape, (10,))
                 for key in ("eval_scope_gain", "eval_lens_film", "eval_haze", "eval_focus_mm", "eval_plate_exposure"):

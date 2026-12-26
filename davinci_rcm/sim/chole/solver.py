@@ -12,6 +12,7 @@ from . import mechanics as m, bite
 from .tissue import template, respiration, NS, NA, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
 from .robot import HINGE
+from .wound import Wound
 from functools import lru_cache
 
 
@@ -33,6 +34,21 @@ def init():
     wp.load_module(module=c, device=device)
     wp.load_module(module=m, device=device)
     return device
+
+
+class Readback:
+    """Reusable CPU views for the results of one CUDA graph launch."""
+
+    def __init__(self, *arrays):
+        self.buffers = [(wp.empty_like(src, device="cpu", pinned=True), src) for src in arrays]
+        self.views = {id(src): dst.numpy() for dst, src in self.buffers}
+
+    def capture(self):
+        for dst, src in self.buffers:
+            wp.copy(dst, src)
+
+    def __getitem__(self, src):
+        return self.views[id(src)]
 
 
 class Body:
@@ -104,6 +120,9 @@ class Body:
         self.guard = zero(SUB, int)
         self.projected = 0
         self.hit = zero(1, int)
+        self.wound = Wound()
+        self.removed = zero(2 * (NU - 1) * (NV - 1), int)
+        self.rim_revision = 0
         self.fluids = zero(DROPS, wp.vec4)
         self.vel = zero(DROPS, wp.vec4)
         self.impulse = zero(DROPS, wp.vec3)
@@ -185,11 +204,21 @@ class Body:
         self.overlap = [0.0] * 3
         self.wall_depth = 0.0
         self.floor_sink = 0.0
+        # Record transfers once. A single stream fence below protects all
+        # CPU consumers, including scoring when no RGB frame is requested.
+        self.solid_host = Readback(
+            self.X, self.end, self.surface, self.extruded, self.normal, self.status, self.det,
+            self.hit, self.blocked, self.guard, self.roots, self.fracture, self.severed, self.teeth,
+            self.depth, self.dyn, self.press, self.blanch, self.layers, self.sink, self.load, self.actor,
+        )
+        self.fluid_host = Readback(self.fluids, self.vel, self.ties, self.film, self.wave, self.wet)
         with wp.ScopedCapture(device=self.device) as capture:
             self._graph()
+            self.solid_host.capture()
         self.graph = capture.graph
         with wp.ScopedCapture(device=self.device) as liquid:
             self._gravity()
+            self.fluid_host.capture()
         self.flow_graph = liquid.graph
         self._surface(False)
         self.normals = self.normal.numpy()
@@ -234,7 +263,7 @@ class Body:
         self._launch(k.volume, self.nt, self.X, self.g_t, self.g_vol, self.det)
 
     def _graph(self):
-        self._launch(k.pierce, (NU - 1) * (NV - 1), self.surface, self.probe, self.hit)
+        self._launch(k.pierce, (NU - 1) * (NV - 1), self.surface, self.probe, self.hit, self.removed)
         self._launch(c.relax_skin, NU * NV, self.g_skin, self.unloaded, self.unfold, self.seated)
         self._launch(
             c.recoil,
@@ -364,6 +393,16 @@ class Body:
             self._launch(k.velocity, self.n, self.X, self.old, self.v, self.blocked, step)
         self._surface()
 
+    def update_wound(self):
+        w = self.wound
+        w.update(self.skin, self.normals, self.coating)
+        if self.rim_revision != w.revision:
+            self.removed.assign(w.removed.astype("i4"))
+            self.rim = wp.empty(len(w.xyz), dtype=wp.vec3, device=self.device)
+            self.rim_faces = wp.array(w.contact, dtype=wp.vec4i, device=self.device)
+            self.rim_revision = w.revision
+        self.rim.assign(w.xyz)
+
     def _gravity(self):
         self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.next_wet)
         self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.wet)
@@ -443,6 +482,8 @@ class Body:
         self.a.assign(self.prev)
         self.b.assign(targets)
         self.hit.fill_(NU * NV)
+        if self.rim_revision:
+            self._launch(k.pierce_rim, self.wound.solid, self.rim, self.rim_faces, self.probe, self.hit)
         self.blocked.zero_()
         self.guard.zero_()
         if self.drops[:, 3].max() > 0:
@@ -456,63 +497,64 @@ class Body:
         flowing = bool(self.sent.any())
         if flowing:
             wp.capture_launch(self.flow_graph)
-        self.p = self.X.numpy()
-        self.edge = self.end.numpy()
-        self.skin = self.surface.numpy()
-        self.rise = self.extruded.numpy()
-        self.normals = self.normal.numpy()
-        self.mask = self.status.numpy()
-        self.ratio = self.det.numpy()
-        self.impact = int(self.hit.numpy()[0])
-        self.limited += int(np.count_nonzero(self.blocked.numpy()))
-        self.projected += int(np.count_nonzero(self.guard.numpy()))
+        wp.synchronize_stream(wp.get_stream(self.device))
+        solid, fluid = self.solid_host, self.fluid_host
+        self.p = solid[self.X]
+        self.edge = solid[self.end]
+        # Shutter history outlives this tick, unlike the other host views.
+        self.skin = solid[self.surface].copy()
+        self.rise = solid[self.extruded]
+        self.normals = solid[self.normal]
+        self.mask = solid[self.status]
+        self.ratio = solid[self.det]
+        self.impact = int(solid[self.hit][0])
+        self.limited += int(np.count_nonzero(solid[self.blocked]))
+        self.projected += int(np.count_nonzero(solid[self.guard]))
         if flowing:
-            self.drops = self.fluids.numpy()
-            self.speed = self.vel.numpy()
-            self.links = self.ties.numpy()
+            self.drops = fluid[self.fluids]
+            self.speed = fluid[self.vel]
+            self.links = fluid[self.ties]
             self.links[self.drops[:, 3] <= 0] = 0
-        self.attachment = self.roots.numpy()
-        self.cracks = self.fracture.numpy()
-        if self.mask.any():
-            self.breaks = self.severed.numpy()
-        if flowing:
-            self.pools = self.film.numpy()
-            self.ripples = self.wave.numpy()
+            self.pools = fluid[self.film]
+            self.ripples = fluid[self.wave]
+        self.attachment = solid[self.roots]
+        self.cracks = solid[self.fracture]
+        self.breaks = solid[self.severed]
         if self.sent[1]:
-            self.runoff = self.wet.numpy()
+            self.runoff = fluid[self.wet]
             self.sheen[:, :-1] = (self.runoff / self.area).reshape(NU, NV - 1)
             self.sheen[:, -1] = self.sheen[:, 0]
-        actor = self.jaw_contact = self.teeth.numpy()
-        marks = self.depth.numpy()
+        actor = self.jaw_contact = solid[self.teeth]
+        marks = solid[self.depth]
         self.hit_counts = np.bincount(actor, minlength=5)[1:].tolist()
         self.mark = float(marks.max())
         mid = (NU // 2) * NV
         self.marks = [float(marks[:mid].max()), float(marks[mid:].max())]
         self.jaw_load = []
         for side in (0, 1):
-            k = 2 * side
-            patch = np.flatnonzero((actor > k) & (actor <= k + 2))
+            arm = 2 * side
+            patch = np.flatnonzero((actor > arm) & (actor <= arm + 2))
             index = int(patch[np.argmax(marks[patch])]) if patch.size else None
             self.crush_site[side] = index
             self.jaw_load.append(float(marks[index] / 1.48) if index is not None else 0.0)
-            lost = min(self.hit_counts[k : k + 2]) < 3
-            grip = self.hold == k + 1
+            lost = min(self.hit_counts[arm : arm + 2]) < 3
+            grip = self.hold == arm + 1
             self.missing[side] = self.missing[side] + 1 if lost and np.any(grip) else 0
             # Two grace samples avoid chatter at a tooth shoulder. A sustained
             # loss of either surface ends the load path on a committed tick.
             if self.missing[side] >= 3:
                 self.hold[grip] = 0
-                if not self.slip[k]:
+                if not self.slip[arm]:
                     self.warnings += 1
-                self.slip[k] = True
-        self.floor_map[:, :, 0] = self.dyn.numpy() - self.bed_offset
-        self.floor_map[:, :, 1] = self.press.numpy()
+                self.slip[arm] = True
+        self.floor_map[:, :, 0] = solid[self.dyn] - self.bed_offset
+        self.floor_map[:, :, 1] = solid[self.press]
         self.floor_sink = max(0.0, float(-self.floor_map[:, :, 0].min()))
-        self.pale = self.blanch.numpy()
-        self.coating = self.layers.numpy()
-        self.indent = float(self.sink.numpy().max())
-        gap = self.load.numpy()
-        arms = self.actor.numpy()
+        self.pale = solid[self.blanch]
+        self.coating = solid[self.layers]
+        self.indent = float(solid[self.sink].max())
+        gap = solid[self.load]
+        arms = solid[self.actor]
         self.counts = [int(np.count_nonzero(arms == i)) for i in range(3)]
         self.overlap = [float(gap[arms == i].max(initial=0.0)) for i in range(3)]
         self.wall_depth = 0.0
@@ -522,6 +564,9 @@ class Body:
             diff = self.skin - t.tip.astype("f4")
             j = int(np.argmin(np.einsum("ij,ij->i", diff, diff)))
             self.wall_depth = float(np.dot(diff[j], self.normals[j]))
+            if self.wound.level[j] < 0 and self.impact >= NU * NV:
+                # The passive depth fallback must not put the missing wall back.
+                self.wall_depth = 0.0
         self.prev = targets
         for i in (0, 2):
             idx = np.flatnonzero(self.hold == i + 1)

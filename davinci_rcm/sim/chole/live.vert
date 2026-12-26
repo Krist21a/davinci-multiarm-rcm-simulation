@@ -67,6 +67,17 @@ void main(){
         wallLayer=texelFetch(layers,q,0);
         compressed=state.x;
         conditioning=state.yzw;
+    }else if(id==19){
+        // Rebuilt exterior, rolled cut edge and recessed inner lining.
+        // Positions already follow the moving material edge intersections.
+        vec2 q=(in_uv.yx*vec2(158.,224.)+.5)/vec2(159.,225.);
+        vec4 state=textureLod(wall_state,q,0.);
+        wallLayer=textureLod(layers,q,0.);
+        compressed=state.x;
+        conditioning=state.yzw;
+        mat.x=1.;
+        mat.w=1.;
+        tether.y=in_mat.w;
     }else if(id>=10&&id!=13){
         mat4 tr=parts[int(in_mat.z+.5)];
         pos=(tr*vec4(pos,1.)).xyz;
@@ -190,6 +201,9 @@ void main(){
         vec4 history=texelFetch(prior_wall,q,0);
         old=history.xyz;
         tether.x=history.w;
+    }else if(id==19){
+        vec2 q=(in_uv.yx*vec2(158.,224.)+.5)/vec2(159.,225.);
+        old+=textureLod(prior_wall,q,0.).xyz-textureLod(wall_pos,q,0.).xyz;
     }else if(id==0){
         old.z=in_pos.z+textureLod(prior_bed,.5+pos.yx*(2./161.),0.).r;
     }else if(id>=10&&id!=13&&id!=16){

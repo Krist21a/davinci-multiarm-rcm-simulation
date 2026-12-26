@@ -48,6 +48,8 @@ FIELDS = (
     "released",
     "liver_bleed_events",
     "gallbladder_perforations",
+    "aperture_mm2",
+    "rim_faces",
     "critical_structure_injury",
     "thermal_peak",
     "bed_conversion",
@@ -66,6 +68,20 @@ FIELDS = (
     "closed",
     "energy_off",
 )
+
+
+def tonality(rgb):
+    """Encoded Rec.709 luma of the central field, outside timed/control code."""
+    h, w = rgb.shape[:2]
+    core = rgb[h // 10 : h - h // 10, w // 10 : w - w // 10]
+    y = core @ np.array([0.2126, 0.7152, 0.0722])
+    valid = y > 12
+    if not valid.any():
+        raise ValueError("No illuminated tissue or tool pixels in the centre")
+    return dict(
+        luma_p05_p50_p95_p99=np.percentile(y[valid], (5, 50, 95, 99)).round(3).tolist(),
+        near_white_pct=round(float(np.mean(core.min(2)[valid] >= 220) * 100), 4),
+    )
 
 
 def measure(cfg, frames, out, prefix=""):
@@ -161,7 +177,7 @@ def capture(case, out, width, encode, prefix=""):
                 if number in shots or not decision.allowed:
                     label = f"{name}-{number}"
                     images[label] = dict(
-                        check_image((obs.rgb, obs.depth_m)), **{k: state[k] for k in FIELDS}
+                        check_image((obs.rgb, obs.depth_m)), **tonality(obs.rgb), **{k: state[k] for k in FIELDS}
                     )
                     Image.fromarray(obs.rgb).save(out / f"{prefix}{label}.png")
                     np.save(out / f"{prefix}{label}_depth_m.npy", obs.depth_m, allow_pickle=False)

@@ -105,6 +105,7 @@ def workstation(cfg, stop, port=0):
         + "　两端压痕 " + (ch.pole_depth_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
         + "　钳侧隆起 " + (ch.jaw_bulge_mm || [0,0]).map(x=>x.toFixed(2)).join(" / ") + " mm"
         + (ch.bridge_length_mm > 0 ? "　液桥 " + ch.bridge_length_mm.toFixed(2) + " mm" : "")
+        + (ch.aperture_mm2 > 0 ? "　开口 " + ch.aperture_mm2.toFixed(2) + " mm²" : "")
         + "　软化纤维 " + (ch.yielded || 0)
         + "　肝床液膜 " + (ch.film_mm3 || [0,0]).reduce((x,y)=>x+y).toFixed(2) + " mm³"
         + "　膜片移除 " + (ch.removed_faces || 0) + "　热响应 " + (ch.thermal_peak || 0).toFixed(2)

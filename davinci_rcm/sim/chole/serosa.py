@@ -19,6 +19,14 @@ def detail():
     ridge = 0.41 * np.sin(13 * u + 1.7 * s) + 0.26 * np.cos(20 * u - 3 * a) + 0.21 * np.sin(5 * a + 11 * u)
     ridge -= 0.83 * np.exp(-(((u - 0.413 - 0.028 * s) / 0.06) ** 2) - ((a - 0.45) / 0.69) ** 2)
     ridge += 0.85 * np.exp(-(((u - 0.742 + 0.027 * s) / 0.092) ** 2) - ((a + 0.21) / 0.62) ** 2)
+    # The shoulder turns over a shallow oblique waist. A second, shorter
+    # crease branches towards the neck and dies away under the fascia.
+    shoulder = np.exp(-((a - 0.87) / 0.73) ** 2)
+    ridge += 1.43 * shoulder * np.exp(-((u - 0.693 + 0.064 * s) / 0.146) ** 2)
+    waist = u - 0.526 + 0.067 * s + 0.017 * np.sin(4.7 * a)
+    ridge -= 1.17 * np.exp(-(waist / 0.048) ** 2 - ((a - 0.83) / 0.75) ** 2)
+    ridge += 0.58 * np.exp(-((waist + 0.047) / 0.037) ** 2 - ((a - 0.73) / 0.61) ** 2)
+    ridge -= 0.46 * np.exp(-((a - 0.10 + 3.1 * (u - 0.35)) / 0.104) ** 2 - ((u - 0.34) / 0.097) ** 2)
     fat = np.zeros_like(u)
     lobes = np.zeros_like(u)
     rng = np.random.default_rng(6031)
@@ -33,6 +41,9 @@ def detail():
         (0.827, -0.30, 0.042, 0.20, 3.4, 0.74),
         (0.58, -1.04, 0.101, 0.086, -1.5, 0.58),
         (0.636, 0.34, 0.027, 0.066, 0.6, 0.40),
+        (0.512, 0.56, 0.043, 0.075, -3.5, 0.62),
+        (0.455, 0.81, 0.066, 0.109, -4.9, 0.74),
+        (0.721, 0.92, 0.094, 0.061, 2.4, 0.46),
     ]:
         dx = u - cx
         dy = a - cy - skew * dx + 0.039 * np.sin(63.0 * u + cy)

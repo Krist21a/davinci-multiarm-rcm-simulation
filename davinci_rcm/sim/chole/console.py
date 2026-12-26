@@ -296,6 +296,7 @@ class Console:
                     "pole_depth_mm",
                     "jaw_bulge_mm",
                     "bridge_length_mm",
+                    "aperture_mm2",
                     "yielded",
                     "film_mm3",
                     "wall_film_mm3",

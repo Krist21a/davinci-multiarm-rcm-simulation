@@ -18,6 +18,7 @@ from .vessels import SIZE
 from .reaction import MAX_BUBBLES
 from .membrane import LAYERS, SEGMENTS
 from .solver import DROPS
+from .wound import triangles
 
 
 def fascicles():
@@ -230,8 +231,9 @@ class Live(Optics, base.Scene):
             if "insertion" in pg:
                 pg["insertion"].value = 20
                 pg["bounds"].value = (*plate.ORIGIN, *plate.EXTENT)
-        self.steel = self.keep(ctx.texture((96, 48 * 16), 4, dtype="f4"))
+        self.steel = self.keep(ctx.texture((96, 48 * 16), 4, bytes(96 * 48 * 16 * 16), dtype="f4"))
         self.steel.repeat_x = self.steel.repeat_y = False
+        self.prior_stains = np.zeros(16, bool)
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.wall_channels = np.zeros((NU, NV, 4), "f4")
         self.wall_channels[:, :, 1] = template()["lipid"]
@@ -272,12 +274,19 @@ class Live(Optics, base.Scene):
                 if name in pg:
                     pg[name].value = 7 + i
 
-        def batch(pair, sheets=False):
+        def batch(pair, sheets=False, wall=False):
             if pair is None:
                 return None
             vertices, idx = pair
             buf = self.keep(ctx.buffer(vertices))
             ids = self.keep(ctx.buffer(idx))
+            if wall:
+                # Only the wall prefix of the opaque element buffer changes.
+                self.wall_ids = ids
+                self.wall_faces = idx[: len(triangles())]
+                self.wall_material = vertices[: NU * NV, 9:11]
+                if not np.array_equal(self.wall_faces, triangles()):
+                    raise ValueError("Wall topology differs from contact chart")
             arrays = [
                 self.keep(
                     ctx.vertex_array(
@@ -295,7 +304,17 @@ class Live(Optics, base.Scene):
 
         solid, film, clips = anatomy()
         self.clips = batch(clips)
-        self.solid, self.film = batch(solid), batch(film, True)
+        self.solid, self.film = batch(solid, wall=True), batch(film, True)
+        self.rim_revision = self.rim_count = 0
+        self.rim_vbo = self.keep(ctx.buffer(reserve=48, dynamic=True))
+        self.rim_ibo = self.keep(ctx.buffer(reserve=12, dynamic=True))
+        self.rim_pass = [
+            self.keep(ctx.vertex_array(
+                pg, [(self.rim_vbo, "3f 3f 2f 4f", "in_pos", "in_n", "in_uv", "in_mat")],
+                self.rim_ibo, skip_errors=True,
+            ))
+            for pg in (self.pg, self.depthpg)
+        ]
         self.arms, self.cover = map(batch, tools(self.codes))
         self.film[0] = Blend(self, self.film[0])
         self.mpg = self.keep(
@@ -359,7 +378,28 @@ class Live(Optics, base.Scene):
         self.maps[0].use(0)
         ctx.enable(gl.DEPTH_TEST)
 
+    def update_rim(self, wound):
+        if self.rim_revision != wound.revision:
+            idx = self.wall_faces.copy()
+            idx[wound.removed] = 0
+            self.wall_ids.write(idx)
+            self.rim_count = wound.faces.size
+            self.rim_ibo.orphan(size=wound.faces.nbytes)
+            self.rim_ibo.write(wound.faces)
+            self.rim_data = np.empty((len(wound.xyz), 12), "f4")
+            self.rim_vbo.orphan(size=self.rim_data.nbytes)
+            self.rim_data[:, 6:8] = wound.uv[wound.source]
+            self.rim_data[:, 8] = 19
+            self.rim_data[:, 9:11] = wound.mix(self.wall_material)[wound.source]
+            self.rim_data[:, 11] = wound.band
+            self.rim_revision = wound.revision
+        self.rim_data[:, :3] = wound.xyz
+        self.rim_data[:, 3:6] = wound.normals
+        self.rim_vbo.write(self.rim_data)
+
     def render(self, body, poses, jaw, damage, cam, shutter):
+        if body.wound.revision:
+            self.update_rim(body.wound)
         prior, opening, camera, wall, floor = shutter
         self.wall_motion[:, :3] = wall
         self.wall_motion[:, 3] = body.rise
@@ -402,7 +442,13 @@ class Live(Optics, base.Scene):
         for index, plane in enumerate((reaction.wall.temperature, reaction.wall.converted), 2):
             self.wall_channels[:, :-1, index] = plane
             self.wall_channels[:, -1, index] = plane[:, 0]
-        self.steel.write(damage.transfer.atlas)
+        # The hinge and shaft slots never receive a deposit. Upload only the
+        # active local patches, including any previously wet parts now dry.
+        transfer = damage.transfer
+        active = transfer.sites.any(1)
+        for slot in np.flatnonzero(active | self.prior_stains):
+            self.steel.write(transfer.atlas[slot], viewport=(0, 48 * int(slot), 96, 48))
+        self.prior_stains = active
         self.steel.use(17)
         self.floor.write(self.bed_channels)
         self.floor.use(13)

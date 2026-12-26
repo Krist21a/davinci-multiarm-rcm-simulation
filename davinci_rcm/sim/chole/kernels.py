@@ -296,7 +296,7 @@ def hits(a: wp.vec3, b: wp.vec3, c: wp.vec3, start: wp.vec3, end: wp.vec3, r: fl
 
 
 @wp.kernel
-def pierce(p: V, tool: V, contact: I):
+def pierce(p: V, tool: V, contact: I, removed: I):
     i = wp.tid()
     j = i + i / (NV - 1)
     a = p[j]
@@ -311,6 +311,20 @@ def pierce(p: V, tool: V, contact: I):
     if tool[6][0] > 1.5:
         first = tool[2] + 2.0 * tool[4] + 0.26 * tool[5]
     if wp.length(a - last) < wp.length(last - first) + 4.0 and (
-        hits(a, b, c, first, last, radius) or hits(a, c, d, first, last, radius)
+        (removed[2 * i] == 0 and hits(a, b, c, first, last, radius))
+        or (removed[2 * i + 1] == 0 and hits(a, c, d, first, last, radius))
     ):
         wp.atomic_min(contact, 0, j)
+
+
+@wp.kernel
+def pierce_rim(p: V, faces: T, tool: V, contact: I):
+    # The moving replacement triangles use the same swept edge and contact
+    # margin as the intact exterior. There is no collision with the liquid cap.
+    f = faces[wp.tid()]
+    first = tool[0]
+    radius = wp.where(tool[6][0] > 0.5, 0.66, 0.23)
+    if tool[6][0] > 1.5:
+        first = tool[2] + 2.0 * tool[4] + 0.26 * tool[5]
+    if hits(p[f[0]], p[f[1]], p[f[2]], first, tool[1], radius):
+        wp.atomic_min(contact, 0, f[3])

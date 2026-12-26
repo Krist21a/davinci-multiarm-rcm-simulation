@@ -90,6 +90,8 @@ class Optics:
         self.shadow.clear(depth=1.0)
         for obj in (self.solid, self.clips, self.arms):
             obj[1].render()
+        if self.rim_count:
+            self.rim_pass[1].render(vertices=self.rim_count)
         self.moving.use()
         self.moving.clear(0., 0., 0., 1.0, depth=1.0)
         for i, tex in enumerate(self.maps):
@@ -102,6 +104,8 @@ class Optics:
         self.pg["cam_x"].value = tuple(axis[0])
         self.pg["cam_y"].value = tuple(axis[1])
         self.solid[0].render()
+        if self.rim_count:
+            self.rim_pass[0].render(vertices=self.rim_count)
         self.incident()
         self.clips[0].render()
         self.arms[0].render()

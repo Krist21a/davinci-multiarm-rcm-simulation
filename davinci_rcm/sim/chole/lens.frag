@@ -42,7 +42,7 @@ void main(){
     float shot=rnd(gl_FragCoord.xy+vec2(.613,1.37)*phase);
     vec2 dir=vec2(cos(seed*6.28),sin(seed*6.28));
     vec3 halo=vec3(0.);
-    const int samples=12;
+    const int samples=10;
     const float inv=1./float(samples);
     vec3 diffuse=vec3(0.);
     float mass=0.;
@@ -68,14 +68,14 @@ void main(){
         float dz=z-mm(samp);
         float shadow=smoothstep(.09,1.41,(dz-.046)/radius);
         occ+=shadow*(1.-smoothstep(.72,3.1,dz/(1.+radius)));
-        vec3 light=texture(hdr,at+px*dir*(2.+q*13.)*size_px.x/1280.).rgb;
         float weight=exp(-.9*abs(dz)-.28*radius);
         vec3 sampleRGB=texture(hdr,samp).rgb;
         diffuse+=min(vec3(.89),sampleRGB)*weight;
         mass+=weight;
-        halo+=min(vec3(4.2),max(light-.43,vec3(0.)))*(1.39-.84*q);
+        // Reuse the near scatter taps for flare, with a much shorter tail.
+        halo+=clamp(sampleRGB-.43,0.,4.2)*exp(-.86*radius);
         vec2 aperture=dir-.22*p*dot(p,dir);
-        float shutter=fract(float(i)*.4166667+.035*seed);
+        float shutter=fract(float(i)*.3+.035*seed);
         vec2 ray=at+px*(aperture*sqrt(q)*width+sweep*(shutter-.25));
         float gap=mm(ray)-z;
         float keep=1.-.94*smoothstep(1.1,6.,abs(gap));
@@ -94,7 +94,7 @@ void main(){
     // Log average of the actual illuminated field, excluding tools and smoke.
     float gain=clamp(exp2(.22*(-3.90-meter))*history.x,.74,1.28);
     vec3 stray=textureLod(surround,at,3.6).rgb;
-    col+=(.100+.068*history.y)*halo*inv+vec3(.0014,.00055,.00095);
+    col+=(.256+.174*history.y)*halo*inv+vec3(.0014,.00055,.00095);
     col+=.015*stray;
     col=mix(col,soft,.14+.06*r2);
     col+=vec3(.029,.008,.003)*lum(col)*min(1.,occ*.17);
@@ -123,7 +123,10 @@ void main(){
     enc+=.0062*(seed-.5)+(.007+.006*enc.g)*(shot-.5)+.004*(rnd(gl_FragCoord.yx)-.5);
     // The sensor clips the core of a specular before the shoulder.
     enc=mix(vec3(lum(enc)),enc,1.02);
-    enc+=.028*smoothstep(.59,1.32,lum(col));
+    // Dark toe and a short, bright shoulder for the endoscope light guides.
+    float signal=lum(enc);
+    enc+=.117*smoothstep(.38,.875,signal)-.022*(1.-smoothstep(.09,.30,signal));
+    enc+=.024*smoothstep(.59,1.32,lum(col));
     enc+=vec3(.003,.001,.011)*(1.-smoothstep(.06,.38,enc.g));
     enc=enc*.978+vec3(.011,.008,.009);
     rgb=vec4(enc,1.);

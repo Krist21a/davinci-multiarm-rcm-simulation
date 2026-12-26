@@ -186,6 +186,8 @@ class _Engine:
             grasp_slip=tuple(b.slip),
             liver_bleed_events=d.blood,
             gallbladder_perforations=d.bile,
+            aperture_mm2=b.wound.area,
+            rim_faces=b.wound.rim_faces,
             bleed_score=d.exposure,
             heat_ticks=d.heat,
             active_drops=int(np.count_nonzero(b.drops[:, 3] > 0)),

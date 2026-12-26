@@ -151,7 +151,10 @@ class Damage:
         if hit and not self.touching[1] and self.wall_quiet == 0:
             j = crush if crush is not None else body.impact
             self.add(2, body.skin[j], j)
+            body.wound.cut(body.skin, j, tip - previous, crush is not None)
             incision(self.wall, body.skin, j, tip - previous if crush is None else np.zeros(3))
+        if body.wound.revision:
+            body.update_wound()
         self.wall_quiet = 14 if hit else max(0, self.wall_quiet - 1)
         self.touching = [deep, hit]
         self.tip_wall = body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)
@@ -207,7 +210,15 @@ class Damage:
                     # Retain one packet on the moving wall. Shed the rest
                     # intermittently, with the local outward velocity.
                     if age == 0:
-                        self.paths[index] = path_on_wall(body, index)
+                        path = path_on_wall(body, index)
+                        # Begin wetting at intact tissue on the downhill lip.
+                        # A short path can end inside the hole on a steep wall.
+                        path = [j for j in path if body.wound.level[j] >= 0]
+                        if not path:
+                            dist = np.linalg.norm(body.skin - point, axis=1)
+                            dist[body.wound.level < 0] = np.inf
+                            path = [int(np.argmin(dist))]
+                        self.paths[index] = path
                     track = self.paths[index]
                     tip_id = track[min(len(track) - 1, int(age * 1.45))]
                     body.coat(tip_id)

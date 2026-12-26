@@ -42,11 +42,17 @@ def capsule_folds(x, y):
         (34, -4, 0.27, -0.007, 16, 1.92, 3.7),
         (45, 5, -0.39, 0.012, 10, 1.46, 1.9),
         (23, 21, 0.28, 0.011, 18, 1.61, 2.1),
+        (-24, 1, 0.51, -0.018, 9, 1.13, 1.35),
+        (30, 9, -0.37, 0.016, 12, 1.29, 1.86),
+        (42, 18, 0.59, -0.009, 20, 2.74, 2.25),
     ):
         t = (y - cy) / length
         gap = x - cx + (y - cy) * (skew + bend * (y - cy)) + 0.48 * sin(5.3 * t + cx)
         s = gap / (width * (1.0 + 0.26 * sin(3.4 * t)))
-        out += depth * gauss(t) * (0.29 * gauss((s - 1.93) / 1.54) - gauss(s))
+        lip = 1.68 + 0.33 * cos(4.8 * t + cy)
+        out += depth * gauss(t) * (0.37 * gauss((s - lip) / 1.54) - gauss(s))
+    out += 1.56 * gauss((x + 32 + 0.44 * y) / 9.7) * gauss((y - 8) / 15.3)
+    out -= 1.97 * gauss((x - 38 - 0.39 * y) / 8.6) * gauss((y + 2) / 10.1)
     lateral = np.clip((abs(x - 3.0) - 18.0) / 7, 0, 1)
     return out * lateral**2 * (3.0 - 2.0 * lateral)
 
@@ -148,14 +154,21 @@ def adipose(m, rng, center, span, angle, depth, seed_tone):
     plump = sites.uniform(0.19, 0.74, len(centers))[group[..., 0]]
     crown = plump * np.exp(-0.19 * distance[..., 0] ** 2)
     relief = (crown - 0.33 * crease - 0.074) * np.clip(1.28 - rim, 0.0, 1.0)
-    h += relief
+    # One winding septum gathers adjacent lobules. Smaller folds branch
+    # asymmetrically, changing both the surface normal and the visible tone.
+    bend = Y + 0.24 * X + 1.21 * sin(0.35 * X + angle) - sites.uniform(-0.32, 0.32) * sy
+    branch = bend - 0.57 * X - 1.67 * cos(0.23 * X)
+    fold = gauss(bend / 1.14) * gauss(a / 0.83) + 0.68 * gauss(branch / 0.72) * gauss((a - 0.3) / 0.4)
+    group = gauss((bend - 2.15) / 2.31) * gauss((a + 0.27) / 0.52)
+    h += relief * (0.71 + 0.54 * group) + 0.91 * group - 1.13 * fold
     h += 0.104 * sin(0.91 * x + 1.3 * y) * sin(1.41 * x - 0.72 * y) + 0.06 * cos(0.32 * x + 2.48 * y)
     z = depth + h - 2.4 * rim - 17 * np.maximum(0.0, rim - 0.63) ** 1.29 - 15 * np.maximum(0.0, rim - 0.9)
     # Roll the square boundaries underneath the visible surface.
     z -= 21 * (a**16 + b**16)
     ao = np.clip(1.0 + 0.1 * h - 0.45 * rim, 0.34, 1.15)
-    ao *= 1.0 - 0.17 * crease
-    m.surface(xyz(x, y, z), xyz(x / 53, y / 53), FAT, ao, seed_tone + 0.26 * h + 0.73 * relief)
+    ao *= (1.0 - 0.15 * crease) * (1.0 - 0.19 * fold)
+    tint = seed_tone + 0.26 * h + 0.73 * relief + 0.43 * group - 0.67 * fold
+    m.surface(xyz(x, y, z), xyz(x / 53, y / 53), FAT, ao, tint)
 
 
 def hilum(m, film):

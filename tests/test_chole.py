@@ -16,6 +16,71 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_wound_replaces_only_clipped_faces_and_merges_overlaps(self):
+        from davinci_rcm.sim.chole.mesh import unit
+        from davinci_rcm.sim.chole.wound import Wound, triangles
+
+        skin = template()["skin"]
+        du, dv = np.gradient(skin.reshape(NU, NV, 3), axis=(0, 1))
+        normals = unit(np.cross(du, dv).reshape(-1, 3))
+        coat = np.ones((len(skin), 4), "f4")
+        tip = np.array([0.17, 0.26, 0.29])
+        w = Wound()
+        index = 82 * NV + 40
+        w.cut(skin, index, tip)
+        w.update(skin, normals, coat)
+        first = w.area
+        self.assertGreater(first, 1.0)
+        w.cut(skin, index, tip)
+        self.assertEqual(w.revision, 1)
+        w.cut(skin, index + 2, tip)
+        w.update(skin, normals, coat)
+        self.assertGreater(w.area, first)
+        self.assertLess(w.area, first * 2)
+        self.assertEqual(len(w.contact), len(w.faces) - len(w.floor))
+        self.assertFalse((w.band[w.contact[:, :3]] == 5).all(1).any())
+
+        def boundary(faces):
+            pairs = np.concatenate([faces[:, [k, (k + 1) % 3]] for k in range(3)])
+            edges, count = np.unique(np.sort(pairs, axis=1), axis=0, return_counts=True)
+            self.assertLessEqual(count.max(), 2)
+            return edges[count == 1]
+
+        # All five rings and the lining are stitched. Only the old patch
+        # boundary is free, with exactly the original material coordinates.
+        free = boundary(w.faces)
+        np.testing.assert_array_equal(w.band[free], 0)
+        np.testing.assert_array_equal(w.xyz[free], skin[w.a[free]])
+        expected = boundary(triangles()[w.removed])
+        np.testing.assert_array_equal(np.unique(np.sort(w.a[free], axis=1), axis=0), expected)
+        p, q, r = w.xyz[w.faces].transpose(1, 0, 2)
+        self.assertGreater(np.linalg.norm(np.cross(q - p, r - p), axis=1).min(), 1e-9)
+        area = w.area
+        w.update(1.5 * skin + 2, normals, coat)
+        self.assertAlmostEqual(w.area / area, 2.25, places=4)
+
+    def test_wound_rings_match_at_periodic_seam_and_stop_before_caps(self):
+        from davinci_rcm.sim.chole.wound import Wound
+
+        w = Wound()
+        skin = template()["skin"]
+        tip = np.array([0.12, -0.45, 0.31])
+        w.cut(skin, 114 * NV, tip)
+        normals = np.tile([0.0, 0.0, -1.0], (len(skin), 1))
+        w.update(skin, normals, np.ones((len(skin), 4)))
+        np.testing.assert_array_equal(w.level[::NV], w.level[NV - 1 :: NV])
+        u, v = w.uv[w.source].T
+        for band in range(1, 6):
+            rows = []
+            for end in (0, 1):
+                idx = np.flatnonzero((w.band == band) & (v == end))
+                self.assertGreaterEqual(len(idx), 2)
+                rows.append(w.xyz[idx[np.argsort(u[idx])]])
+            np.testing.assert_allclose(*rows, atol=2.0e-5)
+        w.cut(skin, 0, tip, crush=True)
+        w.cut(skin, len(skin) - 1, tip, crush=True)
+        self.assertTrue((w.level.reshape(NU, NV)[[0, 1, -2, -1]] > 0).all())
+
     def test_opening_tracks_local_tangent_and_wraps_at_wall_seam(self):
         from davinci_rcm.sim.chole.injury import SIZE, incision
 

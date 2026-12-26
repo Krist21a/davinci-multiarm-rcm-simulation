@@ -153,7 +153,8 @@ class Transfer:
             self.sites[slot, 1:3] = film.max(axis=(0, 1))
 
     def advance(self, b, d, poses, jaws, mode, new):
-        self.atlas *= self.decay
+        for slot in np.flatnonzero(self.sites.any(1)):
+            self.atlas[slot] *= self.decay
         self.sites *= self.decay
         slots = transforms(poses, b.codes, jaws).transpose(0, 2, 1)
         if d.bile or d.blood or d.injury:
