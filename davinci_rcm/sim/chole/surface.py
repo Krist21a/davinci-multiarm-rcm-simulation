@@ -3,13 +3,41 @@
 from functools import lru_cache
 import numpy as np
 from . import kernels as k
-from .kernels import wp, V, H, F
+from .kernels import wp, V, H, F, W
 from .tissue import NU, NV
 from .contact import LOCAL
-from . import mechanics as m
-from .solver import Body as Core, init, DROPS
+from .solver import Body as Core, init
 
 Film = wp.array2d(dtype=wp.vec2)
+
+
+@wp.func
+def patch_area(p: V, i: int, left: int, right: int):
+    return wp.length(wp.cross(p[i + NV] - p[i - NV], p[right] - p[left]))
+
+
+@wp.kernel
+def laminate(surface: V, rest: V, pressure: F, layers: W):
+    # Use the local area ratio for approximate incompressible thinning.
+    # The last column duplicates the circumferential seam.
+    i = wp.tid()
+    u = i / NV
+    v = i % NV
+    state = layers[i]
+    ratio = float(1.0)
+    if u > 0 and u < NU - 1:
+        left = u * NV + (v + NV - 2) % (NV - 1)
+        right = u * NV + (v + 1) % (NV - 1)
+        ref = patch_area(rest, i, left, right)
+        now = patch_area(surface, i, left, right)
+        ratio = wp.clamp((ref + 0.045) / (now + 0.045), 0.52, 1.65)
+    squeeze = wp.clamp(0.55 * pressure[i] + 0.45 * state[1], 0.0, 1.0)
+    thickness = ratio * (1.0 - 0.41 * squeeze)
+    # Fraction of clear surface coating displaced. Keep this dimensionless
+    # optical history separate from tracked volumes of blood and bile.
+    loss = wp.clamp(0.79 * squeeze + 0.66 * (1.0 - ratio), 0.0, 1.0)
+    dry = wp.lerp(state[3], loss, wp.where(loss > state[3], 0.37, 0.035))
+    layers[i] = wp.vec4(state[0], state[1], thickness, dry)
 
 
 @wp.kernel
@@ -63,17 +91,31 @@ def link(p: wp.vec2, delta: float, pin: float):
     return wp.vec2(x * wp.min(0.21, 0.175 * shear), y * wp.min(0.21, 0.27 * shear))
 
 
+@wp.func
+def capillary(src: Film, i: int, j: int):
+    # A convex free surface has positive Laplace pressure. A wet patch
+    # draws in adjacent liquid across a shallow gap at its contact line.
+    a = src[i, j]
+    near = src[wp.max(i - 1, 0), j] + src[wp.min(i + 1, LOCAL - 1), j]
+    near += src[i, wp.max(j - 1, 0)] + src[i, wp.min(j + 1, LOCAL - 1)]
+    h = a[0] + a[1]
+    avg = 0.25 * (near[0] + near[1])
+    return 0.24 * wp.clamp(h - avg, -0.46, 0.46) - 0.123 * avg / (avg + 0.061)
+
+
 @wp.kernel
 def spread(src: Film, h: H, grain: H, dst: Film):
     i, j = wp.tid()
     a = src[i, j]
     dh = wp.vec2(0.0)
+    head = capillary(src, i, j)
     for k0 in range(4):
         x = wp.clamp(i + wp.where(k0 < 2, 2 * k0 - 1, 0), 0, LOCAL - 1)
         y = wp.clamp(j + wp.where(k0 > 1, 2 * k0 - 5, 0), 0, LOCAL - 1)
         b = src[x, y]
         pressure = h[i + 80, j + 80] - h[x + 80, y + 80] + 0.154 * float(j - y)
         pressure += 0.82 * ((a[0] + a[1]) - (b[0] + b[1])) + 0.093 * (grain[i, j] - grain[x, y])
+        pressure += head - capillary(src, x, y)
         pin = 0.5 * (grain[i, j] + grain[x, y])
         wet = wp.clamp(10.0 * wp.min(a[0] + a[1], b[0] + b[1]), 0.0, 1.0)
         # Opposite sides of a face evaluate exactly opposite fluxes.
@@ -98,6 +140,7 @@ class Body(Core):
         self.grain = wp.array(ready(), dtype=float, device=init())
         super().__init__(codes)
         self.skin = self.surface.numpy()
+        self.coating = self.layers.numpy()
 
     def _surface(self, adapt=True):
         super()._surface(adapt)
@@ -107,6 +150,7 @@ class Body(Core):
         self._launch(contract, NU * NV, self.under, self.normal, self.wall_set, self.blanch)
         wp.copy(self.surface, self.under)
         self._launch(k.normals, NU * NV, self.surface, self.normal)
+        self._launch(laminate, NU * NV, self.surface, self.seated, self.blanch, self.layers)
 
     def thermal_response(self, reaction):
         # Advance the contact field on the next committed tick. Do not
@@ -117,10 +161,6 @@ class Body(Core):
         if reaction.wall.ever:
             self.wall_set.assign(reaction.wall_image("converted").ravel())
 
-    def _gravity(self):
-        self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.next_wet)
-        self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.wet)
-        self._launch(m.land, DROPS, self.fluids, self.vel, self.g_height, self.rain)
-        self._launch(m.deposit, (LOCAL, LOCAL), self.rain, self.film)
+    def _bed_flow(self):
         self._launch(spread, (LOCAL, LOCAL), self.film, self.g_height, self.grain, self.temp)
         self._launch(spread, (LOCAL, LOCAL), self.temp, self.g_height, self.grain, self.film)

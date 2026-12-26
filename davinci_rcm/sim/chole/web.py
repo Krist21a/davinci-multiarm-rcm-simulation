@@ -2,11 +2,11 @@
 
 from dataclasses import replace
 from threading import Event
-from time import perf_counter
+from time import perf_counter, sleep
 import webbrowser
 from davinci_rcm.teleop.controls import Keys
-from davinci_rcm.teleop.web import WebConsoleServer, _SnapshotStore
-from . import DT
+from davinci_rcm.teleop.web import WebConsoleServer, _SnapshotStore, _encode_image, serialize_display
+from . import DT, SCENE_VERSION
 from .console import Console
 from .backend import CholeBackend
 
@@ -37,15 +37,37 @@ class Store(_SnapshotStore):
         super().__init__(offline=True, paused=True)
         self.seen = perf_counter()
 
-    def state_dict(self, **kwargs):
+    def state_dict(self, *, paused_override=None):
         self.seen = perf_counter()
-        row = super().state_dict(**kwargs)
         with self._lock:
+            # Keep the sequence number, arm data and independent score on
+            # one tick even if a new image arrives during JSON encoding.
+            row = serialize_display(
+                self._frame,
+                offline=self._offline,
+                paused=self._paused if paused_override is None else bool(paused_override),
+                error=self._error,
+                seq=self._seq,
+            )
             if self._frame:
                 row["chole"] = self._frame["chole"]
-        row["boundary"] = "M7 · 虚拟 RCM · 仅供仿真研究"
+        row["boundary"] = f"{SCENE_VERSION} · 虚拟 RCM · 仅供仿真研究"
         row["backend"] = "chole"
         return row
+
+    def frame_bytes(self, *, force_jpeg=False):
+        with self._lock:
+            seq, rgb, cached = self._seq, self._rgb, self._jpeg
+        if max(rgb.shape[:2]) <= 256:
+            return super().frame_bytes(force_jpeg=force_jpeg)
+        if cached is None:
+            # The simulator publishes immutable RGB buffers. Release the
+            # producer lock while compressing a full-size camera image.
+            cached = _encode_image(rgb, "JPEG")
+            with self._lock:
+                if self._seq == seq:
+                    self._jpeg = cached
+        return cached, "image/jpeg"
 
 
 def workstation(cfg, stop, port=0):
@@ -57,7 +79,7 @@ def workstation(cfg, stop, port=0):
     name = "单极电钩" if hook else "单极弯剪"
     html = server._template
     substitutions = [
-        ("四臂遥操作工作台", "胆囊床剥离 · M7"),
+        ("四臂遥操作工作台", f"胆囊床剥离 · {SCENE_VERSION}"),
         ('state.offline ? "离线合成试片" : "CoppeliaSim 实景"', f'"Warp · {name} · {cfg.fov_deg:g}°"'),
         ("离线合成试片", "本地仿真"),
         ("评测参考 · Eval Reference", "纤维离断 · 独立评测"),
@@ -85,7 +107,8 @@ def workstation(cfg, stop, port=0):
         + "　微泡 " + (ch.bubbles || 0);""",
         ),
         ("elCutTarget.textContent = `/ ${targetMm.toFixed(1)} mm`;", 'elCutTarget.textContent = "%";'),
-        ("connected ? 70 : 400", "connected ? 24 : 400"),
+        ("connected ? 70 : 400", "connected ? (state.paused ? 70 : 12) : 400"),
+        ("if (state.seq !== lastSeq) {", "if (state.seq !== lastSeq && elViewportImg.complete) {"),
         (
             '<div class="shortcut-item"><span>开合钳口</span><kbd>F</kbd></div>',
             '<div class="shortcut-item"><span>开合钳口</span><kbd>F</kbd></div>'
@@ -131,6 +154,7 @@ def serve(cfg, args):
             if not args.no_browser:
                 webbrowser.open(server.url)
             try:
+                deadline = perf_counter()
                 while not stop.is_set():
                     start = perf_counter()
                     if not keys.paused and start - server._store.seen > 1.2:
@@ -143,7 +167,15 @@ def serve(cfg, args):
                         if console.fault:
                             keys.blur()
                         server.update(console.display(), paused=keys.paused)
-                    stop.wait(max(0.0, DT - (perf_counter() - start)))
+                    # Windows Event.wait can round a short delay up by a
+                    # scheduler quantum. Absorb small jitter on the next
+                    # deadline, but discard backlog after a real stall.
+                    now = perf_counter()
+                    deadline += DT
+                    if now - deadline > 0.5 * DT:
+                        deadline = now
+                    if deadline > now:
+                        sleep(deadline - now)
             except KeyboardInterrupt:
                 stop.set()
     finally:

@@ -6,6 +6,7 @@ from .vessels import SIZE, paint, vessel_contact
 from .membrane import Membrane
 from .lens import ScopeResponse
 from .reaction import Reaction, Transfer
+from .atlas_shape import sample
 
 
 # Eight-direction downhill travel on the deformed wall. Stop at a hanging
@@ -75,7 +76,12 @@ class Damage:
             self.add(1, body.attachment[tears[0]])
         # A continuous dwell is one event. A second strike after withdrawal
         # starts a new source. Contact comes from the moving wall triangle test.
-        gap = tip[2] - field(tip[0], tip[1])
+        # Reference the breathing bed before local instrument indentation.
+        # Near its boundary the same taper as in contact_kernels.recoil applies.
+        x, y = tip[:2]
+        motion = body.excursion
+        rise = motion * (0.79 + 0.18 * np.sin(0.063 * x + 0.035 * y + 0.96 * motion))
+        gap = tip[2] - field(x, y) - rise * np.clip((40.0 - max(abs(x), abs(y))) / 4.0, 0.0, 1.0)
         deep = bool(gap < (-1.95 if mode == 0 else 0.12))
         hit = (body.impact < NU * NV and (mode != 0 or body.wall_depth > 0.65)) or crush is not None
         if mode == 0 and body.wall_depth > 0.92 and body.counts[1]:
@@ -114,6 +120,13 @@ class Damage:
             n = 8 if kind == 3 else 3
             point = body.skin[index] if index is not None else point
             if age < (105 if kind != 2 else 49):
+                if kind == 1:
+                    # Keep the emitter on the yielding surface after the
+                    # instrument withdraws. Its UV pigment stays in place.
+                    x, y = point[:2] * 2.0
+                    point[2] = sample(body.data["height"], 160 + x, 160 + y) + sample(
+                        body.floor_map[:, :, 0], 80 + x, 80 + y
+                    )
                 vel = self.rng.normal(0.0, 0.046 if kind == 3 else 0.022, (n, 3))
                 vel += np.array(
                     [0.18, -0.25, 1.88] if kind == 3 else [0.025 * np.sin(age * 0.22), -0.115, 0.125]
@@ -169,8 +182,6 @@ class Damage:
         if not len(ids):
             return
         xy = body.drops[ids, :3]
-        from .atlas_shape import sample
-
         x, y = xy[:, :2].T
         base = sample(body.data["height"], 160 + 2 * x, 160 + 2 * y)
         delta = sample(body.floor_map[:, :, 0], 80 + 2 * x, 80 + 2 * y)

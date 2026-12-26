@@ -6,6 +6,8 @@ in vec4 in_mat;
 uniform mat4 parts[16],viewproj,sun;
 uniform sampler2D wall_pos,wall_n,strands;
 uniform sampler2D bed_state,wall_state,fracture;
+uniform sampler2D layers;
+out vec4 wallLayer;
 uniform float lift;
 out float compressed;
 out vec3 conditioning;
@@ -25,6 +27,7 @@ void main(){
     n0=in_n;
     compressed=0.;
     conditioning=vec3(0.);
+    wallLayer=vec4(0.,0.,1.,0.);
     toolCoord=in_pos;
     grindAxis=normalize(vec3(.88,-.44,-.22));
     tether=vec3(0.);
@@ -41,6 +44,7 @@ void main(){
         pos=texelFetch(wall_pos,q,0).xyz;
         n0=texelFetch(wall_n,q,0).xyz;
         vec4 state=texelFetch(wall_state,q,0);
+        wallLayer=texelFetch(layers,q,0);
         compressed=state.x;
         conditioning=state.yzw;
     }else if(id>=10&&id!=13){
@@ -80,13 +84,23 @@ void main(){
         // powered contacts have a positive clock on a separated strand.
         float singe=smoothstep(.01,.99,data.w);
         stump*=1.-.43*singe;
-        float recoil=1.-pow(1.-folded,2.);
+        vec4 detached=texelFetch(fracture,ivec2(ix,1),0);
+        float age=detached.w;
+        // A taut strand recoils earlier. Neighbours with a common lay
+        // separate in small groups and settle at their own attachments.
+        float rate=.235+.29*tension+.064*clamp(in_n.y,-1.,1.);
+        float recoil=1.-exp(-rate*age);
+        float kick=exp(-.25*age)*sin(age*(.77+.23*tension))*(.26+.74*tension);
         float local=2.*d*(upper?1.-at:at)*mix(1.,stump,recoil);
         float u=upper?1.-local:local;
         tether=vec3(pos.xy,upper&&folded>0.?1.:u);
         mat.w*=1.-.36*fatigue;
         pos.z+=bed(pos.xy).r;
         vec3 span=data.xyz-pos;
+        if(age>0.){
+            span=detached.xyz;
+            if(upper)pos=data.xyz-span;
+        }
         float bow=sin(3.14159265*u);
         float gather=in_n.y;
         float wave=sin(40.*uv.x+1.7*u+1.12*gather);
@@ -103,6 +117,7 @@ void main(){
         float spanWidth=clamp(length(span)*.067,.31,1.42);
         vec3 mid=pos+u*span+bow*slack*(wiggle+vec3(.74*lateral,.36*wave,.38*sin(28.*uv.x+u)));
         float curl=2.*d*folded;
+        mid+=d*kick*vec3(.86*fan,.54*wave,upper?1.27:-1.27);
         mid+=curl*curl*vec3(.48*sin(11.*d+7.*material+rand),.36*cos(7.*d+3.*rand),-.62*rand);
         float tangle=sin(3.14159265*u);
         vec3 shear=vec3(.52*sin(4.77*material+6.8*u+in_n.x),

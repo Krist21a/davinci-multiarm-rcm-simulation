@@ -4,7 +4,7 @@ import json
 import numpy as np
 from davinci_rcm.teleop.schema import camera_info
 from .records import Recorder as BaseRecorder
-from . import resource
+from . import SCENE_VERSION, resource
 
 DEFORMATION = {
     k: ()
@@ -26,6 +26,7 @@ DEFORMATION.update(
     removed_faces=(), thermal_peak=(), bed_conversion=(), wall_conversion=(), bubbles=(), residue=(4,)
 )
 DEFORMATION.update(pole_depth_mm=(2,), leaf_hits=(4,), film_mm3=(2,), emitted_packets=(2,))
+DEFORMATION.update(crown_mark=(2,), pole_pallor=(2,), respiration_mm=())
 
 
 class Recorder(BaseRecorder):
@@ -52,12 +53,12 @@ class Recorder(BaseRecorder):
         meta = json.loads(path.read_text(encoding="utf8"))
         atlas = json.loads(resource("manifest.json").read_text(encoding="utf8"))
         meta.update(
-            scene_version="M7",
+            scene_version=SCENE_VERSION,
             geometry_sha256=atlas["sha256"],
             attribution=atlas["credit"],
             jaw_atlas_sha256=json.loads(resource("contact.json").read_text())["sha256"],
-            optics="Tick-based gain, vapour and objective condensation. Refraction affects RGB only.",
-            simulation="XPBD bulk, mesh-resolved jaw contact, cohesive fibres and transported films",
+            optics="Strain-dependent wall transmittance, wet coat and lens history. Refraction affects RGB only.",
+            simulation="XPBD bulk, viscoelastic tooth contact, fibre release and two-species capillary flow",
             depth_convention="Axial metres to opaque surface. Translucent film, fluid and plume excluded.",
         )
         path.write_text(

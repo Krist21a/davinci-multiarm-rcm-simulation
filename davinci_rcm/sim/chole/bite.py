@@ -31,10 +31,18 @@ def frames(pose, opening, code):
 
 
 def profiles(codes):
+    from scipy.ndimage import gaussian_filter1d
+
     a = np.concatenate([surfaces(codes[i]) for i in (0, 2)])
     valid = np.pad((a[..., 0] > -7.0).astype("f4"), ((0, 0), (5, 5), (5, 5)))
     w = sum(valid[:, i : i + 288, j : j + 161] for i in range(0, 11, 2) for j in range(0, 11, 2)) / 36.0
-    return np.concatenate([a, w[..., None], np.zeros_like(w)[..., None]], axis=-1).reshape(-1, 4)
+    # Subtract the local rail envelope along the leaf. Invalid samples
+    # (including the window) must never contribute to that envelope.
+    solid = (a[..., 0] > -7.0).astype("f4")
+    mean = gaussian_filter1d(a[..., 0] * solid, 5.0, axis=1)
+    mean /= np.maximum(1.0e-6, gaussian_filter1d(solid, 5.0, axis=1))
+    crown = np.clip((mean - a[..., 0]) / 0.19, 0.0, 1.0) * solid
+    return np.concatenate([a, w[..., None], crown[..., None]], axis=-1).reshape(-1, 4)
 
 
 def bonds(n):

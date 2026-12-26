@@ -55,7 +55,6 @@ class _Engine:
     def open(self):
         self.body = Body(self.dock.codes)
         self.damage = Damage()
-        self.age = np.zeros(self.body.nf, "i4")
         self.q = [p.copy() for p in self.dock.initial]
         self.jaws = self.dock.default_jaws.copy()
         if not self.cfg.practice:
@@ -104,7 +103,7 @@ class _Engine:
         if self.cached is None:
             start = perf_counter()
             camera = replace(self.dock.camera(self.q[3]), fov=self.cfg.fov_deg)
-            rgb, z = self.scene.render(self.body, self.poses, self.jaws, self.damage, camera, self.age)
+            rgb, z = self.scene.render(self.body, self.poses, self.jaws, self.damage, camera)
             if self.scene.ctx.error != "GL_NO_ERROR":
                 raise RuntimeError("Invalid render pass")
             self.cached = SensorObservation(rgb, z, self.dock.encoders(self.q, self.jaws))
@@ -132,6 +131,8 @@ class _Engine:
         flowing = bool(b.sent.any())
         p = self.poses[1]
         dist = float(np.linalg.norm(p.tip - b.skin[::7], axis=1).min())
+        mid = len(b.coating) // 2
+        sides = (b.coating[:mid], b.coating[mid:])
         return dict(
             tick=self.ticks,
             clock_s=self.ticks * DT,
@@ -147,6 +148,9 @@ class _Engine:
             tooth_depth_mm=b.mark,
             engagement=b.jaw_load,
             pole_depth_mm=b.marks,
+            crown_mark=[float(side[:, 0].max()) for side in sides],
+            pole_pallor=[float(side[:, 1].max()) for side in sides],
+            respiration_mm=b.excursion,
             meniscus_mm3=0.0595 * sum(n for _, n in d.buds),
             removed_faces=d.membrane.removed,
             thermal_peak=float(max(d.reaction.wall.temperature.max(), d.reaction.bed.temperature.max())),
@@ -279,7 +283,6 @@ class _Engine:
         gpu_done = perf_counter()
         new = np.flatnonzero((prev == 0) & (b.mask == 1))
         tears = np.flatnonzero((prev == 0) & (b.mask == 2))
-        self.age = np.minimum(6, self.age + (b.mask != 0))
         crush = (
             b.crush_site[self.crush]
             if self.crush is not None and min(b.hit_counts[2 * self.crush : 2 * self.crush + 2]) > 0

@@ -16,6 +16,32 @@ from davinci_rcm.sim.chole.tissue import template
 
 
 class CholeTests(unittest.TestCase):
+    def test_contact_crests_follow_both_rails_and_skip_voids(self):
+        from davinci_rcm.sim.chole.bite import profiles
+
+        for first in ("049", "172"):
+            surfaces = profiles((first, "183", "093")).reshape(4, 288, 161, 4)
+            for leaf in surfaces:
+                inner, _, _, crown = leaf.transpose(2, 0, 1)
+                solid = inner > -7.0
+                np.testing.assert_array_equal(crown[~solid], 0.0)
+                self.assertTrue(np.all((0.0 <= crown) & (crown <= 1.0)))
+                self.assertGreater(np.count_nonzero(crown > 0.43), 500)
+                self.assertLess(np.mean(inner[crown > 0.43]), np.mean(inner[solid & (crown == 0)]))
+
+    def test_breathing_is_smooth_asymmetric_and_bounded(self):
+        from davinci_rcm.sim.chole.tissue import respiration
+
+        z = np.array([respiration(i) for i in range(144 * 6)])
+        self.assertEqual(z[0], 0.0)
+        self.assertGreaterEqual(z.min(), 0.0)
+        self.assertLess(z.max(), 0.61)
+        self.assertLess(np.abs(np.diff(z)).max(), 0.018)
+        first, second = z[:144], z[144:288]
+        self.assertGreater(first.max(), 0.5)
+        self.assertLess(first.argmax(), 65)
+        self.assertGreater(np.max(abs(first - second)), 0.01)
+
     def test_readback_reuses_only_full_immutable_buffers(self):
         rgb_bytes = bytes(range(18))
         depth_bytes = np.arange(6, dtype="f4").tobytes()

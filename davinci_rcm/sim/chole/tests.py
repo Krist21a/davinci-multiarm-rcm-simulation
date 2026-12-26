@@ -24,6 +24,75 @@ from .web import workstation, Operator
 
 
 class Verification(unittest.TestCase):
+    def test_stretched_layer_thins_and_wets_again_across_seam(self):
+        from .surface import wp, init, laminate, NU, NV
+
+        device = init()
+        wall = template()["skin"]
+        rest = wp.array(wall, dtype=wp.vec3, device=device)
+        expanded = wp.array(wall * 1.29, dtype=wp.vec3, device=device)
+        state = wp.zeros(NU * NV, dtype=wp.vec4, device=device)
+        pressure = wp.zeros(NU * NV, dtype=float, device=device)
+
+        def advance(p):
+            wp.launch(laminate, NU * NV, inputs=[p, rest, pressure, state], device=device)
+            return state.numpy().reshape(NU, NV, 4)
+
+        initial = advance(rest)
+        np.testing.assert_allclose(initial[..., 2], 1.0)
+        stressed = advance(expanded)
+        self.assertLess(np.median(stressed[..., 2]), 0.7)
+        self.assertGreater(np.median(stressed[..., 3]), 0.06)
+        np.testing.assert_allclose(stressed[:, 0], stressed[:, -1], atol=1.0e-5)
+        released = advance(rest)
+        np.testing.assert_allclose(released[..., 2], 1.0)
+        self.assertTrue(np.all(released[..., 3] <= stressed[..., 3]))
+        self.assertGreater(np.median(released[..., 3]), 0.05)
+
+    def test_drop_pair_across_ring_and_species_isolation(self):
+        from .surface import wp, init
+        from .mechanics import cohere
+
+        device = init()
+        p = np.zeros((64, 4), "f4")
+        v = np.zeros_like(p)
+        p[[63, 0, 1, 2], 0] = [0.0, 0.5, 0.43, 0.41]
+        p[[63, 0, 1], 3] = 7
+        v[[63, 0, 1, 2], 3] = [2, 2, 1, 2]
+        impulse = wp.zeros(len(p), dtype=wp.vec3, device=device)
+        inputs = [wp.array(a, dtype=wp.vec4, device=device) for a in (p, v)]
+        wp.launch(cohere, len(p), inputs=[*inputs, impulse], device=device)
+        delta = impulse.numpy()
+        self.assertGreater(delta[-1, 0], 0.0)
+        np.testing.assert_array_equal(delta[1:-1], 0.0)
+        np.testing.assert_allclose(delta[0], -delta[-1], atol=1.0e-8)
+
+    def test_break_span_frozen_at_crossing_and_clock_advances_once(self):
+        from .solver import Body
+        from .mechanics import fracture_step
+
+        body = Body(Dock("hook").codes)
+        body.tool[:2] = body.attachment[17]
+        body.tool[6, 0] = 1.0
+        body.probe.assign(body.tool)
+
+        def substep(active):
+            body._launch(
+                fracture_step, body.nf, body.X, body.g_x, body.g_gi, body.g_gw, body.g_top,
+                body.roots, body.g_rest, body.status, body.probe, active, body.bonds,
+                body.front, body.fracture, body.severed,
+            )
+            return body.severed.numpy()
+
+        first = substep(1)
+        self.assertEqual(body.status.numpy()[17], 1)
+        np.testing.assert_allclose(first[17, :3], body.edge[17] - body.attachment[17], atol=1.0e-6)
+        body.roots.assign(body.attachment + np.array([0, 0, -2], "f4"))
+        np.testing.assert_array_equal(substep(0)[17], first[17])
+        second = substep(1)
+        np.testing.assert_array_equal(second[17, :3], first[17, :3])
+        self.assertEqual((first[17, 3], second[17, 3]), (1, 2))
+
     def test_asymmetric_serosa_stays_attached(self):
         from .serosa import detail, NU, NV
 
@@ -106,6 +175,9 @@ class Verification(unittest.TestCase):
         np.testing.assert_array_equal(before.rgb, b.observe().rgb)
         for k in (
             "tick",
+            "crown_mark",
+            "pole_pallor",
+            "respiration_mm",
             "removed_faces",
             "thermal_peak",
             "residue",
@@ -291,6 +363,19 @@ class Verification(unittest.TestCase):
         self.assertGreater(min(r[79]["leaf_hits"]), 3)
         self.assertGreater(r[79]["pole_depth_mm"][0], r[52]["pole_depth_mm"][0] + 0.04)
         self.assertLess(r[95]["pole_depth_mm"][0], 0.1)
+        # After release the wall recovers its shape first. Optical marks
+        # fade more slowly, while the opposite jaw stays engaged.
+        self.assertGreater(r[95]["crown_mark"][0], 0.2)
+        self.assertGreater(r[95]["pole_pallor"][0], r[95]["crown_mark"][0])
+        self.assertLess(r[-1]["pole_pallor"][0], 0.05)
+        self.assertLess(r[-1]["crown_mark"][0], 0.01)
+        self.assertGreater(r[-1]["pole_pallor"][1], 0.9)
+        self.assertGreater(r[95]["pole_depth_mm"][0], r[-1]["pole_depth_mm"][0])
+        b.reset()
+        fresh = CholeScorer(b).score()
+        self.assertEqual(fresh["crown_mark"], (0.0, 0.0))
+        self.assertEqual(fresh["pole_pallor"], (0.0, 0.0))
+        self.assertEqual(fresh["respiration_mm"], 0.0)
         self.assertEqual(r[-1]["leaf_hits"][:2], (0, 0))
         self.assertGreater(r[-1]["pole_depth_mm"][1], 0.4)
         self.assertEqual(r[-1]["gallbladder_perforations"], 0)
@@ -584,6 +669,30 @@ class Verification(unittest.TestCase):
         k.press("space")
         self.assertNotIn("h", k.poll().events)
 
+    def test_jpeg_cannot_block_or_replace_new_snapshot(self):
+        from .web import Store
+
+        store = Store()
+        rgb = np.zeros((8, 480, 3), "u1")
+        store.update({"rgb": rgb, "chole": {"tick": 1}})
+
+        def encode(image, fmt):
+            self.assertEqual(fmt, "JPEG")
+            self.assertTrue(store._lock.acquire(blocking=False))
+            store._lock.release()
+            if image[0, 0, 0] == 0:
+                store.update({"rgb": rgb + 1, "chole": {"tick": 2}})
+                return b"first"
+            return b"second"
+
+        with patch("davinci_rcm.sim.chole.web._encode_image", side_effect=encode) as mock:
+            self.assertEqual(store.frame_bytes()[0], b"first")
+            self.assertEqual(store.frame_bytes()[0], b"second")
+            self.assertEqual(store.frame_bytes()[0], b"second")
+            self.assertEqual(mock.call_count, 2)
+        state = store.state_dict()
+        self.assertEqual((state["seq"], state["chole"]["tick"]), (2, 2))
+
     def test_trim_commands(self):
         cfg = Settings("hook", 480, 1)
         with CholeBackend(cfg) as b:
@@ -662,10 +771,13 @@ class Verification(unittest.TestCase):
             ep = c.saved[-1]
             self.assertEqual(metadata(ep)["steps"], 10)
             self.assertEqual(metadata(ep)["camera"]["fov_deg"], 34)
-            self.assertEqual(metadata(ep)["scene_version"], "M7")
+            self.assertEqual(metadata(ep)["scene_version"], "M8")
             with np.load(ep / "episode.npz") as z:
                 self.assertEqual(z["eval_bed_indent_mm"].shape, (10,))
                 self.assertEqual(z["eval_leaf_hits"].shape, (10, 4))
+                self.assertEqual(z["eval_crown_mark"].shape, (10, 2))
+                self.assertEqual(z["eval_pole_pallor"].shape, (10, 2))
+                self.assertEqual(z["eval_respiration_mm"].shape, (10,))
                 self.assertEqual(z["eval_film_mm3"].shape, (10, 2))
                 self.assertEqual(z["eval_residue"].shape, (10, 4))
                 self.assertEqual(z["eval_thermal_peak"].shape, (10,))

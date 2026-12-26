@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from davinci_rcm.safety import control_context
+from . import SCENE_VERSION
 from .backend import CholeBackend, CholeScorer, Settings
 from .camera import check_image
 from .follow import trace
@@ -31,6 +32,14 @@ FIELDS = (
     "cut",
     "total",
     "torn",
+    "pole_depth_mm",
+    "crown_mark",
+    "pole_pallor",
+    "respiration_mm",
+    "film_mm3",
+    "wall_film_mm3",
+    "emitted_packets",
+    "meniscus_mm3",
     "removed_faces",
     "verified_done",
     "released",
@@ -184,7 +193,7 @@ def main():
     if not 0 <= args.frames <= 300:
         parser.error("--frames must be between 0 and 300")
     args.out.mkdir(exist_ok=True, parents=True)
-    report = {"scene": "M7", "timings": [], "sequences": []}
+    report = {"scene": SCENE_VERSION, "timings": [], "sequences": []}
 
     def checkpoint():
         (args.out / f"{args.prefix}verification.json").write_text(

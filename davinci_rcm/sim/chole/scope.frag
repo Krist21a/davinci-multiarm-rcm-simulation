@@ -4,6 +4,7 @@ uniform sampler2D micro, sac_layer, liver_layer;
 uniform bool spilled;
 uniform sampler2D surround,collagen,residue;
 in vec3 conditioning;
+in vec4 wallLayer;
 uniform vec2 pixel;
 uniform vec3 cam_x,cam_y;
 in vec3 toolCoord, grindAxis;
@@ -43,6 +44,16 @@ vec3 tissueNormal(vec3 n,vec2 slope) {
     t/=max(length(t),1.e-9);
     s/=max(length(s),1.e-9);
     return normalize(n-flip*(t*slope.x+s*slope.y));
+}
+// Invert the current tangent metric to locate a deeper sample on the
+// deformed wall. The denominator stays finite at poles and silhouettes.
+vec2 subsurfaceUV(vec3 n,vec3 v,float distanceMM){
+    vec3 a=dFdx(pos), b=dFdy(pos);
+    vec3 ra=cross(b,n), rb=cross(n,a);
+    float det=dot(a,ra);
+    vec2 duv=dFdx(uv)*dot(v,ra)+dFdy(uv)*dot(v,rb);
+    vec2 shift=-distanceMM*duv*sign(det)/max(abs(det),.000001);
+    return uv+shift*min(1.,.008/max(.00001,length(shift)));
 }
 // Elliptic highlight in the local grinding frame. The two roughnesses
 // set the apparent length and width of the scope reflection.
@@ -180,6 +191,7 @@ void main(){
     float large=f.r-.5, mottling=f.g-.5, pores=f.b-.5;
     float vein=b.r,flush=b.b;
     float wet=.97, wrap=.28, rough=.067, relief=.155;
+    float translucency=0., glaze=0.;
     vec3 color=vec3(.31,.066,.047);
     vec3 scatter=vec3(.96,.42,.26);
     if(id==0){
@@ -269,7 +281,39 @@ void main(){
         lobules*=1.+1.39*apron;
         vein*=(1.11+.42*velvet)*(1.-.69*apron);
         flush*=1.-.64*apron;
-        relief=.098; rough=.039; wrap=.41; wet=1.06;
+        // An optically thin outer layer, branching vessels beneath it,
+        // and attenuated light returning from the contents. Optical depth
+        // varies with stretch, viewing angle and local fat coverage.
+        float mucosa=smoothstep(.16,.86,.41*layer.r+.32*f.g+.27*coat.r+.44*large);
+        float thickness=wallLayer.z*(.59+.69*shield+.41*apron+.24*mucosa);
+        float optical=thickness*(1.+.49*sq(1.-sat(dot(n,v))));
+        vec2 below=subsurfaceUV(n,v,.31*thickness);
+        vec4 trunk=texture(capillary,below+.0038*(g.rg-.5)+.008*(f.rg-.5),.65);
+        vec4 body=texture(pattern,below*1.23+.022*coat.rg);
+        vec3 tau=exp(-optical*vec3(1.14,.89,.91));
+        float window=(1.-.74*apron)*(1.-.67*margin)*(1.-.82*compressed);
+        translucency=window*tau.g;
+        vec3 lumen=mix(vec3(.051,.111,.106),vec3(.134,.173,.128),
+                       sat(.63*body.r+.42*layer.r+.36*large));
+        lumen*=.78+.36*body.g+.12*cord;
+        color=mix(color,lumen,tau*window*.93);
+        float arbor=sat(.93*trunk.g+.49*trunk.a);
+        color*=exp(-arbor*translucency*vec3(.54,1.21,.97));
+        color+=vec3(.026,.009,.004)*(1.-tau)*mucosa;
+        vein=vein*.64+window*(.29*trunk.g+.12*fine.g);
+        flush=flush*.64+window*(.21*trunk.a+.078*trunk.g);
+        // Held teeth blanch the ridge. The relief fades before the
+        // capillary bed returns to its resting colour after release.
+        float mark=wallLayer.x, pale=wallLayer.y;
+        float refill=max(0.,pale-1.08*compressed);
+        color=mix(color,vec3(.65,.414,.293),.49*mark+.29*pale);
+        color*=1.-vec3(.034,.29,.21)*refill;
+        vein*=1.-.86*pale;
+        flush*=1.-.78*pale;
+        glaze=smoothstep(.20,.85,.47*coat.r+.32*g.g+.21*layer.g+.33*large);
+        glaze*=1.-.92*wallLayer.w;
+        relief=.119-.062*glaze; rough=.052-.028*glaze; wrap=.37+.21*translucency;
+        wet=(.57+.95*glaze)*(1.-.49*wallLayer.w);
     } else if(id==2){
         color=mix(vec3(.431,.172,.072),vec3(.769,.514,.271),
                   sat(.53+.49*large+.33*mottling+.36*tone+.09*pores));
@@ -365,13 +409,13 @@ void main(){
     if(id==1)bump+=.88*pert.ba;
     if(id<8 && id!=5 && id!=6){
         float pale=smoothstep(.04,.91,compressed);
-        color=mix(color,vec3(.643,.459,.313),pale*(id==1?.60:.32));
+        color=mix(color,vec3(.643,.459,.313),pale*(id==1?.33:.32));
         vein*=1.-.87*pale;
         flush*=1.-.72*pale;
     }
     bump+=1.11*lobules+.52*(cells.ba-.5);
     bump+=.98*(coat.ba-.5)+.66*(marrow.ba-.5);
-    if(id==1)bump+=.44*pert.ba;
+    if(id==1)bump+=.44*pert.ba*(1.-.86*wallLayer.y);
     n=tissueNormal(n,bump*relief);
     float nv=sat(dot(n,v)), nl=dot(n,l);
     vec3 h=normalize(v+l);
@@ -392,12 +436,14 @@ void main(){
     float nh2=sat(dot(n,normalize(h+vec3(.028,-.009,.002))));
     float nh3=sat(dot(n,normalize(h-vec3(.025,-.012,.006))));
     float filmwidth=clamp(.014+.028*(cells.r+.55*large),.009,.045);
+    if(id==1)filmwidth*=1.29-.48*glaze;
     float spec=wet*(.09*sheen(nh,.31)+(3.32+.84*pores)*sheen(nh,rough)
                 +18.8*sheen(nh2,filmwidth)+14.3*sheen(nh3,filmwidth*.77))*.5*(.6+14.*fres);
     float speck=1.-smoothstep(.06,.29,abs(layer.b-.53)+abs(layer.a-.42));
     spec+=wet*(.01+.25*speck)*sheen(nh,.157)*smoothstep(.62,.89,cells.r);
     float diff=sat((nl+wrap)/(1.+wrap));
     vec3 transmitted=.078*scatter*pow(1.-nv,2.7);
+    transmitted+=translucency*vec3(.108,.137,.080)*(.34+sq(1.-nv))*(1.-liquid);
     transmitted+=vec3(.093,.024,.012)*sat(.38-nl)*(.26+.74*visibility);
     if(id==8||id==9)transmitted+=vec3(.19,.09,.041)*pow(1.-nv,1.7);
     // Thin film glints concentrated along uneven capillary ridges.

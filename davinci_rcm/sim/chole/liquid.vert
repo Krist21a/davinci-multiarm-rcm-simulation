@@ -14,8 +14,9 @@ void main(){
     float speed=length(u);
     u=speed>.00001?u/speed:vec2(0.,1.);
     vec2 side=vec2(u.y,-u.x);
-    stretch=smoothstep(.14,1.1,speed);
-    float reach=min(speed*.95,3.4*radius);
-    vec2 p=radius*(u*local.y+side*local.x*(1.-.16*stretch))+reach*u*(local.y-.61);
+    stretch=.72*smoothstep(.16,1.3,speed);
+    // The shutter integrates only part of the travel between 30 Hz steps.
+    float reach=min(speed*.31,.88*radius);
+    vec2 p=radius*(u*local.y+side*local.x*(1.-.10*stretch))+reach*u*(local.y-.72);
     gl_Position=vp*vec4(center+horiz*p.x+vert*p.y,1.);
 }

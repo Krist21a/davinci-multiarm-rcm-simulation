@@ -2,7 +2,9 @@
 
 ## 胆囊床场景的录制扩展
 
-用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M7`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+用 `davinci teleop --backend chole --record recordings` 启动[可选 GPU 场景](CHOLE.md)。F9 切换录制。新回合保留 `ep_NNNN/{meta.json,episode.npz}`，元数据为 `backend=chole`、`schema_version=davinci.chole.v1`、`scene_version=M8`。按元数据的 `action_names` 解析动作，其中增加一列 `psm2_hook_pulse`。固定电钩的双叶编码器恒为零。每行记录动作前的无字 RGB、可选轴向米制深度、48 路模拟编码器，以及步进后的评估。透明薄膜、液滴和烟雾不写入不透明表面深度。
+
+M8 增加三项独立评估流。每帧的 `eval_crown_mark` 和 `eval_pole_pallor` 依次记录囊壁近 PSM1、PSM3 两半的齿尖印迹与局部褪色峰值，范围均为 0 到 1。压痕深度另见 `eval_pole_depth_mm`。标量 `eval_respiration_mm` 是当前呼吸驱动的参考位移，各点实际高度还受位置、器械与牵拉影响。回放和训练读取器仍支持旧记录。
 
 M7 增加三个无量纲评估量。`eval_scope_gain` 是镜头随时间调整的增益分量，`eval_haze` 表示烟雾的累积与消散，`eval_lens_film` 表示前镜片的结露强度。水膜折射只作用于 RGB。回放读取保存的画面，仍可加载不含上述字段的 M6 记录。
 

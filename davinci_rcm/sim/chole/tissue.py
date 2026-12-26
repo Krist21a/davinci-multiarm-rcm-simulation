@@ -15,6 +15,15 @@ EXTENT = 80.0
 STEP = 0.5
 
 
+def respiration(frame):
+    """Synthetic bed excursion in mm. Time comes only from accepted ticks."""
+    # A faster rise and a longer return, with slow modulation between cycles.
+    phase = frame / 144.0
+    t = (phase + 0.022 * np.sin(1.57 * phase)) % 1.0
+    ramp = t / 0.405 if t < 0.405 else (1.0 - t) / 0.595
+    return float((0.55 + 0.058 * np.sin(1.83 * phase)) * ramp * ramp * (3.0 - 2.0 * ramp))
+
+
 def field(x, y):
     # Recess the fundal seat. In M1 the back of the static sac overlapped the liver.
     depression = 7.65 * np.exp(-(((x - 15.0) / 13.9) ** 2) - ((y - 11.0) / 13.8) ** 2)

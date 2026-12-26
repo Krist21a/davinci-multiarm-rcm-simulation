@@ -150,7 +150,9 @@ def recoil(base: H, anchors: F, caps: W, dyn: H, vel: H, out: H, press: H, resp:
         - 4.0 * prev
     )
     traction = wp.min(1.5, 4.25 * anchors[i * LOCAL + j])
-    excursion = resp[0] * (0.79 + 0.18 * wp.sin(0.063 * x + 0.035 * y))
+    # Breathing moves the very same height field used for contact and
+    # attachment. Preserve a smooth falloff at the edge of the local bed.
+    excursion = resp[0] * (0.79 + 0.18 * wp.sin(0.063 * x + 0.035 * y + 0.96 * resp[0]))
     target = traction + excursion - 0.90 * sink
     speed = 0.47 * vel[i, j] + 0.42 * (target - prev) + 0.095 * lap
     disp = wp.clamp(prev + speed, -3.9, 1.7)

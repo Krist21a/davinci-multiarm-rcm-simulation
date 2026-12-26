@@ -215,7 +215,10 @@ class Live(Optics, base.Scene):
         self.bed_channels = np.zeros((LOCAL, LOCAL, 4), "f4")
         self.wall_channels = np.zeros((NU, NV, 4), "f4")
         self.wall_channels[:, :, 1] = template()["lipid"]
-        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 1), 4, dtype="f4"))
+        self.crack = self.keep(ctx.texture((BUNDLES * ROWS, 2), 4, dtype="f4"))
+        self.fibres = np.zeros((2, BUNDLES * ROWS, 4), "f4")
+        self.coating_state = self.keep(ctx.texture((NV, NU), 4, dtype="f4"))
+        self.pg["layers"].value = 18
         self.flow_bed = self.keep(ctx.texture((LOCAL, LOCAL), 2, dtype="f4"))
         self.flow_sac = self.keep(ctx.texture((NV, NU), 1, dtype="f4"))
         for tex in (self.flow_sac, self.flow_bed):
@@ -327,10 +330,14 @@ class Live(Optics, base.Scene):
         self.maps[0].use(0)
         ctx.enable(gl.DEPTH_TEST)
 
-    def render(self, body, poses, jaw, damage, cam, age):
+    def render(self, body, poses, jaw, damage, cam):
         self.film[0].veil.update(damage.membrane)
-        self.crack.write(body.cracks)
+        self.fibres[0] = body.cracks
+        self.fibres[1] = body.breaks
+        self.crack.write(self.fibres)
         self.crack.use(6)
+        self.coating_state.write(body.coating)
+        self.coating_state.use(18)
         spilled = bool(damage.bile or damage.blood or damage.injury)
         self.pg["spilled"].value = spilled
         if spilled:
@@ -358,7 +365,7 @@ class Live(Optics, base.Scene):
         scope = damage.scope
         self.lens["history"].value = (scope.gain, scope.haze, scope.film, scope.drain)
         self.history[:, :3] = body.edge
-        self.history[:, 3] = np.minimum(1.0, age * 0.27) * np.where(
+        self.history[:, 3] = np.minimum(1.0, body.breaks[:, 3] * 0.21) * np.where(
             damage.scorched if len(damage.scorched) else False, 1.0, -1.0
         )
         for i, img in enumerate([body.skin, body.normals, self.history, damage.atlas, damage.wall]):

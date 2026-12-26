@@ -9,7 +9,7 @@ from . import kernels as k
 from .kernels import wp
 from . import contact_kernels as c
 from . import mechanics as m, bite
-from .tissue import template, NS, NA, NU, NV
+from .tissue import template, respiration, NS, NA, NU, NV
 from .contact import LOCAL, NC, quadrature, probes, traction_map
 from .robot import HINGE
 from functools import lru_cache
@@ -105,11 +105,15 @@ class Body:
         self.hit = zero(1, int)
         self.fluids = zero(DROPS, wp.vec4)
         self.vel = zero(DROPS, wp.vec4)
+        self.impulse = zero(DROPS, wp.vec3)
         self.frame = 0
         self.leaves = zero(16, wp.vec3)
         self.profiles = wp.array(bite.profiles(codes), dtype=wp.vec4, device=self.device)
         self.raw = zero(NU * NV, wp.vec3)
         self.memory = zero(NU * NV, wp.vec3)
+        self.creep = zero(NU * NV, wp.vec3)
+        self.crest = zero(NU * NV, float)
+        self.layers = zero(NU * NV, wp.vec4)
         self.teeth = zero(NU * NV, int)
         self.depth = zero(NU * NV, float)
         self.hit_counts = [0] * 4
@@ -121,6 +125,8 @@ class Body:
         self.bonds = wp.array(bite.bonds(self.nf), dtype=wp.vec4, device=self.device)
         self.front = zero(self.nf, int)
         self.fracture = zero(self.nf, wp.vec4)
+        self.severed = zero(self.nf, wp.vec4)
+        self.breaks = np.zeros((self.nf, 4), "f4")
         self.cracks = np.zeros((self.nf, 4), "f4")
         self.film = zero((LOCAL, LOCAL), wp.vec2)
         self.temp = wp.empty_like(self.film)
@@ -156,6 +162,7 @@ class Body:
         self.load = zero(self.qn, float)
         self.actor = zero(self.qn, int)
         self.breath = zero(1, float)
+        self.excursion = 0.0
         self.traction = zero(LOCAL**2, float)
         self.footprint = traction_map(d["bottom"])
         self.roots = wp.clone(self.g_bottom)
@@ -203,9 +210,12 @@ class Body:
                 self.blanch,
                 self.after,
             )
-            self._launch(m.bite, NU * NV, self.under, self.leaves, self.profiles, self.raw, self.teeth)
             self._launch(
-                m.recover, NU * NV, self.under, self.raw, self.memory, self.blanch, self.surface, self.depth
+                m.bite, NU * NV, self.under, self.leaves, self.profiles, self.raw, self.teeth, self.crest
+            )
+            self._launch(
+                m.recover, NU * NV, self.under, self.raw, self.crest, self.memory, self.creep, self.layers,
+                self.blanch, self.surface, self.depth
             )
             self._launch(k.normals, NU * NV, self.surface, self.normal)
         self._launch(k.volume, self.nt, self.X, self.g_t, self.g_vol, self.det)
@@ -248,6 +258,7 @@ class Body:
                 self.bonds,
                 self.front,
                 self.fracture,
+                self.severed,
             )
             self._launch(k.predict, self.n, self.X, self.old, self.v)
             for it in range(ITER):
@@ -343,8 +354,12 @@ class Body:
     def _gravity(self):
         self._launch(m.runoff, NU * (NV - 1), self.wet, self.g_area, self.surface, self.next_wet)
         self._launch(m.runoff, NU * (NV - 1), self.next_wet, self.g_area, self.surface, self.wet)
-        self._launch(m.land, DROPS, self.fluids, self.vel, self.g_height, self.rain)
+        self._launch(m.cohere, DROPS, self.fluids, self.vel, self.impulse)
+        self._launch(m.land, DROPS, self.fluids, self.vel, self.g_height, self.rain, self.impulse)
         self._launch(m.deposit, (LOCAL, LOCAL), self.rain, self.film)
+        self._bed_flow()
+
+    def _bed_flow(self):
         self._launch(m.transport, (LOCAL, LOCAL), self.film, self.g_height, self.temp)
         self._launch(m.transport, (LOCAL, LOCAL), self.temp, self.g_height, self.film)
 
@@ -386,7 +401,8 @@ class Body:
         self.prior.assign(caps if self.last_caps is None else self.last_caps)
         self.last_caps = caps
         self.frame += 1
-        self.breath.fill_(float(0.24 * (1.0 - np.cos(2.0 * np.pi * self.frame / 144.0))))
+        self.excursion = respiration(self.frame)
+        self.breath.fill_(self.excursion)
         # One tick partitioned coupling. A severed attachment ceases to pull.
         load = np.maximum(self.elastic, 0.0) * (self.mask == 0)
         self.traction.assign(self.footprint @ load)
@@ -437,6 +453,8 @@ class Body:
             self.speed = self.vel.numpy()
         self.attachment = self.roots.numpy()
         self.cracks = self.fracture.numpy()
+        if self.mask.any():
+            self.breaks = self.severed.numpy()
         if flowing:
             self.pools = self.film.numpy()
         if self.sent[1]:
@@ -470,6 +488,7 @@ class Body:
         self.floor_map[:, :, 1] = self.press.numpy()
         self.floor_sink = max(0.0, float(-self.floor_map[:, :, 0].min()))
         self.pale = self.blanch.numpy()
+        self.coating = self.layers.numpy()
         self.indent = float(self.sink.numpy().max())
         gap = self.load.numpy()
         arms = self.actor.numpy()

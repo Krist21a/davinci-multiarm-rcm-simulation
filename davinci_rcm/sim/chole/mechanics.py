@@ -7,33 +7,49 @@ from .contact import LOCAL
 
 # One leaf identifier per sample. No force on missing cells of a fenestrated jaw.
 @wp.kernel
-def bite(p: V, axes: V, profiles: W, raw: V, leaf: I):
+def bite(p: V, axes: V, profiles: W, raw: V, leaf: I, crest: F):
     i = wp.tid()
     q = p[i]
     best = float(0.0)
     shift = wp.vec3(0.0)
     ident = int(0)
+    peak = float(0.0)
     for k in range(4):
         axis = axes[4 * k + 1] * float(2 * (k % 2) - 1)
         r = q - axes[4 * k]
         x = wp.dot(r, axis)
-        u = int(wp.floor(25.0 * (wp.dot(r, axes[4 * k + 2]) - 10.0) + 0.5))
-        v = int(wp.floor(25.0 * (wp.dot(r, axes[4 * k + 3]) + 3.2) + 0.5))
+        y = 25.0 * (wp.dot(r, axes[4 * k + 2]) - 10.0)
+        z = 25.0 * (wp.dot(r, axes[4 * k + 3]) + 3.2)
+        u = int(wp.floor(y + 0.5))
+        v = int(wp.floor(z + 0.5))
         if u >= 0 and u < 288 and v >= 0 and v < 161 and x > 0.0:
             a = profiles[(k * 288 + u) * 161 + v]
             if a[0] > -7.0 and x < a[1] + 0.36:
+                # Interpolate only within a continuous patch. A sample in
+                # the fenestration cannot borrow contact from a nearby rail.
+                if y >= 0.0 and y < 287.0 and z >= 0.0 and z < 160.0:
+                    j = (k * 288 + int(y)) * 161 + int(z)
+                    b = profiles[j]
+                    c = profiles[j + 1]
+                    e = profiles[j + 161]
+                    f = profiles[j + 162]
+                    if wp.min(wp.min(b[0], c[0]), wp.min(e[0], f[0])) > -7.0:
+                        t = wp.frac(z)
+                        a = wp.lerp(wp.lerp(b, c, t), wp.lerp(e, f, t), wp.frac(y))
                 # Rounded tooth shoulders, including the boundaries of windows.
                 d = wp.clamp(x - a[0], 0.0, 1.48) * a[2] * wp.clamp((a[1] + 0.36 - x) * 2.75, 0.0, 1.0)
                 if d > best:
                     best = d
                     ident = k + 1
                     shift = -axis * d
+                    peak = a[3] * wp.min(1.0, 2.45 * d)
     raw[i] = shift
     leaf[i] = ident
+    crest[i] = peak
 
 
 @wp.kernel
-def recover(p: V, raw: V, memory: V, blanch: F, out: V, depth: F):
+def recover(p: V, raw: V, crest: F, memory: V, creep: V, skin: W, blanch: F, out: V, depth: F):
     i = wp.tid()
     u = i / NV
     v = i % NV
@@ -43,12 +59,31 @@ def recover(p: V, raw: V, memory: V, blanch: F, out: V, depth: F):
     b = u * NV + wp.where(v == NV - 1, 1, v + 1)
     c = wp.max(i - NV, v)
     d = wp.min(i + NV, (NU - 1) * NV + v)
-    z = raw[i] * 0.58 + 0.105 * (raw[a] + raw[b] + raw[c] + raw[d])
+    crown = crest[i]
+    # A crown carries a sharper imprint than the sloping faces between teeth.
+    # The neighbouring compliant layer bulges beyond the edge of a rail.
+    around = 0.25 * (raw[a] + raw[b] + raw[c] + raw[d])
+    if u == 0 or u == NU - 1:
+        around = raw[i]
+    weight = 0.58 + 0.27 * crown
+    z = wp.lerp(around, raw[i], weight)
+    z -= 0.23 * around * (1.0 - wp.min(1.0, 4.0 * wp.length(raw[i])))
     prev = memory[i]
-    t = wp.where(wp.dot(z, z) > wp.dot(prev, prev), 0.80, 0.26)
-    disp = wp.lerp(prev, z, t)
-    memory[i] = disp
+    loading = wp.dot(z, z) > wp.dot(prev, prev)
+    # Two relaxation times. The slow term builds only during actual contact.
+    fast = wp.lerp(prev, z, wp.where(loading, 0.86, 0.43))
+    slow = wp.lerp(creep[i], z, wp.where(loading, 0.108, 0.061))
+    memory[i] = fast
+    creep[i] = slow
+    disp = 0.89 * fast + 0.11 * slow
     depth[i] = wp.length(disp)
+    # Pressure colour and wetting history stay at the material sample after
+    # the metal leaves. Neither is updated by drawing another camera frame.
+    old = skin[i]
+    print_depth = wp.max(crown, old[0] * 0.909)
+    load = wp.min(1.0, 1.44 * wp.length(z) + 0.42 * crown)
+    pale = wp.lerp(old[1], load, wp.where(load > old[1], 0.20, 0.055))
+    skin[i] = wp.vec4(print_depth, pale, old[2], old[3])
     blanch[i] = wp.max(blanch[i], wp.min(1.0, depth[i] * 1.37))
     out[i] = p[i] + disp
 
@@ -109,6 +144,7 @@ def fracture_step(
     bonds: W,
     prior: I,
     fracture: W,
+    severed: W,
 ):
     i = wp.tid()
     p = top[i] + follow(x, rest, ids[i], weights[i])
@@ -142,7 +178,14 @@ def fracture_step(
                 pos = blade_at(base[i], p, tool)
             if pos >= 0.0:
                 status[i] = 1
+        if status[i] != 0:
+            # Capture the actual substep of rupture. Each free end must
+            # stop following the opposite organ as the gap opens.
+            severed[i] = wp.vec4(-u[0], -u[1], -u[2], 1.0)
         fracture[i] = wp.vec4(pos, soft, strain, mat[3])
+    elif active == 1:
+        span = severed[i]
+        severed[i] = wp.vec4(span[0], span[1], span[2], wp.min(32.0, span[3] + 1.0))
 
 
 @wp.kernel
@@ -219,12 +262,39 @@ Film = wp.array2d(dtype=wp.vec2)
 
 
 @wp.kernel
-def land(p: W, v: W, h: H, rain: I):
+def cohere(p: W, velocity: W, impulse: V):
+    # Resolve nearby packets of the same liquid against a frozen state.
+    # Emission order is a bounded neighbour list in the circular buffer.
+    # Pairs use the same support and opposite impulses, including at wrap.
+    i = wp.tid()
+    a = p[i]
+    total = wp.vec3(0.0)
+    if a[3] > 0.0:
+        vi = velocity[i]
+        for delta in range(-24, 25):
+            j = (i + p.shape[0] + delta) % p.shape[0]
+            b = p[j]
+            if i != j and b[3] > 0.0 and velocity[j][3] == vi[3]:
+                d = wp.vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+                r = wp.length(d)
+                if r < 1.13:
+                    vj = velocity[j]
+                    dv = wp.vec3(vj[0] - vi[0], vj[1] - vi[1], vj[2] - vi[2])
+                    w = 1.0 - r / 1.13
+                    drag = wp.where(vi[3] == 2.0, 0.018, 0.024)
+                    # Weak repulsion at the core prevents point collapse.
+                    pull = wp.clamp(0.008 * (r - 0.19), -0.0018, 0.0038)
+                    total += w * (pull * d / wp.max(0.01, r) + drag * dv)
+    impulse[i] = total
+
+
+@wp.kernel
+def land(p: W, v: W, h: H, rain: I, impulse: V):
     i = wp.tid()
     a = p[i]
     if a[3] > 0.0:
         b = v[i]
-        u = 0.96 * wp.vec3(b[0], b[1], b[2]) + wp.vec3(0.0, -0.026, -0.082)
+        u = 0.96 * wp.vec3(b[0], b[1], b[2]) + wp.vec3(0.0, -0.026, -0.082) + impulse[i]
         q = wp.vec3(a[0], a[1], a[2]) + u
         life = a[3] - 1.0
         if q[2] <= bed(q, h) + 0.12:
