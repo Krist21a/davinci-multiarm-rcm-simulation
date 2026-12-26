@@ -23,11 +23,11 @@
 
 ### Optional GPU scene · Gallbladder bed dissection
 
-[![Synthetic close-up of traction and hook dissection](docs/media/chole.jpg)](docs/CHOLE.md)
+[![Simulated curved scissors during closure](docs/media/chole.jpg)](docs/CHOLE.md)
 
-[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download the M12 and M13 comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
+[Setup and measurements](docs/CHOLE.md) · [Simulation video](docs/media/chole.mp4) · [Download the M13 and M14 scissors comparison](docs/media/chole-compare.html) · [Asset credits](models/chole/README.md)
 
-Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole`. The M13 gallbladder scene includes two tool kits, an ECM camera, RGB-D capture and independent evaluation. A deformable wall encloses a central cavity with solid ends for grasping. Tissue can stick and slide along the jaw teeth. Dissection exposes small branching vessels and fat lobules on the liver bed. After a perforation, drainage changes the cavity volume and the cut edge. All footage is synthetic. This model simulates limited pressure release and has no clinical calibration.
+Install `python -m pip install -e ".[chole]"` and run `davinci teleop --backend chole --kit scissors --fov 26` for a close view of the M14 curved scissors. Press H to open or close the blades and press again to reverse. Tab enables wrist rotation about the nominal closed tip. The cutting point advances along the edges sampled from the 420179 meshes. Omit `--kit scissors` for the hook. Both kits share a hollow gallbladder model, three instrument arms, ECM tracking, RGB-D recording and independent evaluation. All footage is synthetic. Motion and contact have no hardware or clinical calibration.
 
 > The v1 results below cover non-anatomical PBD coupons. The archived benchmark remains separate and its M3 anatomical localization remains blocked.
 
